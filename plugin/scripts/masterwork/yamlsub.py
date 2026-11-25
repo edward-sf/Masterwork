@@ -15,7 +15,7 @@ from . import MasterworkError
 INDENT = 2
 _INT = re.compile(r"-?[0-9]+\Z")
 _BAD_START = "&*!|>{%@`"
-_QUOTE_START = "[{&*!|>'\"%@"
+_QUOTE_START = "['\"" + _BAD_START  # dump must quote anything the loader rejects
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"'}
 
 
@@ -165,6 +165,8 @@ def _parse_flow(text: str, no: int, source: str) -> list:
 
 
 def _parse_value(text: str, no: int, source: str) -> Any:
+    if text == "{}":
+        return {}
     if text[0] == "[":
         return _parse_flow(text, no, source)
     return _parse_scalar(text, no, source)
@@ -252,8 +254,12 @@ class _Parser:
 def load(text: str, source: str = "<string>", line_offset: int = 0) -> Any:
     """Parse the YAML subset. ``line_offset`` shifts reported line numbers."""
     lines: List[_Line] = []
-    for no, raw in enumerate(text.splitlines(), start=1 + line_offset):
-        body = _strip_comment(raw).rstrip()
+    # Split only on \n: str.splitlines also breaks on \x0c, \x85, \u2028 etc.
+    raw_lines = text.split("\n")
+    if raw_lines[-1] == "":
+        raw_lines.pop()
+    for no, raw in enumerate(raw_lines, start=1 + line_offset):
+        body = _strip_comment(raw.rstrip("\r")).rstrip(" \t")
         if not body.strip():
             continue
         stripped = body.lstrip(" ")
@@ -329,7 +335,8 @@ def _dump_mapping(d: dict, indent: int, first_prefix: str = "") -> List[str]:
         key = _dump_key(k)
         if isinstance(v, dict):
             if not v:
-                raise _dump_error("cannot dump empty mapping for key %r" % key)
+                lines.append("%s%s: {}" % (prefix, key))
+                continue
             lines.append("%s%s:" % (prefix, key))
             lines.extend(_dump_mapping(v, indent + INDENT))
         elif isinstance(v, list):
@@ -353,7 +360,8 @@ def _dump_sequence(items: list, indent: int) -> List[str]:
     for item in items:
         if isinstance(item, dict):
             if not item:
-                raise _dump_error("cannot dump empty mapping in sequence")
+                lines.append("%s- {}" % pad)
+                continue
             lines.extend(_dump_mapping(item, indent + INDENT, pad + "- "))
         elif isinstance(item, list):
             raise _dump_error("cannot dump nested sequences")

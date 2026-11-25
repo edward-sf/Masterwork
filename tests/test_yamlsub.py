@@ -89,8 +89,36 @@ def test_empty_text_is_empty_mapping():
 
 def test_dump_rejects_unsupported():
     with pytest.raises(yamlsub.YamlSubsetError):
-        yamlsub.dump({"a": {}})
-    with pytest.raises(yamlsub.YamlSubsetError):
         yamlsub.dump({"a": 1.5})
     with pytest.raises(yamlsub.YamlSubsetError):
         yamlsub.dump({"a": [[1]]})
+
+
+def test_backtick_string_round_trips():
+    data = {"a": "`x`", "b": ["`y`"]}
+    assert yamlsub.load(yamlsub.dump(data)) == data
+
+
+@pytest.mark.parametrize("ch", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"])
+def test_unicode_line_separators_round_trip(ch):
+    data = {"a": "x%sy" % ch, "b": ["p%sq" % ch], "c": "%slead" % ch, "d": "tail%s" % ch, "e": 1}
+    assert yamlsub.load(yamlsub.dump(data)) == data
+
+
+def test_line_numbers_ignore_unicode_separators():
+    with pytest.raises(yamlsub.YamlSubsetError) as e:
+        yamlsub.load("a: x\x0cy\nb: &z 1\n")
+    assert e.value.line == 2
+
+
+def test_empty_dict_round_trips():
+    assert yamlsub.dump({"a": {}}) == "a: {}\n"
+    assert yamlsub.load("a: {}") == {"a": {}}
+    data = {"tracker": {}, "n": {"inner": {}, "x": 1}, "l": [{}, {"k": {}}]}
+    assert yamlsub.load(yamlsub.dump(data)) == data
+    assert yamlsub.load(yamlsub.dump({})) == {}
+
+
+def test_nonempty_flow_mapping_still_rejected():
+    with pytest.raises(yamlsub.YamlSubsetError):
+        yamlsub.load("a: {b: 1}")
