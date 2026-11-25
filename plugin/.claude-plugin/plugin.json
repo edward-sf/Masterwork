@@ -1,0 +1,10 @@
+{
+  "name": "masterwork",
+  "version": "0.1.0",
+  "description": "An Agentic Workshop and Factory: shape work with expert Roles, enforce approvals in code, deliver with canonical docs kept current.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Edward Simpson-Fitzgibbon"
+  },
+  "repository": "https://github.com/edward-sf/Workshop"
+}

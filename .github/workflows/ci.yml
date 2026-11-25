@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.x"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python3 -m pip install -r requirements-dev.txt
+      - run: pytest
+      # Task 4 adds tools/build_roles.py; skip the check until it exists.
+      - name: Check committed role output is current
+        run: |
+          if [ -f tools/build_roles.py ]; then
+            python3 tools/build_roles.py --check
+          fi
+      - run: python3 tools/check_compliance.py plugin
