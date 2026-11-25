@@ -21,7 +21,7 @@ UserPromptExpansion  {'command_name': 'spike:approve-x', 'command_args': 'demo',
 
 Conclusion: `UserPromptSubmit` carries the slash command verbatim in `prompt`, so the "only `UserPromptExpansion` carries it" fallback does not apply. `UserPromptExpansion` carries the same `prompt` and also gives parsed `command_name` (plugin-namespaced) and `command_args`.
 
-Consequence for Task 7: `hook_prompt.py` can register on `UserPromptSubmit` and read `prompt`. `UserPromptExpansion` is the cleaner source if parsed fields are wanted, since it needs no parsing. Either works, and the prompt text is identical. A model-initiated Skill call does not produce a prompt event (see (b2)), so these events only identify user-typed commands. That is the useful property for human approval.
+Decision for Task 7: register `hook_prompt.py` on `UserPromptSubmit`, because that is the event verified to carry the verbatim prompt, and read `prompt`. `UserPromptExpansion` is a possible alternative: it carries the same `prompt` plus parsed `command_name` and `command_args`. This spike did not test blocking from `UserPromptExpansion`, nor matchers on either prompt event (the hooks were registered with no matcher and only logged), so do not depend on those. A model-initiated Skill call does not produce a prompt event (see (b2)), so these events only identify user-typed commands. That is the useful property for human approval.
 
 ## (b) The deny output format that works
 
@@ -54,11 +54,19 @@ ROOT=[] DATA=[] SKILLDIR=[<worktree>/spikes/mechanisms/skills/echo]
 <worktree>/spikes/mechanisms/skills/echo/../../log.py
 ```
 
-Before the skill text was shown to the model, `${CLAUDE_SKILL_DIR}` was substituted with the absolute skill directory. `$CLAUDE_PLUGIN_ROOT` and `$CLAUDE_PLUGIN_DATA` were empty in the Bash tool's shell. `${CLAUDE_PLUGIN_ROOT}` written in the skill body as plain text was also reported by the model as substituted. That is the model's report, not a log line, so treat it as likely but less strongly evidenced.
+Before the skill text was shown to the model, `${CLAUDE_SKILL_DIR}` was substituted with the absolute skill directory. `$CLAUDE_PLUGIN_ROOT` and `$CLAUDE_PLUGIN_DATA` were empty in the Bash tool's shell.
+
+User-typed path (follow-up probe): `claude -p "/spike:echo" --plugin-dir <spike> --allowedTools Bash` with a skill whose Bash command contained `$CLAUDE_PLUGIN_ROOT`, `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}`. The Bash tool_use input (from `--output-format stream-json --verbose`) showed the `${...}` forms already replaced by absolute paths, while the bare `$CLAUDE_PLUGIN_ROOT` and `$CLAUDE_PLUGIN_DATA` stayed as shell variables and expanded to empty. `ls` on both `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` and `${CLAUDE_SKILL_DIR}/../../.claude-plugin/plugin.json` succeeded. So the same behaviour holds for user-typed slash commands and model-invoked skills.
 
 Conclusion: `$CLAUDE_PLUGIN_ROOT` is not exported to a skill's Bash. The substituted `${CLAUDE_SKILL_DIR}` works, and `${CLAUDE_SKILL_DIR}/../../scripts/mw.py` resolved to a real file.
 
-Consequence for Tasks 14 and 15: skills must locate the script through `${CLAUDE_SKILL_DIR}/../../scripts/mw.py`, which is substituted into the skill text before Bash sees it. They must not use `$CLAUDE_PLUGIN_ROOT` in a Bash command. Using `${CLAUDE_PLUGIN_ROOT}` in skill text probably also works, but `${CLAUDE_SKILL_DIR}` is the verified path. This holds for the skill base directory layout `skills/<name>/SKILL.md`.
+Consequence for Tasks 14 and 15: write the `mw` command in skills with the braced, substituted form. The literal command line to paste is:
+
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand> <args>`
+
+This is the plugin root path, resolved by the harness before Bash runs. Never use the unbraced `$CLAUDE_PLUGIN_ROOT` in a skill Bash command, because it expands to empty. `${CLAUDE_SKILL_DIR}/../../scripts/mw.py` also works and is an equivalent fallback for the `skills/<name>/SKILL.md` layout.
+
+User state from a skill: `CLAUDE_PLUGIN_DATA` is empty in skill Bash, and the `${CLAUDE_PLUGIN_DATA}` braced substitution was not probed, so user-level state cannot be assumed to come from it in a skill. Recommendation: user-level state (the `onboarded` marker) lives in `~/.masterwork/`, resolved identically by hooks and by `mw.py`, and does not use `CLAUDE_PLUGIN_DATA` at all. Using `CLAUDE_PLUGIN_DATA` when set would make hooks and skills disagree, since only hooks see it. The `onboarding` skill writes the marker through an `mw` subcommand.
 
 ## (d) `CLAUDE_PLUGIN_DATA` for hooks
 
@@ -73,7 +81,7 @@ CLAUDE_PLUGIN_DATA = ~/.claude/plugins/data/spike-inline
 
 Conclusion: `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` are set for hook processes, including `SessionStart`. Only Bash tool calls lack them (see (c)). The directory is not created or checked by this spike.
 
-Consequence for Task 7: hooks can rely on `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA`, and `${CLAUDE_PLUGIN_ROOT}` works in `hooks.json` commands. Hooks should still derive paths from `__file__` as a fallback, and should create the data directory before writing. Workshop state should live under the project, not the plugin data directory, unless the plugin intends per-user state.
+Consequence for Task 7: hooks can rely on `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA`, and `${CLAUDE_PLUGIN_ROOT}` works in `hooks.json` commands. Hooks should still derive paths from `__file__` as a fallback. Workshop (project) state lives under the project. User-level state (the onboarding marker) must not depend on `CLAUDE_PLUGIN_DATA`, because skill Bash cannot see it and the installed-plugin path is unconfirmed. Use `~/.masterwork/` from both hooks and `mw.py` (see (c)).
 
 ## (e) `subagent_type` string for plugin agents, and the Agent tool's `model` override
 
