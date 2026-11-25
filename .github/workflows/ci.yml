@@ -18,10 +18,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python3 -m pip install -r requirements-dev.txt
       - run: pytest
-      # Task 4 adds tools/build_roles.py; skip the check until it exists.
       - name: Check committed role output is current
-        run: |
-          if [ -f tools/build_roles.py ]; then
-            python3 tools/build_roles.py --check
-          fi
+        run: python3 tools/build_roles.py --check
       - run: python3 tools/check_compliance.py plugin
