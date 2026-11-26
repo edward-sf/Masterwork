@@ -6,7 +6,7 @@ argument-hint: <optional package-name>
 
 The argument is: $ARGUMENTS
 
-Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`.
+Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables.
 
 - If the argument is not empty, check it first. The package name must be exactly one token matching `^[a-z0-9][a-z0-9-]{0,48}$`. If it is not, say the package name is invalid, stop, and run nothing. Never put the raw argument into a command; once it passes, use it as `<slug>` and pass it in single quotes. Then run `mw package status '<slug>'` and `mw approvals list '<slug>'` and show what they print.
 - If the argument is empty, run `mw package status` and show what it prints.

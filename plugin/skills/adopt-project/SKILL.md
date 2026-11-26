@@ -5,7 +5,7 @@ description: Bring an established codebase into Masterwork. Drafts the canonical
 
 Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Adoption" section step by step, along with "Screening", "Dispatching a Role", "Disagreements and escalations" and "Approval".
 
-Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. Pass every free-text argument in single quotes.
+Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
 
 Specific to this command:
 

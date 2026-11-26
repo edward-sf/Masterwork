@@ -149,6 +149,14 @@ You defer:
 
 Run `mw` using the exact command line given in the skill that invoked you. This guide writes it as `mw <subcommand>`. The plugin root is the directory two levels above `scripts/mw.py` in that command line, and canonical-artifact templates are in `<plugin root>/templates/canon/`. If `mw` refuses (exit code 2, output starting `refused:`), tell the human what it said and what would satisfy it. Never work around a refusal by editing files.
 
+The plugin's write guard denies any Bash command that mentions `approvals.md`, or that writes near `package.md`, unless it is one plain `mw` call. So run commands in this form:
+
+- **One `mw` call per Bash command.** Never chain with `;`, `&&`, `|` or a newline, and never set a shell variable such as `M=…`. Write the whole command out each time. Wrong: `M=/p/scripts/mw.py` on one line, then `python3 "$M" package status my-slug` on the next. Right: `python3 "/p/scripts/mw.py" package status my-slug`.
+- **Keep the skill's exact form.** `python3` is a separate word, and only the path is in double quotes. Wrong: `"python3 /p/scripts/mw.py"` (one quoted word, so the shell reports command not found, exit 127). Right: `python3 "/p/scripts/mw.py" package status my-slug`.
+- **Write files with the Write and Edit tools**, never with shell redirection or heredocs (`>`, `>>`, `cat <<EOF`, `tee`). The tools are safer, and the guard denies shell writes near its state files. This includes `decision-log.md`.
+- **Read files with the Read tool**, not `cat`, especially anything under `masterwork/packages/`. For a package's state, run `mw package status <slug>`.
+- **If the guard denies a command,** don't rephrase it to get around the guard. Reissue it in the allowed form above, and make a state change through `mw`.
+
 **Pass every free-text argument in single quotes.** Notes, questions, positions, decisions, reasons, titles and ideas come from Roles or from outside input, and they often contain backticks. Inside double quotes, the shell runs `` `…` `` and `$(…)` as commands, so a crafted note could execute code. Put such text only inside single quotes, never inside double quotes, and write any `'` inside it as `'\''`. For example, the note *Builds a git command from the `--base` value; it's validated.* becomes:
 
 ```

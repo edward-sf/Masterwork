@@ -197,3 +197,46 @@ def test_user_only_skills_bind_to_this_prompts_hook_result(name):
     assert "same id A-00N" in body
     assert body.index("NO approval") < body.index("mw approvals list")
     assert "refused:" in body and "Do not work around it" in body
+
+
+# --- Task 15c: how commands are run (the write guard exempts one plain mw call) ---
+FACILITATOR_MD = Path(__file__).resolve().parent.parent / "roles" / "workshop-facilitator.md"
+GENERATED_MD = PLUGIN / "facilitator" / "FACILITATOR.md"
+
+
+def _running_mw_section(path):
+    text = path.read_text(encoding="utf-8")
+    start = text.index("### Running mw")
+    return text[start:text.index("\n### ", start + 1)]
+
+
+@pytest.mark.parametrize("path", [FACILITATOR_MD, GENERATED_MD])
+def test_facilitator_command_rules(path):
+    sec = _running_mw_section(path)
+    # 1. one mw call per Bash command, no chaining, no shell variables
+    assert "one `mw` call per bash command" in sec.lower()
+    assert "`;`" in sec and "`&&`" in sec and "`|`" in sec and "M=" in sec
+    # 2. the exact form: python3 is its own word, only the path is quoted
+    assert 'python3 "' in sec and "separate word" in sec
+    # 4. files are written with Write/Edit, never shell redirection or heredocs
+    assert "Write and Edit tools" in sec
+    for token in ("`>`", "`>>`", "heredoc", "`tee`"):
+        assert token in sec
+    # 5. files are read with Read, state comes from mw
+    assert "Read tool" in sec and "mw package status" in sec
+    # 6. a denied command is reissued in the allowed form, not rephrased around the guard
+    assert "denies" in sec and "rephrase" in sec
+
+
+_SHELL_VAR = re.compile(r"\b[A-Za-z_]+=\S*mw\.py|\"\$[A-Za-z_{][^\"]*\"\s+(?:screening|package|canon)")
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_skills_show_mw_only_in_the_exact_form(name):
+    body = _read(name)
+    for line in body.splitlines():
+        if "mw.py" not in line:
+            continue
+        assert MW in line, line
+        assert not _SHELL_VAR.search(line), line
+        assert "$M" not in line
