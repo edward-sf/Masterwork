@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import GuardError, MasterworkError, approvals, escalation, gitops, migrate, package
+from . import (GuardError, MasterworkError, approvals, canonedit, conflicts, escalation, gitops, migrate,
+               package, screening)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -50,6 +51,31 @@ def _build_parser() -> argparse.ArgumentParser:
     settle.add_argument("--owner-role", required=True)
     settle.add_argument("--decision", required=True)
     esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations").add_argument("slug")
+    pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages").add_argument("slug")
+    scr = sub.add_parser("screening", help="dangerous-class screening")
+    scr_sub = scr.add_subparsers(dest="action", metavar="<action>")
+    scr_sub.required = True
+    srec = scr_sub.add_parser("record", help="record a screening outcome")
+    srec.add_argument("slug")
+    srec.add_argument("role")
+    srec.add_argument("outcome", help="clear or flagged")
+    srec.add_argument("note")
+    srev = scr_sub.add_parser("reviewed", help="mark a flagged screen as fully reviewed")
+    srev.add_argument("slug")
+    srev.add_argument("role")
+    srev.add_argument("note")
+    cn = sub.add_parser("canon", help="canonical artifacts")
+    cn_sub = cn.add_subparsers(dest="action", metavar="<action>")
+    cn_sub.required = True
+    sset = cn_sub.add_parser("set-state", help="set an artifact state in the package's drafted index")
+    sset.add_argument("slug")
+    sset.add_argument("file")
+    sset.add_argument("state")
+    sset.add_argument("--reason")
+    sset.add_argument("--escalation")
+    amend = cn_sub.add_parser("amend", help="declare a canonical section this package amends")
+    amend.add_argument("slug")
+    amend.add_argument("ref")
     return parser
 
 
@@ -83,7 +109,32 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         return _approvals(args, root)
     if args.command == "escalation":
         return _escalation(args, root)
+    if args.command == "screening":
+        return _screening(args, root)
+    if args.command == "canon":
+        return _canon(args, root)
     return 1
+
+
+def _screening(args: argparse.Namespace, root: Path) -> int:
+    if args.action == "record":
+        screening.record(root, args.slug, args.role, args.outcome, args.note)
+        print("recorded %s: %s" % (args.role, args.outcome))
+    else:
+        screening.reviewed(root, args.slug, args.role, args.note)
+        print("recorded %s: reviewed" % args.role)
+    return 0
+
+
+def _canon(args: argparse.Namespace, root: Path) -> int:
+    if args.action == "set-state":
+        canonedit.set_state(root, args.slug, args.file, args.state, reason=args.reason,
+                            escalation_id=args.escalation)
+        print("%s: %s" % (args.file, args.state))
+    else:
+        canonedit.declare_amendment(root, args.slug, args.ref)
+        print("amends %s" % args.ref)
+    return 0
 
 
 def _escalation(args: argparse.Namespace, root: Path) -> int:
@@ -116,12 +167,19 @@ def _approvals(args: argparse.Namespace, root: Path) -> int:
 
 
 def _package(args: argparse.Namespace, root: Path) -> int:
-    slug = args.slug_opt if args.slug_opt is not None else args.slug
+    opt = getattr(args, "slug_opt", None)
+    slug = opt if opt is not None else args.slug
     if args.action == "create":
         if slug is None:
             raise GuardError("a package name is required")
         m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief, base=args.base)
         print("created package %s on branch masterwork/%s (base %s)" % (m.slug, m.slug, m.base))
+    elif args.action == "conflicts":
+        found = conflicts.find(root, slug)
+        for other, ours, theirs in found:
+            print("%s: %s overlaps %s" % (other, ours, theirs))
+        if not found:
+            print("no conflicts")
     elif args.action == "status":
         print(package.describe(root, slug))
     else:
