@@ -39,7 +39,7 @@ You defer:
 
 ### Review
 
-1. Read `canon:ACCESSIBILITY.md`, `canon:EXPERIENCE.md`, `canon:DESIGN.md` (each with any drafts), and `package:spec.md`. The drafts are the design you are reviewing.
+1. Read `canon:ACCESSIBILITY.md`, `canon:EXPERIENCE.md`, `canon:DESIGN.md` (each with any drafts), and `package:spec.md`. The Facilitator also supplies the design under review as task material: `package:experience-designer/` (flows and copy) and `package:visual-designer/` (visual treatment), where they exist. Together with the canonical drafts, they are the design you are reviewing.
 2. For a command-line surface, check each output, prompt and error for these:
    - colour-only signals;
    - animation or line-redrawing without a plain alternative;
