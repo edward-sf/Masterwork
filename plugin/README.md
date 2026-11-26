@@ -2,11 +2,32 @@
 
 Masterwork is a Claude Code plugin that works as an Agentic Workshop and Factory. In the Workshop you shape work with expert Roles. Approvals are enforced in code rather than by prompt. Delivery keeps canonical documents current as the work lands.
 
-Version 0.1 provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` state and approval scripts, the commands below, and the hooks described below.
+Version 0.1 provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` state and approval scripts, the commands below, and the hooks described below. There is no Factory yet: you build an approved package with your own tools.
+
+## Quick start
+
+You need Claude Code, git, and Python 3.9 or later on your path as `python3`. In 0.1 the folder the plugin is installed in must not have a space anywhere in its path (see the write guard under [Disclosures](#disclosures)).
+
+Install from this repository's marketplace, inside Claude Code:
+
+```
+/plugin marketplace add edward-sf/Workshop
+/plugin install masterwork@masterwork
+```
+
+On Claude Code 2.1.275 or later, `/plugin install masterwork --marketplace edward-sf/Workshop` does both in one step. Then restart Claude Code, or run `/reload-plugins`.
+
+Open a git repository that has at least one commit and no uncommitted changes, then:
+
+1. Type `/masterwork:onboarding` for a short tour.
+2. For an established codebase, run `/masterwork:adopt-project`. Otherwise run `/masterwork:new-feature <what you want to build>`.
+3. Answer the Roles' questions. When the review is ready, read it and type `/masterwork:approve-package <package-name>`.
+4. For a feature, build it with your own tools on the `masterwork/<package-name>` branch and commit. Then run `/masterwork:deliver-package <package-name>` and, when asked, type `/masterwork:approve-delivery <package-name>`. An adoption package needs no build or delivery approval.
+5. Push the branch, open a pull request, and merge it as you normally would.
 
 ## Commands
 
-All commands live under `masterwork:`. Commands marked (user-only) can be typed only by you. Claude cannot invoke them.
+All commands live under `masterwork:`. Commands marked (user-only) are for you to type. Claude cannot invoke them.
 
 | Command | What it does |
 | --- | --- |
@@ -25,19 +46,49 @@ All commands live under `masterwork:`. Commands marked (user-only) can be typed 
 | `/masterwork:abandon-package <package-name>` (user-only) | Abandons a package and archives it. |
 | `/masterwork:approve-delivery <package-name>` (user-only) | Approves delivery of a built package. |
 
-There is no init command. Masterwork's files are created by your first package and reach your default branch when you merge it. Masterwork never commits to your default branch.
+There is no init command. Masterwork's project files are created by your first package and reach your default branch when you merge it. Masterwork does not commit to your default branch, unless you opt in with `delivery: merge-locally` in `masterwork/config.yaml`: delivery then squash-merges the package into its base branch, commits there, and deletes the package branch.
 
-The `mw` command-line tool (`scripts/mw.py`) is run by the commands above. `mw onboarding mark-toured` creates `~/.masterwork/onboarded`, the only file Masterwork writes outside your repository.
+Until your first package is merged, your default branch does not tell git to ignore `.masterwork/`. Local files written there (briefs from `/masterwork:explore-ideas`, copies of abandoned or delivered packages) then show as uncommitted there and stop the next package from being created. To continue, add `.masterwork/` to `.gitignore` and commit it.
+
+The `mw` command-line tool (`scripts/mw.py`) is run by the commands above. `mw onboarding mark-toured` creates `~/.masterwork/onboarded`, the only file Masterwork's own code writes outside your repository. Python may also save its usual bytecode cache of the plugin's scripts.
 
 ## Disclosures
 
-Masterwork makes no network calls in 0.1. It handles no credentials. It declares three hooks, and each one is listed here with what it reads and writes.
+Masterwork makes no network calls in 0.1. It handles no credentials. The commands and Roles run inside your Claude Code session, so what they read is handled like anything else in that session.
 
-1. **Prompt approval recorder** (runs on `UserPromptSubmit`). It reads the prompt you submit, the working directory, and the current git branch. It acts only when the prompt starts with one of the user-only approval commands (`/masterwork:approve-package`, `approve-delivery`, `abandon-package`, `resolve-escalation`). It then reads the package's `spec.md` (to store its SHA-256 for the package gate) and appends a record to that package's `approvals.md` and commits that one file on the package branch (a path-limited commit, so your other staged or unstaged changes are not included). It writes nothing else. Approval records note only the gate, the decision, a timestamp, their source and the command line you typed. They hold no names or handles.
-2. **Approval-write guard** (runs on `PreToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and `Bash`). It reads the tool name and the target path or command of a pending tool call. It denies agent writes to a package's `approvals.md`, and any shell command that mentions `approvals.md`. This protection is best-effort. It writes nothing. The guard has a 10-second timeout and fails open: if it cannot start (for example, when `python3` is missing), errors or times out, the tool call continues through Claude Code's normal permission flow, so a Masterwork failure never blocks your session. Its check of `mw` commands runs in linear time, so a crafted command cannot stall it into a timeout. All three hooks fail open.
-3. **Session-start notice** (runs on `SessionStart`). It is read-only. It reads the working directory, the list of tracked file names and branch names, the repository's Masterwork configuration, and whether `~/.masterwork/onboarded` exists. It adds a short notice offering `/masterwork:onboarding` (and `/masterwork:adopt-project` for a repository with more than 5 tracked files) and reports any schema-version problems. It writes nothing and commits nothing, and it is silent once the repository is set up and you have taken the tour.
+### What Masterwork writes
 
-No hook sends data anywhere. All hook commands have the form `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`, and the scripts use only the Python standard library.
+- `masterwork/` in your repository (configuration, canonical documents, decision records, packages), committed on `masterwork/<package-name>` branches.
+- A `.masterwork/` line in `.gitignore`, added with the first package.
+- `.masterwork/` in your repository, for local files: briefs, exploration records, Role workspaces, and copies of delivered or abandoned packages (turn those copies off with `archive_delivered: false`).
+- `~/.masterwork/onboarded`, the tour marker.
+- Git changes through `mw`: it creates and switches branches and commits. Delivery removes the package's directory from the branch, and abandoning deletes the package branch.
+
+### Hooks
+
+Masterwork declares three hooks, and each one is listed here with what it reads and writes. No hook makes a network call. All hook commands have the form `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`. The scripts use only the Python standard library and run your local `git`.
+
+1. **Prompt approval recorder** (runs on `UserPromptSubmit`). It receives each prompt submitted to the session, with the working directory. It acts only when the prompt starts with one of the user-only commands (`/masterwork:approve-package`, `/masterwork:approve-delivery`, `/masterwork:abandon-package`, `/masterwork:resolve-escalation`) inside a git repository; otherwise it writes nothing. When it acts, it reads the current git branch, the package's `approvals.md` and that file's git status, and, for `approve-package` only, the package's `spec.md` (to store its SHA-256 for the package gate). It records only on the package's own branch: it appends a record to that package's `approvals.md` and commits that one file (a path-limited commit, so your other staged or unstaged changes are not included). If the commit fails, the record stays uncommitted. Like any commit, this uses your git identity and runs your repository's git hooks. It then tells Claude which record it wrote (and whether the commit failed), or why it recorded none. It cannot check who or what submitted a prompt, so a command sent by your own automation counts as yours.
+
+   Each record holds an ID, the gate, the decision, the source, a timestamp, the first line of the command as submitted and, for the package gate, the spec's SHA-256. Masterwork adds no names or handles. Your `resolve-escalation` decision text is stored word for word and committed, so leave names, secrets, and other sensitive detail out of it.
+
+2. **Approval-write guard** (runs on `PreToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and `Bash`). It runs for those tool calls in every repository where the plugin is enabled. It reads the tool name and the target path or command of the pending call, and the plugin's own location. It writes nothing. It denies:
+   - a file-tool write to `masterwork/packages/<package-name>/approvals.md` or `masterwork/packages/<package-name>/package.md`;
+   - a shell command that mentions `approvals.md` anywhere, even only to read it (a commit message counts);
+   - a shell command that mentions `package.md` and also contains `>`, one of the words `tee`, `mv`, `cp` or `rm`, or `sed -i` or `sed --in-place`.
+
+   The two shell rules match text, so they also apply to files of your own with those names. One kind of command is exempt from both: a single call to this plugin's own `mw.py`, written as `python3`, the script's absolute path (bare or in double quotes), then arguments, separated by spaces, with nothing before or after. Arguments may be single-quoted strings, the escaped quote `\'`, or unquoted words made of letters, digits and `_ . / @ % + , : = # -` (a word cannot start with `#` or `=`). Anything else removes the exemption, for example a double-quoted argument, a `$`, backtick, operator or redirection outside single quotes, or a line break anywhere.
+
+   This protection is best-effort, not a security boundary. It checks only the tools listed, by path or command text, so it does not catch every way of changing these files.
+
+   The guard has a 10-second timeout. If `python3` is missing, or the guard hits an error or times out, the tool call continues through Claude Code's normal permission flow. **Known issue in 0.1:** if the plugin's path contains a space, the hook command splits there, Python cannot open the script, and Claude Code **blocks** every tool call the guard covers. Disable the plugin with `/plugin`, or install it under a path without spaces. The other two hooks cannot run from such a path either, so no approvals are recorded.
+
+3. **Session-start notice** (runs on `SessionStart`). It is read-only and commits nothing. In a git repository it reads the working directory, the names of `masterwork/` branches, whether `masterwork/config.yaml` and `~/.masterwork/onboarded` exist and, when there is no Masterwork setup, the list of tracked files (to count them). When `masterwork/config.yaml` exists, it also reads that file, `masterwork/canon/index.md`, and each package's `package.md` to check their schema versions. It adds a short notice to the session:
+   - with no setup (no configuration file and no `masterwork/` branch), it suggests `/masterwork:onboarding`, and also `/masterwork:adopt-project` if more than 5 files are tracked;
+   - with a setup but no tour taken, it suggests `/masterwork:onboarding`;
+   - if a schema version is missing or newer than the plugin supports, or the check fails, it reports that.
+
+   Otherwise it is silent.
 
 ## License
 

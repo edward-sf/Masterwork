@@ -2,13 +2,29 @@
 
 Masterwork is a Claude Code plugin: an Agentic Workshop and Factory. You shape work with expert Roles, approvals are enforced in code, and delivery keeps canonical docs current.
 
-The full design is in [BRIEF.md](BRIEF.md). The plugin itself lives in [`plugin/`](plugin/); everything outside that folder (tests, tools, docs) is development support and is not shipped.
+Release 0.1 is the Workshop core. It runs locally and makes no network calls.
+
+## Quick start
+
+Inside Claude Code:
+
+```
+/plugin marketplace add edward-sf/Workshop
+/plugin install masterwork@masterwork
+```
+
+Requirements, first steps, commands, and what the hooks do are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
+
+The full design is in [BRIEF.md](BRIEF.md), and progress against its success criteria is in the [scorecard](docs/scorecard.md). The plugin itself lives in [`plugin/`](plugin/); everything outside that folder (tests, tools, evals, docs) is development support and is not shipped.
 
 ## Layout
 
-- `plugin/`: the shipped plugin (manifest, scripts, hooks, roles, skills). Python 3.9+ standard library only.
+- `plugin/`: the shipped plugin (manifest, scripts, hooks, agents, Facilitator guide, skills, templates). Python 3.9+ standard library only.
+- `roles/`: the Role sources. `tools/build_roles.py` generates the plugin's agents, Facilitator guide, and roster from them.
 - `tools/`: build and check scripts, including the plugin-directory compliance check.
 - `tests/`: the test suite.
+- `evals/`: blocking scenario evals, which call a model. See [evals/README.md](evals/README.md).
+- `docs/`: the scorecard, design verification notes, and plans.
 - `.claude-plugin/marketplace.json`: lists the plugin for installation from this repository.
 
 ## Development
@@ -17,6 +33,7 @@ The full design is in [BRIEF.md](BRIEF.md). The plugin itself lives in [`plugin/
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/pytest
+python3 tools/build_roles.py --check
 python3 tools/check_compliance.py plugin
 ```
 
