@@ -47,3 +47,12 @@ def initialized(git_repo: Path) -> Path:
     project.scaffold(git_repo, "main")
     gitops.commit_paths(git_repo, [git_repo / "masterwork", git_repo / ".gitignore"], "test: scaffold")
     return git_repo
+
+
+@pytest.fixture
+def feature_pkg(initialized: Path) -> Path:
+    """`initialized` plus a feature package `export-csv`, checked out on masterwork/export-csv."""
+    code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
+                       "--title", "Export to CSV")
+    assert code == 0, out
+    return initialized

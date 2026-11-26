@@ -1,0 +1,121 @@
+"""Hook handlers: the human-only approval recorder and the approvals.md write guard."""
+from __future__ import annotations
+
+import json
+import posixpath
+import re
+import sys
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import MasterworkError, NotARepo, approvals, gitops, package
+
+PROMPT_COMMANDS = ("approve-package", "approve-delivery", "abandon-package", "resolve-escalation")
+_COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
+_ESCALATION_ID = re.compile(r"^E-\d{3}$")
+_PROTECTED = re.compile(r"(^|/)masterwork/packages/[^/]+/approvals\.md$")
+DENY_REASON = "Approval records are written only by Masterwork's approval hook from the human's own command."
+_PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
+              "NotebookEdit": "notebook_path"}
+
+
+def _context(event_name: str, message: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": message}}
+
+
+def _no_approval(event_name: str, reason: str) -> dict:
+    return _context(event_name, "Masterwork recorded NO approval: %s." % reason)
+
+
+def _check_slug(slug: str) -> bool:
+    return bool(re.match(package.SLUG_RE, slug)) and "\n" not in slug
+
+
+def on_prompt(event: dict) -> Optional[dict]:
+    prompt = event.get("prompt")
+    if not isinstance(prompt, str):
+        return None
+    lines = prompt.lstrip().split("\n", 1)
+    line = lines[0].strip()
+    m = _COMMAND.match(line)
+    if not m:
+        return None
+    name = m.group(1)
+    name_event = event.get("hook_event_name") or "UserPromptSubmit"
+    try:
+        root = gitops.toplevel(Path(event.get("cwd") or "."))
+    except NotARepo:
+        return None
+    args = line[m.end():].split()
+    try:
+        return _record(root, name, args, line, name_event)
+    except MasterworkError as exc:
+        return _no_approval(name_event, str(exc))
+
+
+def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
+    branch = gitops.current_branch(root)
+    on_package = branch is not None and branch.startswith(package.BRANCH_PREFIX)
+    branch_slug = branch[len(package.BRANCH_PREFIX):] if on_package else None
+    if name == "resolve-escalation":
+        if not args or not _ESCALATION_ID.match(args[0]):
+            return _no_approval(ev, "usage is /masterwork:resolve-escalation E-<three digits> <decision>")
+        decision = " ".join(args[1:])
+        if not decision:
+            return _no_approval(ev, "a decision is required after the escalation id")
+        if branch_slug is None or not _check_slug(branch_slug):
+            return _no_approval(ev, "you are not on a package branch; run /masterwork:resume-package <slug> first")
+        slug, gate = branch_slug, "escalation:%s" % args[0]
+    else:
+        if len(args) != 1 or not _check_slug(args[0]):
+            return _no_approval(ev, "usage is /masterwork:%s <package-name>" % name)
+        slug = args[0]
+        if branch != package.BRANCH_PREFIX + slug:
+            return _no_approval(ev, "the current branch is %s, not %s%s; run /masterwork:resume-package %s first"
+                                % (branch or "(detached)", package.BRANCH_PREFIX, slug, slug))
+        decision = "approved" if name != "abandon-package" else "abandoned"
+        gate = {"approve-package": "package", "approve-delivery": "delivery",
+                "abandon-package": "abandon"}[name]
+    if not package.dir_for(root, slug).is_dir():
+        return _no_approval(ev, "package %s has no directory on this branch" % slug)
+    sha = package.spec_sha256(root, slug) if gate == "package" else None
+    rec = approvals.append(root, slug, gate, decision, command, spec_sha256=sha)
+    return _context(ev, "Masterwork recorded approval %s (%s) for %s." % (rec.id, gate, slug))
+
+
+def _deny() -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": DENY_REASON}}
+
+
+def on_pre_tool_use(event: dict) -> Optional[dict]:
+    tool = event.get("tool_name")
+    inp = event.get("tool_input")
+    if not isinstance(inp, dict):
+        return None
+    if tool in _PATH_KEYS:
+        path = inp.get(_PATH_KEYS[tool])
+        if isinstance(path, str) and _PROTECTED.search(posixpath.normpath(path.replace("\\", "/"))):
+            return _deny()
+    elif tool == "Bash":
+        command = inp.get("command")
+        if isinstance(command, str) and "approvals.md" in command:
+            return _deny()
+    return None
+
+
+def run_entry(handler: Callable[[dict], Optional[dict]], fail_message: Optional[str] = None,
+              event_name: str = "UserPromptSubmit") -> int:
+    """Read the event JSON from stdin, print the handler's JSON, and always return 0."""
+    try:
+        event = json.loads(sys.stdin.read())
+        out = handler(event if isinstance(event, dict) else {})
+        if out is not None:
+            print(json.dumps(out))
+    except Exception:  # a hook must never crash Claude Code
+        if fail_message:
+            try:
+                print(json.dumps(_context(event_name, fail_message)))
+            except Exception:
+                pass
+    return 0

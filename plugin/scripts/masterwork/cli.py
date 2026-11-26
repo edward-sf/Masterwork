@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import GuardError, MasterworkError, gitops, migrate, package
+from . import GuardError, MasterworkError, approvals, gitops, migrate, package
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -31,6 +31,10 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_slug(status)
     resume = pkg_sub.add_parser("resume", help="check out a package's branch")
     _add_slug(resume)
+    apv = sub.add_parser("approvals", help="approval records")
+    apv_sub = apv.add_subparsers(dest="action", metavar="<action>")
+    apv_sub.required = True
+    _add_slug(apv_sub.add_parser("list", help="list a package's approval records"))
     return parser
 
 
@@ -41,7 +45,8 @@ def _add_slug(parser: argparse.ArgumentParser) -> None:
 
 def _slug_args(argv: List[str]) -> List[str]:
     """Let a slug that starts with '-' reach validation instead of being read as a flag."""
-    if len(argv) > 2 and argv[0] == "package" and argv[1] in ("create", "status", "resume"):
+    if len(argv) > 2 and ((argv[0] == "package" and argv[1] in ("create", "status", "resume"))
+                          or (argv[0] == "approvals" and argv[1] == "list")):
         first = argv[2]
         if first.startswith("-") and not first.startswith("--") and first != "-h" and len(first) > 1:
             return argv[:2] + ["--slug=" + first] + argv[3:]
@@ -59,7 +64,22 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         return 0
     if args.command == "package":
         return _package(args, root)
+    if args.command == "approvals":
+        return _approvals(args, root)
     return 1
+
+
+def _approvals(args: argparse.Namespace, root: Path) -> int:
+    slug = args.slug_opt if args.slug_opt is not None else args.slug
+    if slug is None:
+        raise GuardError("a package name is required")
+    package._check_slug(slug)
+    records = approvals.read(root, slug)
+    if not records:
+        print("no approvals")
+    for r in records:
+        print("%s  %s  %s  %s" % (r.id, r.gate, r.decision, r.recorded_at))
+    return 0
 
 
 def _package(args: argparse.Namespace, root: Path) -> int:

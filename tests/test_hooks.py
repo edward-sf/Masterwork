@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from masterwork import approvals, gitops, hooks, package
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "plugin" / "scripts"
+
+
+def prompt(root, text):
+    return hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": str(root)})
+
+
+def ctx(out):
+    return out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_approve_package_records_spec_hash(feature_pkg):
+    out = prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    rec = approvals.read(feature_pkg, "export-csv")[0]
+    assert (rec.id, rec.gate, rec.source, rec.decision) == ("A-001", "package", "session", "approved")
+    assert rec.spec_sha256 == package.spec_sha256(feature_pkg, "export-csv")
+    assert rec.command == "/masterwork:approve-package export-csv"
+    assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert ctx(out) == "Masterwork recorded approval A-001 (package) for export-csv."
+
+
+def test_command_line_only_is_stored(feature_pkg):
+    prompt(feature_pkg, "  /masterwork:approve-delivery export-csv\nand some other text")
+    assert approvals.read(feature_pkg, "export-csv")[0].command == "/masterwork:approve-delivery export-csv"
+
+
+def test_record_stores_no_personal_data(feature_pkg):
+    prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    text = (package.dir_for(feature_pkg, "export-csv") / "approvals.md").read_text(encoding="utf-8")
+    assert "approver" not in text and gitops.run(feature_pkg, "config", "user.name").strip() not in text
+
+
+def test_wrong_branch_records_nothing(feature_pkg):
+    gitops.checkout(feature_pkg, "main")
+    out = prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert "NO approval" in ctx(out) and "/masterwork:resume-package export-csv" in ctx(out)
+    gitops.checkout(feature_pkg, "masterwork/export-csv")
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+def test_other_slug_on_branch_records_nothing(feature_pkg):
+    out = prompt(feature_pkg, "/masterwork:approve-package other-thing")
+    assert "NO approval" in ctx(out) and "resume-package other-thing" in ctx(out)
+
+
+def test_resolve_escalation_uses_branch_slug(feature_pkg):
+    out = prompt(feature_pkg, "/masterwork:resolve-escalation E-001 Use the accessible palette")
+    rec = approvals.read(feature_pkg, "export-csv")[0]
+    assert rec.gate == "escalation:E-001" and rec.decision == "Use the accessible palette"
+    assert "(escalation:E-001)" in ctx(out)
+
+
+def test_resolve_escalation_without_decision_records_nothing(feature_pkg):
+    out = prompt(feature_pkg, "/masterwork:resolve-escalation E-001")
+    assert approvals.read(feature_pkg, "export-csv") == [] and "NO approval" in ctx(out)
+
+
+def test_resolve_escalation_bad_id_records_nothing(feature_pkg):
+    out = prompt(feature_pkg, "/masterwork:resolve-escalation E-1 yes")
+    assert approvals.read(feature_pkg, "export-csv") == [] and "NO approval" in ctx(out)
+
+
+def test_resolve_escalation_off_package_branch(feature_pkg):
+    gitops.checkout(feature_pkg, "main")
+    out = prompt(feature_pkg, "/masterwork:resolve-escalation E-001 yes")
+    assert "NO approval" in ctx(out) and "resume-package" in ctx(out)
+
+
+def test_mentioning_command_mid_prompt_does_not_approve(feature_pkg):
+    assert prompt(feature_pkg, "please run /masterwork:approve-package export-csv for me") is None
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+def test_longer_command_name_does_not_match(feature_pkg):
+    assert prompt(feature_pkg, "/masterwork:approve-package-foo export-csv") is None
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+def test_bad_slug_and_extra_args_record_nothing(feature_pkg):
+    assert "NO approval" in ctx(prompt(feature_pkg, "/masterwork:approve-package Bad_Slug"))
+    assert "NO approval" in ctx(prompt(feature_pkg, "/masterwork:approve-package export-csv extra"))
+    assert "NO approval" in ctx(prompt(feature_pkg, "/masterwork:approve-package"))
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+def test_unrelated_prompt_returns_none(feature_pkg):
+    assert prompt(feature_pkg, "hello") is None
+
+
+def test_outside_git_repo_returns_none(tmp_path):
+    assert prompt(tmp_path, "/masterwork:approve-package export-csv") is None
+
+
+def test_abandon_and_ids_increment(feature_pkg):
+    prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    prompt(feature_pkg, "/masterwork:approve-delivery export-csv")
+    prompt(feature_pkg, "/masterwork:abandon-package export-csv")
+    recs = approvals.read(feature_pkg, "export-csv")
+    assert [r.id for r in recs] == ["A-001", "A-002", "A-003"]
+    assert [r.gate for r in recs] == ["package", "delivery", "abandon"]
+    assert recs[1].spec_sha256 is None
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("Write", {"file_path": "/r/masterwork/packages/x/approvals.md"}),
+    ("Edit", {"file_path": "/r/masterwork/packages/x/approvals.md"}),
+    ("MultiEdit", {"file_path": "/r/masterwork/packages/x/approvals.md"}),
+    ("Write", {"file_path": "masterwork/packages/x/approvals.md"}),
+    ("Write", {"file_path": "/r/masterwork/packages/x/../x/approvals.md"}),
+    ("NotebookEdit", {"notebook_path": "/r/masterwork/packages/x/approvals.md"}),
+    ("Bash", {"command": "echo hi >> masterwork/packages/x/approvals.md"}),
+])
+def test_guard_denies(tool, inp):
+    out = hooks.on_pre_tool_use({"tool_name": tool, "tool_input": inp})
+    h = out["hookSpecificOutput"]
+    assert h["hookEventName"] == "PreToolUse" and h["permissionDecision"] == "deny"
+    assert h["permissionDecisionReason"] == ("Approval records are written only by Masterwork's "
+                                             "approval hook from the human's own command.")
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("Write", {"file_path": "/r/masterwork/packages/x/spec.md"}),
+    ("Write", {"file_path": "/r/other/approvals.md"}),
+    ("Read", {"file_path": "/r/masterwork/packages/x/approvals.md"}),
+    ("Bash", {"command": "ls"}),
+])
+def test_guard_allows_other(tool, inp):
+    assert hooks.on_pre_tool_use({"tool_name": tool, "tool_input": inp}) is None
+
+
+def test_guard_tolerates_malformed_events():
+    assert hooks.on_pre_tool_use({}) is None
+    assert hooks.on_pre_tool_use({"tool_name": "Write", "tool_input": None}) is None
+
+
+def _run_script(name, event, cwd):
+    return subprocess.run([sys.executable, str(SCRIPTS / name)], input=event, capture_output=True,
+                          text=True, cwd=str(cwd))
+
+
+def test_entry_points_exit_zero_on_garbage(tmp_path):
+    for name in ("hook_prompt.py", "hook_guard.py"):
+        assert _run_script(name, "not json", tmp_path).returncode == 0
+
+
+def test_hook_prompt_script_end_to_end(feature_pkg):
+    ev = json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": str(feature_pkg),
+                     "prompt": "/masterwork:approve-package export-csv"})
+    p = _run_script("hook_prompt.py", ev, feature_pkg)
+    assert p.returncode == 0
+    assert "recorded approval A-001" in json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_hook_guard_script_end_to_end(tmp_path):
+    ev = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat approvals.md"}})
+    p = _run_script("hook_guard.py", ev, tmp_path)
+    assert p.returncode == 0 and json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    ok = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
+    p = _run_script("hook_guard.py", ok, tmp_path)
+    assert p.returncode == 0 and p.stdout == ""
