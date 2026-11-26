@@ -23,6 +23,20 @@ def test_flagged_needs_review(feature_pkg):
     assert gitops.is_clean(feature_pkg)
 
 
+def test_record_only_from_pending(feature_pkg):
+    screening.record(feature_pkg, "export-csv", "security-engineer", "flagged", "risky")
+    with pytest.raises(GuardError):
+        screening.record(feature_pkg, "export-csv", "security-engineer", "clear", "nope")
+    screening.reviewed(feature_pkg, "export-csv", "security-engineer", "handled")
+    with pytest.raises(GuardError):
+        screening.record(feature_pkg, "export-csv", "security-engineer", "flagged", "again")
+    screening.record(feature_pkg, "export-csv", "privacy-engineer", "clear", "none")
+    with pytest.raises(GuardError):
+        screening.record(feature_pkg, "export-csv", "privacy-engineer", "flagged", "late")
+    assert package.load(feature_pkg, "export-csv").screening == {
+        "security-engineer": "reviewed", "privacy-engineer": "clear"}
+
+
 def test_reviewed_without_flag_refused(feature_pkg):
     with pytest.raises(GuardError):
         screening.reviewed(feature_pkg, "export-csv", "security-engineer", "x")

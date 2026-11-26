@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import GuardError, canon, canonedit, escalation, gitops, hooks, package
+from masterwork import GuardError, canon, canonedit, escalation, gitops, hooks, package, screening
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 
@@ -97,6 +97,31 @@ def test_escalation_for_other_artifact_not_enough(adoption_pkg):
     resolve(adoption_pkg, e.id)
     with pytest.raises(GuardError, match="human"):
         canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="r", escalation_id=e.id)
+
+
+def _privacy_na(root):
+    e = escalation.open(root, "adopt", ["privacy-engineer"], ["canon:PRIVACY.md"], "personal data?", [])
+    resolve(root, e.id, "none")
+    canonedit.set_state(root, "adopt", "PRIVACY.md", "not-applicable", reason="none", escalation_id=e.id)
+
+
+@pytest.mark.parametrize("back", ["present", "undecided"])
+def test_privacy_leaving_na_resets_screening(adoption_pkg, back):
+    _privacy_na(adoption_pkg)
+    assert package.load(adoption_pkg, "adopt").screening["privacy-engineer"] == "n/a"
+    canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", back)
+    assert package.load(adoption_pkg, "adopt").screening["privacy-engineer"] == "pending"
+    assert state_of(adoption_pkg, "PRIVACY.md") == back
+
+
+def test_privacy_na_refused_while_flagged(adoption_pkg):
+    screening.record(adoption_pkg, "adopt", "privacy-engineer", "flagged", "stores emails")
+    e = escalation.open(adoption_pkg, "adopt", ["privacy-engineer"], ["canon:PRIVACY.md"], "personal data?", [])
+    resolve(adoption_pkg, e.id, "none")
+    with pytest.raises(GuardError, match="flagged"):
+        canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="r", escalation_id=e.id)
+    assert state_of(adoption_pkg, "PRIVACY.md") != "not-applicable"
+    assert package.load(adoption_pkg, "adopt").screening["privacy-engineer"] == "flagged"
 
 
 def test_declare_amendment_dedupes(feature_pkg):

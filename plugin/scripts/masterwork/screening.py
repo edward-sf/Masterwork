@@ -58,6 +58,9 @@ def record(root: Path, slug: str, role: str, outcome: str, note: str) -> None:
         raise GuardError("screening outcome must be one of: %s" % ", ".join(OUTCOMES))
     m = package.load(root, slug)
     _role(m, role)
+    if m.screening[role] != "pending":
+        raise GuardError("%s has already screened package %s (%s): a flagged screen is cleared only by "
+                         "a full review" % (role, slug, m.screening[role]))
     note = _note(note)
     m.screening[role] = outcome
     log = append_log(root, slug, "Screening — %s: %s — %s" % (role, outcome, note))

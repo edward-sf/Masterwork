@@ -65,17 +65,25 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
             raise GuardError("marking %s not applicable needs a reason" % file)
         if trusted.dangerous:
             _check_human_decision(root, slug, file, escalation_id)
+    m = package.load(root, slug)
+    privacy_now = m.screening.get("privacy-engineer")
+    if file == "PRIVACY.md" and state == "not-applicable" and privacy_now == "flagged":
+        raise GuardError("privacy screening is flagged: review the flag before marking PRIVACY.md "
+                         "not applicable")
     entries = canon.load_index(drafted)
     target = canon.entry(entries, file)
     target.state = state
     target.reason = reason if state == "not-applicable" else None
     canon.save_index(drafted, entries)
     paths = [drafted]
-    if file == "PRIVACY.md" and state == "not-applicable":
-        m = package.load(root, slug)
-        m.screening["privacy-engineer"] = "n/a"
-        package.save(root, m)
-        paths.append(package.dir_for(root, slug) / "package.md")
+    if file == "PRIVACY.md" and "privacy-engineer" in m.screening:
+        if state == "not-applicable":
+            m.screening["privacy-engineer"] = "n/a"
+        elif privacy_now == "n/a":
+            m.screening["privacy-engineer"] = "pending"
+        if m.screening["privacy-engineer"] != privacy_now:
+            package.save(root, m)
+            paths.append(package.dir_for(root, slug) / "package.md")
     line = "Artifact state — %s: %s" % (file, state)
     if state == "not-applicable":
         line += " — %s" % reason
