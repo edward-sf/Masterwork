@@ -104,7 +104,9 @@ def test_declare_amendment_dedupes(feature_pkg):
     canonedit.declare_amendment(feature_pkg, "export-csv", "canon:EXPERIENCE.md#export")
     assert package.load(feature_pkg, "export-csv").amends == ["canon:EXPERIENCE.md#export"]
     with pytest.raises(GuardError):
-        canonedit.declare_amendment(feature_pkg, "export-csv", "package:x/y.md")
+        canonedit.declare_amendment(feature_pkg, "export-csv", "package:spec.md")
+    with pytest.raises(GuardError):
+        canonedit.declare_amendment(feature_pkg, "export-csv", "canon:UNKNOWN.md")
     with pytest.raises(GuardError):
         canonedit.declare_amendment(feature_pkg, "export-csv", "nonsense")
 

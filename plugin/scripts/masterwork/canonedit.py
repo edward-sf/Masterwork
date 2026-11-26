@@ -18,6 +18,8 @@ def declare_amendment(root: Path, slug: str, ref: str) -> None:
         raise GuardError(str(exc))
     if parsed.kind != "canon":
         raise GuardError("an amendment must be a canon: reference, not %r" % ref)
+    if not any(e.file == parsed.path for e in escalation.template_index()):
+        raise GuardError("%s is not a canonical artifact: only canonical artifacts can be amended" % parsed.path)
     m = package.load(root, slug)
     text = str(parsed)
     if text in m.amends:
