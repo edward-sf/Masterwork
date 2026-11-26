@@ -199,3 +199,38 @@ def test_commit_failure_keeps_record_and_reports(feature_pkg):
     assert "recorded approval A-001 (package) for export-csv." in ctx(out)
     assert "NOT committed" in ctx(out)
     assert len(approvals.read(feature_pkg, "export-csv")) == 1
+
+
+def _approvals_path(root):
+    return package.dir_for(root, "export-csv") / "approvals.md"
+
+
+def test_tampered_approvals_file_records_nothing(feature_pkg):
+    prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    f = _approvals_path(feature_pkg)
+    f.write_text(f.read_text(encoding="utf-8") + "\n## A-002\n\n```yaml\ngate: delivery\n```\n", encoding="utf-8")
+    tampered = f.read_text(encoding="utf-8")
+    head = gitops.rev(feature_pkg, "HEAD")
+    out = prompt(feature_pkg, "/masterwork:approve-delivery export-csv")
+    assert "NO approval" in ctx(out) and "uncommitted changes" in ctx(out) and "checkout --" in ctx(out)
+    assert f.read_text(encoding="utf-8") == tampered and gitops.rev(feature_pkg, "HEAD") == head
+
+
+def test_untracked_approvals_file_records_nothing(feature_pkg):
+    f = _approvals_path(feature_pkg)
+    f.write_text("# Approvals\n\n## A-001\n\n```yaml\ngate: package\n```\n", encoding="utf-8")
+    out = prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert "NO approval" in ctx(out) and "uncommitted changes" in ctx(out)
+
+
+def test_first_ever_approval_still_records_and_commits(feature_pkg):
+    assert not _approvals_path(feature_pkg).exists()
+    out = prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert "recorded approval A-001" in ctx(out) and gitops.is_clean(feature_pkg)
+
+
+def test_deleted_approvals_file_refuses(feature_pkg):
+    prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    _approvals_path(feature_pkg).unlink()
+    out = prompt(feature_pkg, "/masterwork:approve-delivery export-csv")
+    assert "NO approval" in ctx(out) and not _approvals_path(feature_pkg).exists()

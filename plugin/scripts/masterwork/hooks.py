@@ -78,6 +78,11 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
                 "abandon-package": "abandon"}[name]
     if not package.dir_for(root, slug).is_dir():
         return _no_approval(ev, "package %s has no directory on this branch" % slug)
+    path = package.dir_for(root, slug) / "approvals.md"
+    if gitops.run(root, "status", "--porcelain", "--", str(path)).strip():
+        return _no_approval(ev, "approvals.md has uncommitted changes that Masterwork did not make "
+                                "(or was deleted), so no approval was recorded. Inspect it, then restore "
+                                "it with: git checkout -- %s" % path.relative_to(root))
     sha = package.spec_sha256(root, slug) if gate == "package" else None
     rec = approvals.append(root, slug, gate, decision, command, spec_sha256=sha)
     message = "Masterwork recorded approval %s (%s) for %s." % (rec.id, gate, slug)
