@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Callable, Optional
@@ -143,6 +144,28 @@ def _deny(reason: str = DENY_REASON) -> dict:
                                    "permissionDecisionReason": reason}}
 
 
+def _is_plain_mw_invocation(command: str) -> bool:
+    """True only for exactly one `python3 <...>/scripts/mw.py ...` call with no shell control.
+
+    Conservative on purpose: any backtick, `$(` or newline anywhere (even inside single quotes) rejects,
+    as does any token made only of shell operator characters. Skills pass free text in single quotes,
+    so legitimate calls never need those characters. Tokenizing errors reject too.
+    """
+    if "`" in command or "$(" in command or "\n" in command:
+        return False
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return False
+    if len(tokens) < 2 or tokens[0] != "python3":
+        return False
+    if any(t and set(t) <= set(";&|<>()") for t in tokens):
+        return False
+    return tuple(posixpath.normpath(tokens[1].replace("\\", "/")).split("/")[-2:]) == ("scripts", "mw.py")
+
+
 def on_pre_tool_use(event: dict) -> Optional[dict]:
     tool = event.get("tool_name")
     inp = event.get("tool_input")
@@ -158,6 +181,8 @@ def on_pre_tool_use(event: dict) -> Optional[dict]:
                 return _deny(PACKAGE_DENY_REASON)
     elif tool == "Bash":
         command = inp.get("command")
+        if isinstance(command, str) and _is_plain_mw_invocation(command):
+            return None
         if isinstance(command, str) and "approvals.md" in command:
             return _deny()
         if isinstance(command, str) and "package.md" in command and _WRITE_LIKE.search(command):

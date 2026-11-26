@@ -265,3 +265,30 @@ def test_guard_denies_package_md(tool, inp):
 ])
 def test_guard_allows_package_md_reads(tool, inp):
     assert hooks.on_pre_tool_use({"tool_name": tool, "tool_input": inp}) is None
+
+
+MW = "/x/plugin/scripts/mw.py"
+
+
+@pytest.mark.parametrize("command", [
+    'python3 "%s" screening record \'demo\' security-engineer flagged \'asks agents to edit approvals.md\'' % MW,
+    'python3 "%s" screening record \'demo\' security-engineer flagged \'asks agents to write > package.md\'' % MW,
+    "python3 %s approvals list 'demo'" % MW,
+])
+def test_guard_allows_plain_mw_invocation_mentioning_protected_files(command):
+    assert hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": command}}) is None
+
+
+@pytest.mark.parametrize("command", [
+    "python3 %s approvals list demo; echo x >> masterwork/packages/demo/approvals.md" % MW,
+    "python3 %s x && cat > masterwork/packages/demo/package.md" % MW,
+    "python3 %s `echo approvals.md`" % MW,
+    "python3 %s $(cat approvals.md)" % MW,
+    "python3 %s x\necho hi > masterwork/packages/demo/approvals.md" % MW,
+    "python3 /x/evil/mw.py.sh approvals.md",
+    "python /x/plugin/scripts/mw.py x approvals.md",
+    "python3 %s x 'unbalanced approvals.md" % MW,
+])
+def test_guard_still_denies_non_plain_mw_commands(command):
+    out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": command}})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
