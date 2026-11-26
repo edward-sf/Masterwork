@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import (GuardError, MasterworkError, approvals, canonedit, conflicts, escalation, gitops, migrate,
-               package, screening, state)
+from . import (GuardError, MasterworkError, approvals, canonedit, conflicts, deliver, escalation, gitops,
+               migrate, package, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -57,6 +57,8 @@ def _build_parser() -> argparse.ArgumentParser:
     amd = pkg_sub.add_parser("amend", help="return an approved package to shaping")
     amd.add_argument("slug")
     amd.add_argument("--reason", required=True)
+    _add_slug(pkg_sub.add_parser("deliver", help="prepare a package branch for merge"))
+    _add_slug(pkg_sub.add_parser("abandon", help="archive an abandoned package and delete its branch"))
     pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages").add_argument("slug")
     scr = sub.add_parser("screening", help="dangerous-class screening")
     scr_sub = scr.add_subparsers(dest="action", metavar="<action>")
@@ -92,7 +94,7 @@ def _add_slug(parser: argparse.ArgumentParser) -> None:
 
 def _slug_args(argv: List[str]) -> List[str]:
     """Let a slug that starts with '-' reach validation instead of being read as a flag."""
-    if len(argv) > 2 and ((argv[0] == "package" and argv[1] in ("create", "status", "resume"))
+    if len(argv) > 2 and ((argv[0] == "package" and argv[1] in ("create", "status", "resume", "deliver", "abandon"))
                           or (argv[0] == "approvals" and argv[1] == "list")):
         first = argv[2]
         if first.startswith("-") and not first.startswith("--") and first != "-h" and len(first) > 1:
@@ -192,6 +194,16 @@ def _package(args: argparse.Namespace, root: Path) -> int:
             print("%s: %s overlaps %s" % (other, ours, theirs))
         if not found:
             print("no conflicts")
+    elif args.action == "deliver":
+        if slug is None:
+            raise GuardError("a package name is required")
+        r = deliver.deliver(root, slug)
+        print(r.next_steps)
+    elif args.action == "abandon":
+        if slug is None:
+            raise GuardError("a package name is required")
+        deliver.abandon(root, slug)
+        print("abandoned package %s" % slug)
     elif args.action == "status":
         print(package.describe(root, slug))
     else:

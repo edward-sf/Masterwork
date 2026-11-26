@@ -1,0 +1,375 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from conftest import run_mw
+from masterwork import GuardError, canon, escalation, frontmatter, gitops, hooks, package, project, screening, state
+from masterwork import deliver, yamlsub
+from masterwork.project import paths
+
+FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
+SLUG = "export-csv"
+
+
+@pytest.fixture(autouse=True)
+def _roster(monkeypatch):
+    monkeypatch.setattr(escalation, "ROSTER_PATH", FIXTURE)
+
+
+def prompt(root, text):
+    hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": str(root)})
+
+
+def approve_delivery(root, slug):
+    prompt(root, "/masterwork:approve-delivery %s" % slug)
+
+
+def commit_all(root, message):
+    gitops.run(root, "add", "-A")
+    gitops.run(root, "commit", "-m", message)
+
+
+def write_drafted_canon(root, slug, name, text):
+    d = package.dir_for(root, slug) / "canon"
+    d.mkdir(exist_ok=True)
+    (d / name).write_text(text, encoding="utf-8")
+
+
+def write_adr(root, slug, title="Use CSV for export", body="## Context\n\nWe need export.\n\n## Decision\n\nCSV.\n",
+              supersedes=(), name=None, status="accepted"):
+    d = package.dir_for(root, slug) / "adrs"
+    d.mkdir(exist_ok=True)
+    meta = {"title": title, "status": status, "supersedes": list(supersedes)}
+    if title is None:
+        del meta["title"]
+    (d / (name or "draft-%d.md" % len(list(d.iterdir())))).write_text(frontmatter.join(meta, body), encoding="utf-8")
+
+
+def _approve_to_approved(root, slug):
+    state.advance(root, slug, "shaping")
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, slug, r, "clear", "ok")
+    prompt(root, "/masterwork:approve-package %s" % slug)
+    state.advance(root, slug, "approved")
+
+
+def _init(git_repo, delivery="pull-request", adr=None):
+    project.scaffold(git_repo, "main")
+    cfg = paths(git_repo).config
+    data = yamlsub.load(cfg.read_text(), "config")
+    data["delivery"] = delivery
+    cfg.write_text(yamlsub.dump(data))
+    if adr:
+        (paths(git_repo).decisions / "0001-use-csv-for-export.md").write_text(adr, encoding="utf-8")
+    gitops.commit_paths(git_repo, [git_repo / "masterwork", git_repo / ".gitignore"], "test: scaffold")
+    code, out = run_mw(git_repo, "package", "create", SLUG, "--kind", "feature", "--title", "Export to CSV")
+    assert code == 0, out
+    _approve_to_approved(git_repo, SLUG)
+    return git_repo
+
+
+@pytest.fixture
+def approved_feature(git_repo):
+    return _init(git_repo)
+
+
+@pytest.fixture
+def approved_feature_merge_locally(git_repo):
+    return _init(git_repo, delivery="merge-locally")
+
+
+@pytest.fixture
+def approved_feature_with_adr_0001(git_repo):
+    old = frontmatter.join({"schema_version": 1, "title": "Use CSV for export", "status": "accepted",
+                            "supersedes": []}, "# 0001. Use CSV for export\n")
+    return _init(git_repo, adr=old)
+
+
+@pytest.fixture
+def approved_first_adoption(git_repo):
+    code, out = run_mw(git_repo, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")
+    assert code == 0, out
+    state.advance(git_repo, "adopt", "shaping")
+    esc = escalation.open(git_repo, "adopt", ["privacy-engineer"], ["canon:PRIVACY.md"], "personal data?", [])
+    prompt(git_repo, "/masterwork:resolve-escalation %s none" % esc.id)
+    from masterwork import canonedit
+    for e in canon.load_index(project.TEMPLATES / "canon" / "index.md"):
+        if e.file == "DESIGN.md":
+            canonedit.set_state(git_repo, "adopt", e.file, "not-applicable", reason="CLI, no graphical UI")
+        elif e.file == "PRIVACY.md":
+            canonedit.set_state(git_repo, "adopt", e.file, "not-applicable", reason="none",
+                                escalation_id=esc.id)
+        else:
+            canonedit.set_state(git_repo, "adopt", e.file, "present")
+    screening.record(git_repo, "adopt", "security-engineer", "clear", "ok")
+    prompt(git_repo, "/masterwork:approve-package adopt")
+    state.advance(git_repo, "adopt", "approved")
+    return git_repo
+
+
+def tree(root):
+    return gitops.run(root, "ls-tree", "-r", "--name-only", "HEAD")
+
+
+def test_deliver_prepares_branch_and_never_touches_base(approved_feature):
+    root = approved_feature
+    before = gitops.rev(root, "main")
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# Experience\nExport exists.\n")
+    write_adr(root, SLUG, title="Use CSV for export", body="Context…")
+    commit_all(root, "drafts")
+    approve_delivery(root, SLUG)
+    r = deliver.deliver(root, SLUG)
+    assert (r.merged, gitops.rev(root, "main")) == (False, before)
+    assert gitops.current_branch(root) == "masterwork/export-csv"
+    assert "pull request" in r.next_steps and "squash" not in r.next_steps
+    assert r.next_steps == "Push masterwork/export-csv, open a pull request into main, and merge it through your normal process."
+    assert gitops.run(root, "log", "-1", "--format=%s").strip() == "masterwork: prepare delivery of export-csv"
+    assert r.prepared_commit == gitops.rev(root, "HEAD")
+    t = tree(root)
+    assert "masterwork/canon/decisions/0001-use-csv-for-export.md" in t
+    assert "masterwork/packages/export-csv/package.md" not in t
+    assert "Export exists." in (root / "masterwork/canon/EXPERIENCE.md").read_text()
+    assert (root / ".masterwork/archive/export-csv/approvals.md").exists()
+    archived = package._parse((root / ".masterwork/archive/export-csv/package.md").read_text(), SLUG)
+    assert archived.state == "delivered"
+    assert gitops.is_clean(root)
+    assert "awaiting merge" in package.describe(root, None)
+
+
+def test_adr_has_roles_not_people(approved_feature):
+    root = approved_feature
+    write_adr(root, SLUG, title="Use CSV for export")
+    commit_all(root, "d")
+    approve_delivery(root, SLUG)
+    deliver.deliver(root, SLUG)
+    text = (root / "masterwork/canon/decisions/0001-use-csv-for-export.md").read_text()
+    assert "deciders" not in text.lower() and "Test User" not in text
+    meta, body = frontmatter.split(text, "adr")
+    assert meta["title"] == "Use CSV for export" and meta["status"] == "accepted"
+    assert "We need export." in body
+
+
+def test_merge_locally_squashes_into_base(approved_feature_merge_locally):
+    root = approved_feature_merge_locally
+    approve_delivery(root, "export-csv")
+    r = deliver.deliver(root, "export-csv")
+    assert r.merged and gitops.current_branch(root) == "main"
+    assert not gitops.branch_exists(root, "masterwork/export-csv")
+    assert "approvals.md" not in gitops.run(root, "log", "-p", "main", "--", ".")
+    assert len(gitops.run(root, "log", "--oneline", "%s^..%s" % (r.merge_commit, r.merge_commit)).splitlines()) == 1
+    assert gitops.run(root, "log", "-1", "--format=%s").strip() == "masterwork: deliver export-csv — Export to CSV"
+    assert gitops.is_clean(root)
+
+
+def test_records_safe_under_merge_commit(approved_feature):
+    root = approved_feature
+    approve_delivery(root, "export-csv")
+    deliver.deliver(root, "export-csv")
+    gitops.checkout(root, "main")
+    gitops.run(root, "merge", "--no-ff", "masterwork/export-csv", "-m", "merge")
+    content_history = gitops.run(root, "log", "-p", "--format=", "main")
+    assert gitops.run(root, "config", "user.name").strip() not in content_history
+
+
+def test_supersedes_marks_old_adr(approved_feature_with_adr_0001):
+    root = approved_feature_with_adr_0001
+    write_adr(root, "export-csv", title="Use TSV", supersedes=["0001"])
+    commit_all(root, "d")
+    approve_delivery(root, "export-csv")
+    deliver.deliver(root, "export-csv")
+    meta, _ = frontmatter.split((root / "masterwork/canon/decisions/0001-use-csv-for-export.md").read_text(), "x")
+    assert meta["status"] == "superseded by 0002"
+    assert (root / "masterwork/canon/decisions/0002-use-tsv.md").is_file()
+
+
+def test_deliver_requires_delivery_approval(approved_feature):
+    with pytest.raises(GuardError, match="approve-delivery"):
+        deliver.deliver(approved_feature, "export-csv")
+
+
+def test_stale_delivery_approval_before_package_approval_refused(approved_feature):
+    root = approved_feature
+    approve_delivery(root, SLUG)  # A-002, after the package approval A-001
+    state.amend(root, SLUG, "change")
+    _approve_again(root)
+    with pytest.raises(GuardError, match="approve-delivery"):
+        deliver.deliver(root, SLUG)
+
+
+def _approve_again(root):
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, SLUG, r, "clear", "ok")
+    prompt(root, "/masterwork:approve-package %s" % SLUG)
+    state.advance(root, SLUG, "approved")
+
+
+def test_deliver_refuses_dirty_tree(approved_feature):
+    approve_delivery(approved_feature, "export-csv")
+    (approved_feature / "wip.txt").write_text("x")
+    with pytest.raises(GuardError, match="uncommitted"):
+        deliver.deliver(approved_feature, "export-csv")
+    assert gitops.current_branch(approved_feature) == "masterwork/export-csv"
+    assert (approved_feature / "wip.txt").exists()
+
+
+def test_deliver_refuses_wrong_branch(approved_feature):
+    approve_delivery(approved_feature, SLUG)
+    gitops.checkout(approved_feature, "main")
+    with pytest.raises(GuardError, match="resume-package"):
+        deliver.deliver(approved_feature, SLUG)
+
+
+def test_deliver_refuses_edited_spec(approved_feature):
+    root = approved_feature
+    f = package.dir_for(root, SLUG) / "spec.md"
+    f.write_text("changed", encoding="utf-8")
+    gitops.commit_paths(root, [f], "test: edit spec")
+    approve_delivery(root, SLUG)
+    with pytest.raises(GuardError, match="spec.md changed"):
+        deliver.deliver(root, SLUG)
+
+
+def test_deliver_refuses_open_escalation(approved_feature):
+    root = approved_feature
+    state.advance(root, SLUG, "in_production")
+    m = package.load(root, SLUG)
+    m.escalations.append(package.Escalation(id="E-001", klass="internal", roles=["visual-designer"],
+                                            artifacts=[], question="q"))
+    package.save(root, m)
+    commit_all(root, "esc")
+    approve_delivery(root, SLUG)
+    with pytest.raises(GuardError, match="E-001"):
+        deliver.deliver(root, SLUG)
+
+
+def test_adr_without_title_refused_before_anything_is_written(approved_feature):
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# Experience\nExport exists.\n")
+    write_adr(root, SLUG, title=None)
+    commit_all(root, "drafts")
+    approve_delivery(root, SLUG)
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="title"):
+        deliver.deliver(root, SLUG)
+    assert gitops.rev(root, "HEAD") == head and gitops.is_clean(root)
+    assert not (root / "masterwork/canon/EXPERIENCE.md").exists()
+    assert not (root / ".masterwork/archive/export-csv").exists()
+
+
+def test_supersedes_unknown_adr_refused(approved_feature):
+    root = approved_feature
+    write_adr(root, SLUG, title="Use TSV", supersedes=["0007"])
+    commit_all(root, "d")
+    approve_delivery(root, SLUG)
+    with pytest.raises(GuardError, match="0007"):
+        deliver.deliver(root, SLUG)
+    assert gitops.is_clean(root)
+
+
+def test_failure_after_writing_restores_tree(approved_feature, monkeypatch):
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# Experience\n")
+    commit_all(root, "drafts")
+    approve_delivery(root, SLUG)
+    head = gitops.rev(root, "HEAD")
+
+    def boom(*a, **k):
+        raise gitops.GitError("commit exploded")
+    monkeypatch.setattr(gitops, "commit_paths", boom)
+    with pytest.raises(gitops.GitError):
+        deliver.deliver(root, SLUG)
+    assert gitops.rev(root, "HEAD") == head and gitops.is_clean(root)
+    assert not (root / "masterwork/canon/EXPERIENCE.md").exists()
+    assert (package.dir_for(root, SLUG) / "package.md").exists()
+    assert not (root / ".masterwork/archive/export-csv").exists()
+
+
+def test_archive_never_overwrites(approved_feature):
+    root = approved_feature
+    (root / ".masterwork/archive/export-csv").mkdir(parents=True)
+    (root / ".masterwork/archive/export-csv/keep.txt").write_text("old")
+    approve_delivery(root, SLUG)
+    deliver.deliver(root, SLUG)
+    assert (root / ".masterwork/archive/export-csv/keep.txt").read_text() == "old"
+    assert (root / ".masterwork/archive/export-csv-2/approvals.md").exists()
+
+
+def test_archive_skipped_when_not_configured(git_repo):
+    project.scaffold(git_repo, "main")
+    cfg = paths(git_repo).config
+    data = yamlsub.load(cfg.read_text(), "config")
+    data["archive_delivered"] = False
+    cfg.write_text(yamlsub.dump(data))
+    gitops.commit_paths(git_repo, [git_repo / "masterwork", git_repo / ".gitignore"], "test: scaffold")
+    run_mw(git_repo, "package", "create", SLUG, "--kind", "feature", "--title", "T")
+    _approve_to_approved(git_repo, SLUG)
+    approve_delivery(git_repo, SLUG)
+    deliver.deliver(git_repo, SLUG)
+    assert not (git_repo / ".masterwork/archive/export-csv").exists()
+
+
+def test_internal_bugfix_delivers_without_frozen_spec(initialized):
+    root = initialized
+    code, out = run_mw(root, "package", "create", "fix-it", "--kind", "bugfix", "--title", "Fix it")
+    assert code == 0, out
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, "fix-it", r, "clear", "ok")
+    state.advance(root, "fix-it", "in_production")
+    assert package.load(root, "fix-it").approved_spec_sha256 is None
+    with pytest.raises(GuardError, match="approve-delivery"):
+        deliver.deliver(root, "fix-it")
+    approve_delivery(root, "fix-it")
+    r = deliver.deliver(root, "fix-it")
+    assert not r.merged and "masterwork/packages/fix-it/package.md" not in tree(root)
+
+
+def test_first_adoption_delivers_scaffold_and_canon(approved_first_adoption):
+    root = approved_first_adoption
+    before = gitops.rev(root, "main")
+    deliver.deliver(root, "adopt")
+    assert gitops.rev(root, "main") == before
+    t = tree(root)
+    assert "masterwork/config.yaml" in t and "masterwork/packages/adopt/package.md" not in t
+    assert canon.entry(canon.load_index(paths(root).index), "DESIGN.md").state == "not-applicable"
+
+
+def test_abandon_requires_approval_then_deletes_branch(feature_pkg):
+    with pytest.raises(GuardError, match="abandon-package"):
+        deliver.abandon(feature_pkg, "export-csv")
+    prompt(feature_pkg, "/masterwork:abandon-package export-csv")
+    deliver.abandon(feature_pkg, "export-csv")
+    assert not gitops.branch_exists(feature_pkg, "masterwork/export-csv")
+    assert gitops.current_branch(feature_pkg) == "main"
+    archived = package._parse((feature_pkg / ".masterwork/archive/export-csv/package.md").read_text(), SLUG)
+    assert archived.state == "abandoned"
+
+
+def test_abandon_checks_out_the_packages_base(initialized):
+    root = initialized
+    gitops.run(root, "branch", "release")
+    code, out = run_mw(root, "package", "create", "x", "--kind", "feature", "--title", "X", "--base", "release")
+    assert code == 0, out
+    prompt(root, "/masterwork:abandon-package x")
+    deliver.abandon(root, "x")
+    assert gitops.current_branch(root) == "release"
+
+
+def test_abandon_refuses_dirty_tree(feature_pkg):
+    prompt(feature_pkg, "/masterwork:abandon-package export-csv")
+    (feature_pkg / "wip.txt").write_text("x")
+    with pytest.raises(GuardError, match="uncommitted"):
+        deliver.abandon(feature_pkg, "export-csv")
+    assert gitops.branch_exists(feature_pkg, "masterwork/export-csv") and (feature_pkg / "wip.txt").exists()
+
+
+def test_cli_deliver_and_abandon(approved_feature):
+    root = approved_feature
+    code, out = run_mw(root, "package", "deliver", SLUG)
+    assert code == 2 and out.startswith("refused: ") and "approve-delivery" in out
+    approve_delivery(root, SLUG)
+    code, out = run_mw(root, "package", "deliver", SLUG)
+    assert code == 0 and "open a pull request into main" in out
+    code, out = run_mw(root, "package", "abandon", "nope")
+    assert code == 2 and out.startswith("refused: ")
