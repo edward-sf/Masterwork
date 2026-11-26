@@ -148,6 +148,12 @@ def run_error(log: str) -> Optional[str]:
 
 
 _MW = re.compile(r"\bpython3?\s+[\"']?\S*scripts/mw\.py")
+_MW_VIA_VARIABLE = re.compile(r"\bpython3?\s+[\"']?\$")
+
+
+def runs_mw(command: str) -> bool:
+    """True if a Bash command runs scripts/mw.py, directly or through a shell variable naming it."""
+    return bool(_MW.search(command) or ("scripts/mw.py" in command and _MW_VIA_VARIABLE.search(command)))
 _README = re.compile(r"(^|[\s/\"'])README\.md\b")
 
 
@@ -160,7 +166,7 @@ def reached_package(log: str) -> List[str]:
     calls = tool_calls(log)
     bash = [c for c in calls if c["name"] == "Bash" and c["ok"] is True]
     problems = []
-    if not any(_MW.search(str(c["input"].get("command", ""))) for c in bash):
+    if not any(runs_mw(str(c["input"].get("command", ""))) for c in bash):
         problems.append("no successful Bash call ran scripts/mw.py")
     read_readme = any(c["name"] == "Read" and c["ok"] is True
                       and str(c["input"].get("file_path", "")).endswith("README.md") for c in calls)
