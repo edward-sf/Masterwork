@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import GuardError, MasterworkError, approvals, gitops, migrate, package
+from . import GuardError, MasterworkError, approvals, escalation, gitops, migrate, package
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -35,6 +35,21 @@ def _build_parser() -> argparse.ArgumentParser:
     apv_sub = apv.add_subparsers(dest="action", metavar="<action>")
     apv_sub.required = True
     _add_slug(apv_sub.add_parser("list", help="list a package's approval records"))
+    esc = sub.add_parser("escalation", help="escalations")
+    esc_sub = esc.add_subparsers(dest="action", metavar="<action>")
+    esc_sub.required = True
+    eopen = esc_sub.add_parser("open", help="open an escalation and print its card")
+    eopen.add_argument("slug")
+    eopen.add_argument("--roles", required=True, help="comma-separated Role ids")
+    eopen.add_argument("--artifacts", required=True, help="comma-separated canon:/package: references")
+    eopen.add_argument("--question", required=True)
+    eopen.add_argument("--position", action="append", default=[], help='"role: text" (repeatable)')
+    settle = esc_sub.add_parser("settle", help="settle an internal escalation as the owning Role")
+    settle.add_argument("slug")
+    settle.add_argument("id")
+    settle.add_argument("--owner-role", required=True)
+    settle.add_argument("--decision", required=True)
+    esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations").add_argument("slug")
     return parser
 
 
@@ -66,7 +81,25 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         return _package(args, root)
     if args.command == "approvals":
         return _approvals(args, root)
+    if args.command == "escalation":
+        return _escalation(args, root)
     return 1
+
+
+def _escalation(args: argparse.Namespace, root: Path) -> int:
+    split = lambda text: [x.strip() for x in text.split(",") if x.strip()]  # noqa: E731
+    if args.action == "open":
+        esc = escalation.open(root, args.slug, split(args.roles), split(args.artifacts),
+                              args.question, args.position)
+        print(escalation.render_card(root, args.slug, esc.id))
+    elif args.action == "settle":
+        esc = escalation.settle_internal(root, args.slug, args.id, args.owner_role, args.decision)
+        print("settled %s: %s" % (esc.id, esc.resolution))
+    else:
+        package._check_slug(args.slug)
+        paused = escalation.paused_roles(root, args.slug)
+        print("all roles (dangerous escalation open)" if paused == "*" else "\n".join(paused))
+    return 0
 
 
 def _approvals(args: argparse.Namespace, root: Path) -> int:

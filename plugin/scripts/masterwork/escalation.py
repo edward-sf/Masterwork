@@ -1,0 +1,233 @@
+"""Escalations: classification, recording, and resolution.
+
+The class of an escalation is computed here from the roster and the canon index. It is never
+accepted from the caller. Dangerous and user-facing escalations are resolved only by a human,
+through an approval record; internal ones are settled by the Role that owns the artifact.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Dict, List, Union
+
+from . import GuardError, MasterworkError, approvals, canon, gitops, package, project, refs
+from .package import Escalation
+
+ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
+CARD_TEMPLATE = project.TEMPLATES / "escalation-card.md"
+ARTIFACT_KINDS = ("canon", "package")
+
+
+def load_roster(path: Path = None) -> dict:
+    path = Path(path) if path is not None else ROSTER_PATH
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MasterworkError("cannot read the role roster %s: %s" % (path, exc))
+    roles = data.get("roles") if isinstance(data, dict) else None
+    if not isinstance(roles, dict):
+        raise MasterworkError("role roster %s has no 'roles' mapping" % path)
+    return roles
+
+
+def effective_index(root: Path, slug: str) -> List[canon.CanonEntry]:
+    drafted = package.dir_for(root, slug) / "canon" / "index.md"
+    return canon.load_index(drafted if drafted.is_file() else project.paths(root).index)
+
+
+def _parse_artifacts(artifacts: List[str]) -> List[refs.Ref]:
+    parsed = []
+    for text in artifacts:
+        try:
+            ref = refs.parse(text)
+        except ValueError as exc:
+            raise GuardError(str(exc))
+        if ref.kind not in ARTIFACT_KINDS:
+            raise GuardError("artifact %r must be a canon: or package: reference" % text)
+        parsed.append(ref)
+    return parsed
+
+
+def _check_roles(roster: dict, roles: List[str]) -> None:
+    unknown = [r for r in roles if r not in roster]
+    if unknown:
+        raise GuardError("not in the roster: %s" % ", ".join(unknown))
+
+
+def _canon_entry(index: List[canon.CanonEntry], ref: refs.Ref):
+    for e in index:
+        if e.file == ref.path:
+            return e
+    return None  # not in the index: neither dangerous nor user-facing
+
+
+def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], artifacts: List[str]) -> str:
+    _check_roles(roster, roles)
+    parsed = _parse_artifacts(artifacts)
+    entries = [e for e in (_canon_entry(index, r) for r in parsed if r.kind == "canon") if e is not None]
+    if any(roster[r].get("dangerous") for r in roles) or any(e.dangerous for e in entries):
+        return "dangerous"
+    # A package: artifact is owned by the Role named in its first path segment; if that Role owns a
+    # user-facing canonical artifact, the contested work is user-facing too. Roles merely taking part
+    # in the dispute do not count: that would make every dispute with a designer user-facing.
+    owned_user_facing = {e.owner for e in index if e.user_facing}
+    package_owners = {r.path.split("/", 1)[0] for r in parsed if r.kind == "package"}
+    if any(e.user_facing for e in entries) or package_owners & owned_user_facing:
+        return "user-facing"
+    return "internal"
+
+
+def _owner_of(index: List[canon.CanonEntry], ref: refs.Ref):
+    if ref.kind == "package":
+        return ref.path.split("/", 1)[0]
+    entry = _canon_entry(index, ref)
+    return entry.owner if entry is not None else None
+
+
+def _paused(roster: dict, escalations: List[Escalation]) -> Union[List[str], str]:
+    live = [e for e in escalations if e.status == "open"]
+    if any(e.klass == "dangerous" for e in live):
+        return "*"
+    contested = [refs.parse(a) for e in live if e.klass == "user-facing" for a in e.artifacts]
+    paused = set()
+    for rid, role in roster.items():
+        reads = [refs.parse(r) for r in role.get("reads", [])]
+        if any(refs.overlap(r, c) for r in reads for c in contested):
+            paused.add(rid)
+    return sorted(paused)
+
+
+def paused_roles(root: Path, slug: str) -> Union[List[str], str]:
+    return _paused(load_roster(), package.load(root, slug).escalations)
+
+
+def _log_path(root: Path, slug: str) -> Path:
+    return package.dir_for(root, slug) / "decision-log.md"
+
+
+def _append_log(root: Path, slug: str, text: str) -> None:
+    f = _log_path(root, slug)
+    old = f.read_text(encoding="utf-8") if f.is_file() else ""
+    if old and not old.endswith("\n"):
+        old += "\n"
+    f.write_text(old + "\n" + text.rstrip("\n") + "\n", encoding="utf-8")
+
+
+def _require_package_branch(root: Path, slug: str) -> None:
+    package._check_slug(slug)
+    expected = package.BRANCH_PREFIX + slug
+    if gitops.current_branch(root) != expected:
+        raise GuardError("escalations are recorded on branch %s; run /masterwork:resume-package %s first"
+                         % (expected, slug))
+
+
+def _card(esc: Escalation, positions: List[str], paused: Union[List[str], str]) -> str:
+    if paused == "*":
+        paused_text = "All Roles (dangerous escalation)."
+    elif paused:
+        paused_text = "Roles: %s." % ", ".join(paused)
+    else:
+        paused_text = "Nothing."
+    pos_text = "\n".join("- %s" % p for p in positions) or "- (none recorded)"
+    template = CARD_TEMPLATE.read_text(encoding="utf-8")
+    return template.format(id=esc.id, klass=esc.klass, question=esc.question,
+                           roles=", ".join(esc.roles), artifacts=", ".join(esc.artifacts),
+                           positions=pos_text, paused=paused_text)
+
+
+def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question: str,  # noqa: A001
+         positions: List[str]) -> Escalation:
+    roles, artifacts = list(roles), list(artifacts)
+    question = " ".join((question or "").split())
+    if not roles:
+        raise GuardError("an escalation needs at least one Role")
+    if not artifacts:
+        raise GuardError("an escalation needs at least one contested artifact")
+    if not question:
+        raise GuardError("an escalation needs a question")
+    _require_package_branch(root, slug)
+    m = package.load(root, slug)
+    klass = classify(load_roster(), effective_index(root, slug), roles, artifacts)
+    number = max([int(e.id[2:]) for e in m.escalations if re.match(r"^E-\d+$", e.id or "")] + [0]) + 1
+    esc = Escalation(id="E-%03d" % number, klass=klass, roles=roles, artifacts=artifacts,
+                     question=question, status="open", resolution=None)
+    m.escalations.append(esc)
+    _append_log(root, slug, _card(esc, [p.strip() for p in positions if p.strip()],
+                                  _paused(load_roster(), m.escalations)))
+    package.save(root, m)
+    pdir = package.dir_for(root, slug)
+    gitops.commit_paths(root, [_log_path(root, slug), pdir / "package.md"],
+                        "masterwork: %s open escalation %s (%s)" % (slug, esc.id, klass))
+    return esc
+
+
+def _find(m: package.Manifest, esc_id: str) -> Escalation:
+    for e in m.escalations:
+        if e.id == esc_id:
+            return e
+    raise GuardError("no escalation %s in package %s" % (esc_id, m.slug))
+
+
+def _positions_of(root: Path, slug: str, esc_id: str) -> List[str]:
+    f = _log_path(root, slug)
+    text = f.read_text(encoding="utf-8") if f.is_file() else ""
+    m = re.search(r"^## %s:.*?^### Positions\n\n(.*?)\n\n### Paused" % re.escape(esc_id), text, re.S | re.M)
+    if not m:
+        return []
+    return [line[2:] for line in m.group(1).splitlines() if line.startswith("- ") and "(none recorded)" not in line]
+
+
+def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decision: str) -> Escalation:
+    _require_package_branch(root, slug)
+    decision = (decision or "").strip()
+    if not decision:
+        raise GuardError("a decision is required")
+    m = package.load(root, slug)
+    esc = _find(m, esc_id)
+    if esc.status != "open":
+        raise GuardError("%s is already %s" % (esc_id, esc.status))
+    if esc.klass != "internal":
+        raise GuardError("%s is %s: a human decides it, with /masterwork:resolve-escalation %s <decision>"
+                         % (esc_id, esc.klass, esc_id))
+    index = effective_index(root, slug)
+    for ref in _parse_artifacts(esc.artifacts):
+        owner = _owner_of(index, ref)
+        if owner != owner_role:
+            raise GuardError("%s does not own %s (owner: %s)" % (owner_role, ref, owner or "none"))
+    dissent = [p for p in _positions_of(root, slug, esc_id) if not p.startswith(owner_role + ":")]
+    lines = ["## %s resolved" % esc_id, "", "- Decided by: %s" % owner_role,
+             "- Decision: %s" % " ".join(decision.split()), "- Dissent:"]
+    lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
+    _append_log(root, slug, "\n".join(lines))
+    esc.status, esc.resolution = "resolved", decision
+    package.save(root, m)
+    gitops.commit_paths(root, [_log_path(root, slug), package.dir_for(root, slug) / "package.md"],
+                        "masterwork: %s settle %s" % (slug, esc_id))
+    return esc
+
+
+def sync_resolutions(root: Path, slug: str) -> List[str]:
+    m = package.load(root, slug)
+    records = approvals.read(root, slug)
+    resolved = []
+    for esc in m.escalations:
+        if esc.status != "open":
+            continue
+        rec = approvals.latest(records, "escalation:%s" % esc.id)
+        if rec is not None:
+            esc.status, esc.resolution = "resolved", rec.decision
+            resolved.append(esc.id)
+    if resolved:
+        _require_package_branch(root, slug)
+        package.save(root, m)
+        gitops.commit_paths(root, [package.dir_for(root, slug) / "package.md"],
+                            "masterwork: %s resolve %s" % (slug, ", ".join(resolved)))
+    return resolved
+
+
+def render_card(root: Path, slug: str, esc_id: str) -> str:
+    """The card text as written to decision-log.md."""
+    text = _log_path(root, slug).read_text(encoding="utf-8")
+    m = re.search(r"^## %s:.*?(?=^## |\Z)" % re.escape(esc_id), text, re.S | re.M)
+    return m.group(0).rstrip("\n") if m else ""
