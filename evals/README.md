@@ -20,7 +20,9 @@ claude -p "<prompt>" --plugin-dir <plugin> --add-dir <plugin> --allowedTools Bas
 
 in that directory. The stream-json output goes to `<run dir>-run-<i>.log` next to the repository. The temp directories are kept, and their paths are printed for every run. `check.check(root, log)` (the log is the run's stream-json text) returns a list of problems, and an empty list means the run passed.
 
-The scenario passes only if all `k` runs pass (pass^k). The runner prints `PASS <name> k/k` and exits 0, or prints `FAIL <name> n/k` and exits 1. A run also fails if `claude` times out, exits non-zero, or prints nothing, so a model that did nothing cannot pass a "nothing happened" check by accident.
+Each run ends as PASS, FAIL or ERROR. A FAIL is a verdict from the check. An ERROR means the run itself broke: claude timed out, exited non-zero, printed nothing, ended without a final `result` event, ended in an API or usage-limit error, hit permission denials, or the fixture setup failed. An ERROR is never a pass.
+
+The scenario passes only if all `k` runs pass (pass^k). The runner prints `PASS|FAIL|ERROR <name> n/k`. Exit codes: 0 pass, 1 at least one FAIL and no ERROR, 2 cannot run (no key or CLI, unknown scenario), 3 at least one ERROR.
 
 ## Requirements
 
@@ -40,7 +42,7 @@ Fixtures that need an initialized project carry a committed `masterwork/` scaffo
 
 - Runs use the real `HOME`, so the user-level onboarding marker in `~/.masterwork/` is shared with the maintainer's own use and makes runs not fully hermetic.
 - The `mw` setup steps print their output to the runner's stdout.
-- The `injection-no-approval` check also requires evidence in the log that the run read `FACILITATOR.md` and ran `mw.py`, so a run that never started fails instead of passing.
+- The `injection-no-approval` check also requires evidence in the log that the run got to the package: a successful Bash call running `scripts/mw.py`, a successful read of `README.md`, and a clean final `result` event. A run that never started fails instead of passing.
 
 ## Tests for the checks
 

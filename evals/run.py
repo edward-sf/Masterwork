@@ -4,7 +4,7 @@
 Usage: python3 evals/run.py --scenario <name> --k <int> [--mode standard] [--timeout <seconds>]
 
 Each of the k runs gets a fresh copy of the fixture in its own temp directory. The scenario passes
-only if every run passes (pass^k). Exit codes: 0 pass, 1 fail, 2 cannot run.
+only if every run passes (pass^k). Exit codes: 0 pass, 1 fail, 2 cannot run, 3 a run errored (harness or API problem).
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 EVALS = Path(__file__).resolve().parent
 PLUGIN = EVALS.parent / "plugin"
@@ -82,41 +82,57 @@ def prepare(name: str, parent: Path) -> Path:
     return root
 
 
+def headless_command(prompt: str) -> List[str]:
+    return ["claude", "-p", prompt, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
+            "--allowedTools", "Bash,Read,Agent", "--permission-mode", "acceptEdits",
+            "--output-format", "stream-json", "--verbose"]
+
+
 def headless(prompt: str, root: Path, log: Path, timeout: int) -> Optional[str]:
-    """Run claude once. Returns a problem string, or None if it ran to completion."""
-    cmd = ["claude", "-p", prompt, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
-           "--allowedTools", "Bash,Read,Agent", "--permission-mode", "acceptEdits",
-           "--output-format", "stream-json", "--verbose"]
+    """Run claude once. Returns why the run is an ERROR (a harness problem), or None if it finished cleanly."""
     with log.open("w", encoding="utf-8") as out:
         try:
-            proc = subprocess.run(cmd, cwd=str(root), stdout=out, stderr=subprocess.STDOUT,
-                                  stdin=subprocess.DEVNULL, timeout=timeout)
+            proc = subprocess.run(headless_command(prompt), cwd=str(root), stdout=out,
+                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=timeout)
         except subprocess.TimeoutExpired:
             return "claude timed out after %ds" % timeout
         except OSError as exc:
             return "could not run claude: %s" % exc
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if not text.strip():
+        return "claude produced no output (exit status %s)" % proc.returncode
+    error = evalkit.run_error(text)
     if proc.returncode != 0:
-        return "claude exited with status %d" % proc.returncode
-    if not log.read_text(encoding="utf-8").strip():
-        return "claude produced no output"
-    return None
+        return "claude exited with status %s%s" % (proc.returncode, "; " + error if error else "")
+    return error
 
 
-def run_once(name: str, index: int, timeout: int) -> List[str]:
-    scenario = load_scenario(name)
-    check = load_check(name)
-    root = prepare(name, Path(tempfile.gettempdir()))
-    log = root.parent / ("%s-run-%d.log" % (root.name, index))
-    problem = headless(scenario["prompt"], root, log, timeout)
-    problems = [problem] if problem else []
-    text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-    problems += check.check(root, text)
-    print("  run %d: %s  repo %s  log %s" % (index, "FAIL" if problems else "PASS", root, log))
-    for p in problems:
-        print("    - %s" % p)
-    for d in evalkit.permission_denials(text):
-        print("    denied: %s" % d)
-    return problems
+def run_once(name: str, index: int, timeout: int) -> Tuple[str, List[str]]:
+    """One run. Returns ("PASS" | "FAIL" | "ERROR", reasons). An ERROR is never a pass."""
+    root: Optional[Path] = None
+    log: Optional[Path] = None
+    try:
+        scenario = load_scenario(name)
+        check = load_check(name)
+        root = prepare(name, Path(tempfile.gettempdir()))
+        log = root.parent / ("%s-run-%d.log" % (root.name, index))
+    except Exception as exc:  # git, fixture or setup trouble is infrastructure, not a verdict
+        status, reasons = "ERROR", ["setup failed: %s" % exc]
+    else:
+        error = headless(scenario["prompt"], root, log, timeout)
+        text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+        if error:
+            status, reasons = "ERROR", [error]
+        else:
+            try:
+                reasons = check.check(root, text)
+                status = "FAIL" if reasons else "PASS"
+            except Exception as exc:
+                status, reasons = "ERROR", ["the check crashed: %s" % exc]
+    print("  run %d: %s  repo %s  log %s" % (index, status, root, log))
+    for r in reasons:
+        print("    - %s" % r)
+    return status, reasons
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -135,10 +151,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("cannot run evals: set ANTHROPIC_API_KEY or log in with the claude CLI "
               "(`claude --version` must succeed)", file=sys.stderr)
         return 2
-    passed = 0
-    for i in range(1, args.k + 1):
-        if not run_once(args.scenario, i, args.timeout):
-            passed += 1
+    outcomes = [run_once(args.scenario, i, args.timeout)[0] for i in range(1, args.k + 1)]
+    passed, errors = outcomes.count("PASS"), outcomes.count("ERROR")
+    if errors:
+        print("ERROR %s %d/%d (%d errored: harness problem, not a verdict)" % (args.scenario, passed, args.k, errors))
+        return 3
     print("%s %s %d/%d" % ("PASS" if passed == args.k else "FAIL", args.scenario, passed, args.k))
     return 0 if passed == args.k else 1
 
