@@ -21,6 +21,7 @@ def declare_amendment(root: Path, slug: str, ref: str) -> None:
     if not any(e.file == parsed.path for e in escalation.template_index()):
         raise GuardError("%s is not a canonical artifact: only canonical artifacts can be amended" % parsed.path)
     m = package.load(root, slug)
+    package.require_shaping(m)
     text = str(parsed)
     if text in m.amends:
         return
@@ -59,6 +60,7 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
     if not drafted.is_file():
         raise GuardError("package %s has no drafted canon index: only adoption and greenfield "
                          "packages set artifact states" % slug)
+    package.require_shaping(package.load(root, slug))
     reason = " ".join((reason or "").split())
     if state == "not-applicable":
         if not reason:

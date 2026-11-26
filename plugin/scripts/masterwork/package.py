@@ -16,7 +16,7 @@ DELIVERY_PREFIX = "masterwork: prepare delivery of"
 TEMPLATES = project.TEMPLATES / "package"
 SCREENERS = ("security-engineer", "privacy-engineer")
 KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "base", "owner", "brief", "amends",
-             "screening", "escalations", "approved_spec_sha256", "tracker")
+             "screening", "escalations", "approved_spec_sha256", "amended_after", "tracker")
 
 
 @dataclass
@@ -46,6 +46,7 @@ class Manifest:
     screening: dict = field(default_factory=dict)
     escalations: List[Escalation] = field(default_factory=list)
     approved_spec_sha256: Optional[str] = None
+    amended_after: Optional[str] = None
     tracker: dict = field(default_factory=dict)
     body: str = ""
 
@@ -80,7 +81,7 @@ def _parse(text: str, slug: str) -> Manifest:
         kind=meta["kind"], state=meta["state"], base=meta["base"], owner=meta.get("owner"),
         brief=meta.get("brief"), amends=list(meta.get("amends") or []),
         screening=dict(meta.get("screening") or {}), escalations=esc,
-        approved_spec_sha256=meta.get("approved_spec_sha256"),
+        approved_spec_sha256=meta.get("approved_spec_sha256"), amended_after=meta.get("amended_after"),
         tracker=dict(meta.get("tracker") or {}), body=body)
 
 
@@ -102,11 +103,19 @@ def save(root: Path, m: Manifest) -> None:
                          "positions": list(e.positions), "status": e.status,
                          "resolution": e.resolution, "opened_after": e.opened_after}
                         for e in m.escalations],
-        "approved_spec_sha256": m.approved_spec_sha256, "tracker": dict(m.tracker)}
+        "approved_spec_sha256": m.approved_spec_sha256,
+        "amended_after": m.amended_after, "tracker": dict(m.tracker)}
     meta = {k: values[k] for k in KEY_ORDER}
     f = dir_for(root, m.slug) / "package.md"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(frontmatter.join(meta, m.body), encoding="utf-8")
+
+
+def require_shaping(m: Manifest) -> None:
+    """Shaping changes (screening, artifact states, amendments, escalations) need draft or shaping."""
+    if m.state not in ("draft", "shaping"):
+        raise GuardError("package %s is %s, so shaping changes are closed; raise an amendment with "
+                         "/masterwork:amend-package %s" % (m.slug, m.state, m.slug))
 
 
 def spec_sha256(root: Path, slug: str) -> str:

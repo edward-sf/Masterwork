@@ -92,8 +92,9 @@ def test_manifest_round_trip_and_key_order(initialized):
     assert again == m and again.title == "A: title" and again.escalations[0].klass == "ruling"
     text = (package.dir_for(initialized, "x") / "package.md").read_text(encoding="utf-8")
     keys = [ln.split(":")[0] for ln in text.splitlines()[1:] if ln and not ln.startswith((" ", "-", "#"))]
-    assert keys[:13] == ["schema_version", "slug", "title", "kind", "state", "base", "owner", "brief", "amends",
-                         "screening", "escalations", "approved_spec_sha256", "tracker"]
+    assert keys[:14] == ["schema_version", "slug", "title", "kind", "state", "base", "owner", "brief", "amends",
+                         "screening", "escalations", "approved_spec_sha256", "amended_after",
+                         "tracker"]
     assert "class: ruling" in text
 
 

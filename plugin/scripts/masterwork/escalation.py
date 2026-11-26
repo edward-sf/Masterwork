@@ -153,6 +153,7 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
         raise GuardError("an escalation needs a question")
     _require_package_branch(root, slug)
     m = package.load(root, slug)
+    package.require_shaping(m)
     klass = classify(load_roster(), template_index(), roles, artifacts)
     number = max([int(e.id[2:]) for e in m.escalations if re.match(r"^E-\d+$", e.id or "")] + [0]) + 1
     clean = [" ".join(p.split()) for p in positions]

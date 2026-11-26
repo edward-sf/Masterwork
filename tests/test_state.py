@@ -185,3 +185,64 @@ def test_cli_advance_and_amend(feature_pkg):
     assert code == 0, out
     code, out = run_mw(feature_pkg, "package", "amend", "export-csv", "--reason", "r")
     assert code == 2 and out.startswith("refused:")
+
+
+def to_approved(root, slug="export-csv"):
+    ready(root, slug)
+    approve(root, slug)
+    state.advance(root, slug, "approved")
+
+
+def test_old_approval_not_reused_after_amend(feature_pkg):
+    to_approved(feature_pkg)
+    state.amend(feature_pkg, "export-csv", "more")
+    canonedit.declare_amendment(feature_pkg, "export-csv", "canon:DESIGN.md#palette")
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(feature_pkg, "export-csv", r, "clear", "ok")
+    msg = refusal(feature_pkg, "export-csv")
+    assert "approve-package export-csv" in msg and "after the amendment" in msg
+    approve(feature_pkg, "export-csv")
+    assert state.advance(feature_pkg, "export-csv", "approved").state == "approved"
+
+
+def test_amend_resets_screening(feature_pkg):
+    to_approved(feature_pkg)
+    m = state.amend(feature_pkg, "export-csv", "more")
+    assert m.screening == {"security-engineer": "pending", "privacy-engineer": "pending"}
+    assert m.amended_after == "A-001"
+
+
+def test_amend_keeps_not_applicable_screening(initialized):
+    code, out = run_mw(initialized, "package", "create", "np", "--kind", "feature", "--title", "T")
+    assert code == 0, out
+    m = package.load(initialized, "np")
+    m.screening["privacy-engineer"] = "n/a"
+    package.save(initialized, m)
+    gitops.commit_paths(initialized, [package.dir_for(initialized, "np") / "package.md"], "test: n/a")
+    state.advance(initialized, "np", "shaping")
+    screening.record(initialized, "np", "security-engineer", "clear", "ok")
+    approve(initialized, "np")
+    state.advance(initialized, "np", "approved")
+    assert state.amend(initialized, "np", "more").screening["privacy-engineer"] == "n/a"
+
+
+@pytest.mark.parametrize("mutation", ["set_state", "declare", "record", "reviewed", "open"])
+def test_shaping_mutations_refused_when_approved(adoption_pkg, mutation):
+    root = adoption_pkg
+    state.advance(root, "adopt", "shaping")
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, "adopt", r, "clear", "ok")
+    for f in [e.file for e in escalation.effective_index(root, "adopt") if e.state == "undecided"]:
+        canonedit.set_state(root, "adopt", f, "present")
+    approve(root, "adopt")
+    state.advance(root, "adopt", "approved")
+    calls = {
+        "set_state": lambda: canonedit.set_state(root, "adopt", "DESIGN.md", "present"),
+        "declare": lambda: canonedit.declare_amendment(root, "adopt", "canon:DESIGN.md#palette"),
+        "record": lambda: screening.record(root, "adopt", "security-engineer", "clear", "n"),
+        "reviewed": lambda: screening.reviewed(root, "adopt", "security-engineer", "n"),
+        "open": lambda: escalation.open(root, "adopt", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", []),
+    }
+    with pytest.raises(GuardError, match="amend-package adopt") as exc:
+        calls[mutation]()
+    assert "approved" in str(exc.value)

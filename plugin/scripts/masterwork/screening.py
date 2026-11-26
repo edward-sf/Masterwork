@@ -57,6 +57,7 @@ def record(root: Path, slug: str, role: str, outcome: str, note: str) -> None:
     if outcome not in OUTCOMES:
         raise GuardError("screening outcome must be one of: %s" % ", ".join(OUTCOMES))
     m = package.load(root, slug)
+    package.require_shaping(m)
     _role(m, role)
     if m.screening[role] != "pending":
         raise GuardError("%s has already screened package %s (%s): a flagged screen is cleared only by "
@@ -70,6 +71,7 @@ def record(root: Path, slug: str, role: str, outcome: str, note: str) -> None:
 def reviewed(root: Path, slug: str, role: str, note: str) -> None:
     require_package_branch(root, slug)
     m = package.load(root, slug)
+    package.require_shaping(m)
     _role(m, role)
     if m.screening[role] != "flagged":
         raise GuardError("%s has not flagged package %s: only a flagged screen needs a full review"
