@@ -31,6 +31,11 @@ def load_roster(path: Path = None) -> dict:
     return roles
 
 
+def template_index() -> List[canon.CanonEntry]:
+    """Flags and ownership come from the index shipped with the plugin, never from a project file."""
+    return canon.load_index(project.TEMPLATES / "canon" / "index.md")
+
+
 def effective_index(root: Path, slug: str) -> List[canon.CanonEntry]:
     drafted = package.dir_for(root, slug) / "canon" / "index.md"
     return canon.load_index(drafted if drafted.is_file() else project.paths(root).index)
@@ -55,17 +60,18 @@ def _check_roles(roster: dict, roles: List[str]) -> None:
         raise GuardError("not in the roster: %s" % ", ".join(unknown))
 
 
-def _canon_entry(index: List[canon.CanonEntry], ref: refs.Ref):
+def _canon_entry(index: List[canon.CanonEntry], ref: refs.Ref) -> canon.CanonEntry:
     for e in index:
         if e.file == ref.path:
             return e
-    return None  # not in the index: neither dangerous nor user-facing
+    raise GuardError("%s is not a canonical artifact: name one of %s exactly"
+                     % (ref, ", ".join(e.file for e in index)))
 
 
 def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], artifacts: List[str]) -> str:
     _check_roles(roster, roles)
     parsed = _parse_artifacts(artifacts)
-    entries = [e for e in (_canon_entry(index, r) for r in parsed if r.kind == "canon") if e is not None]
+    entries = [_canon_entry(index, r) for r in parsed if r.kind == "canon"]
     if any(roster[r].get("dangerous") for r in roles) or any(e.dangerous for e in entries):
         return "dangerous"
     # A package: artifact is owned by the Role named in its first path segment; if that Role owns a
@@ -81,8 +87,7 @@ def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], arti
 def _owner_of(index: List[canon.CanonEntry], ref: refs.Ref):
     if ref.kind == "package":
         return ref.path.split("/", 1)[0]
-    entry = _canon_entry(index, ref)
-    return entry.owner if entry is not None else None
+    return _canon_entry(index, ref).owner
 
 
 def _paused(roster: dict, escalations: List[Escalation]) -> Union[List[str], str]:
@@ -148,12 +153,16 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
         raise GuardError("an escalation needs a question")
     _require_package_branch(root, slug)
     m = package.load(root, slug)
-    klass = classify(load_roster(), effective_index(root, slug), roles, artifacts)
+    klass = classify(load_roster(), template_index(), roles, artifacts)
     number = max([int(e.id[2:]) for e in m.escalations if re.match(r"^E-\d+$", e.id or "")] + [0]) + 1
+    clean = [" ".join(p.split()) for p in positions]
+    clean = [p for p in clean if p]
+    records = approvals.read(root, slug)
     esc = Escalation(id="E-%03d" % number, klass=klass, roles=roles, artifacts=artifacts,
-                     question=question, status="open", resolution=None)
+                     question=question, status="open", resolution=None, positions=clean,
+                     opened_after=records[-1].id if records else None)
     m.escalations.append(esc)
-    _append_log(root, slug, _card(esc, [p.strip() for p in positions if p.strip()],
+    _append_log(root, slug, _card(esc, clean,
                                   _paused(load_roster(), m.escalations)))
     package.save(root, m)
     pdir = package.dir_for(root, slug)
@@ -169,15 +178,6 @@ def _find(m: package.Manifest, esc_id: str) -> Escalation:
     raise GuardError("no escalation %s in package %s" % (esc_id, m.slug))
 
 
-def _positions_of(root: Path, slug: str, esc_id: str) -> List[str]:
-    f = _log_path(root, slug)
-    text = f.read_text(encoding="utf-8") if f.is_file() else ""
-    m = re.search(r"^## %s:.*?^### Positions\n\n(.*?)\n\n### Paused" % re.escape(esc_id), text, re.S | re.M)
-    if not m:
-        return []
-    return [line[2:] for line in m.group(1).splitlines() if line.startswith("- ") and "(none recorded)" not in line]
-
-
 def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decision: str) -> Escalation:
     _require_package_branch(root, slug)
     decision = (decision or "").strip()
@@ -190,12 +190,12 @@ def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decisio
     if esc.klass != "internal":
         raise GuardError("%s is %s: a human decides it, with /masterwork:resolve-escalation %s <decision>"
                          % (esc_id, esc.klass, esc_id))
-    index = effective_index(root, slug)
+    index = template_index()
     for ref in _parse_artifacts(esc.artifacts):
         owner = _owner_of(index, ref)
         if owner != owner_role:
             raise GuardError("%s does not own %s (owner: %s)" % (owner_role, ref, owner or "none"))
-    dissent = [p for p in _positions_of(root, slug, esc_id) if not p.startswith(owner_role + ":")]
+    dissent = [p for p in esc.positions if not p.startswith(owner_role + ":")]
     lines = ["## %s resolved" % esc_id, "", "- Decided by: %s" % owner_role,
              "- Decision: %s" % " ".join(decision.split()), "- Dissent:"]
     lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
@@ -214,7 +214,8 @@ def sync_resolutions(root: Path, slug: str) -> List[str]:
     for esc in m.escalations:
         if esc.status != "open":
             continue
-        rec = approvals.latest(records, "escalation:%s" % esc.id)
+        eligible = [r for r in records if esc.opened_after is None or int(r.id[2:]) > int(esc.opened_after[2:])]
+        rec = approvals.latest(eligible, "escalation:%s" % esc.id)
         if rec is not None:
             esc.status, esc.resolution = "resolved", rec.decision
             resolved.append(esc.id)

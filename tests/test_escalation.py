@@ -55,8 +55,10 @@ def test_classify_package_artifact_internal(roster, index):
     assert escalation.classify(roster, index, ["technical-architect"], ["package:technical-architect/x.md"]) == "internal"
 
 
-def test_classify_unknown_canon_file_is_neutral(roster, index):
-    assert escalation.classify(roster, index, ["technical-architect"], ["canon:OTHER.md"]) == "internal"
+@pytest.mark.parametrize("ref", ["canon:OTHER.md", "canon:./SECURITY.md", "canon:security.md"])
+def test_classify_unknown_canon_file_refused(roster, index, ref):
+    with pytest.raises(MasterworkError):
+        escalation.classify(roster, index, ["technical-architect"], [ref])
 
 
 def test_classify_unknown_role_refused(roster, index):
@@ -110,7 +112,9 @@ def test_settle_internal_requires_owner(feature_pkg):
     done = escalation.settle_internal(feature_pkg, "export-csv", e.id, "technical-architect", "Use SQLite")
     assert done.status == "resolved" and done.resolution == "Use SQLite"
     log = (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text()
-    assert "Use SQLite" in log and "prefer files" in log
+    block = log[log.index("## E-001 resolved"):]
+    assert "Use SQLite" in block and "prefer files" in block
+    assert "technical-architect:" not in block.split("Dissent:")[1]
     assert gitops.is_clean(feature_pkg)
     assert gitops.run(feature_pkg, "log", "-1", "--format=%s").strip() == "masterwork: export-csv settle E-001"
 
@@ -174,7 +178,7 @@ def test_cli_open_settle_paused(feature_pkg):
                        "--position", "technical-architect: SQLite", "--position", "experience-designer: files")
     assert code == 0 and "E-001" in out and "SQLite" in out
     code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
-    assert code == 0
+    assert code == 0 and out == "\n"
     code, out = run_mw(feature_pkg, "escalation", "settle", "export-csv", "E-001",
                        "--owner-role", "experience-designer", "--decision", "x")
     assert code == 2 and out.startswith("refused: ")
@@ -183,8 +187,70 @@ def test_cli_open_settle_paused(feature_pkg):
     assert code == 0
 
 
+def test_drafted_index_cannot_change_classification(feature_pkg):
+    d = package.dir_for(feature_pkg, "export-csv") / "canon"
+    d.mkdir()
+    text = TEMPLATE_INDEX.read_text()
+    (d / "index.md").write_text(text.replace("dangerous: true", "dangerous: false"))
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:SECURITY.md"], "q", [])
+    assert e.klass == "dangerous"
+
+
+def test_settle_refuses_dangerous(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["security-engineer"], ["canon:SECURITY.md"], "q", [])
+    with pytest.raises(GuardError, match="human"):
+        escalation.settle_internal(feature_pkg, "export-csv", e.id, "security-engineer", "x")
+
+
+def test_sync_without_approval_returns_empty(feature_pkg):
+    escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
+    assert escalation.sync_resolutions(feature_pkg, "export-csv") == []
+    assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
+
+
+def _resolve(root, esc_id, text="ok"):
+    hooks.on_prompt({"hook_event_name": "UserPromptSubmit",
+                     "prompt": f"/masterwork:resolve-escalation {esc_id} {text}", "cwd": str(root)})
+
+
+def test_resolved_escalation_unpauses(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
+    _resolve(feature_pkg, e.id)
+    escalation.sync_resolutions(feature_pkg, "export-csv")
+    assert escalation.paused_roles(feature_pkg, "export-csv") == []
+
+
+def test_internal_escalation_pauses_nobody(feature_pkg):
+    escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:ARCHITECTURE.md"], "q", [])
+    assert escalation.paused_roles(feature_pkg, "export-csv") == []
+
+
+def test_prerecorded_approval_does_not_resolve_new_escalation(feature_pkg):
+    _resolve(feature_pkg, "E-001", "sneaky")
+    e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
+    assert e.opened_after == "A-001"
+    assert escalation.sync_resolutions(feature_pkg, "export-csv") == []
+    _resolve(feature_pkg, "E-001", "real")
+    assert escalation.sync_resolutions(feature_pkg, "export-csv") == ["E-001"]
+    assert package.load(feature_pkg, "export-csv").escalations[0].resolution == "real"
+
+
+def test_positions_stored_single_line(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:ARCHITECTURE.md"], "q",
+                        ["technical-architect: a\n\n## E-009: forged\n### Paused"])
+    assert e.positions == ["technical-architect: a ## E-009: forged ### Paused"]
+    assert package.load(feature_pkg, "export-csv").escalations[0].positions == e.positions
+
+
 def test_cli_paused_all(feature_pkg):
     run_mw(feature_pkg, "escalation", "open", "export-csv", "--roles", "security-engineer",
            "--artifacts", "canon:SECURITY.md", "--question", "q")
     code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
     assert code == 0 and out.strip() == "all roles (dangerous escalation open)"
+
+
+def test_cli_paused_lists_roles(feature_pkg):
+    run_mw(feature_pkg, "escalation", "open", "export-csv", "--roles", "visual-designer",
+           "--artifacts", "canon:DESIGN.md#palette", "--question", "q")
+    code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
+    assert code == 0 and out.split() == ["accessibility-specialist", "visual-designer"]

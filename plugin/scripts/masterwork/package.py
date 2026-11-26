@@ -28,6 +28,8 @@ class Escalation:
     question: str
     status: str = "open"
     resolution: Optional[str] = None
+    positions: List[str] = field(default_factory=list)
+    opened_after: Optional[str] = None
 
 
 @dataclass
@@ -68,7 +70,8 @@ def _parse(text: str, slug: str) -> Manifest:
         esc.append(Escalation(
             id=e.get("id"), klass=e.get("class"), roles=list(e.get("roles") or []),
             artifacts=list(e.get("artifacts") or []), question=e.get("question"),
-            status=e.get("status", "open"), resolution=e.get("resolution")))
+            status=e.get("status", "open"), resolution=e.get("resolution"),
+            positions=[str(x) for x in e.get("positions") or []], opened_after=e.get("opened_after")))
     for key in ("slug", "title", "kind", "state", "base"):
         if not isinstance(meta.get(key), str):
             raise MasterworkError("package.md: missing or invalid '%s' (package %s)" % (key, slug))
@@ -96,7 +99,9 @@ def save(root: Path, m: Manifest) -> None:
         "screening": dict(m.screening),
         "escalations": [{"id": e.id, "class": e.klass, "roles": list(e.roles),
                          "artifacts": list(e.artifacts), "question": e.question,
-                         "status": e.status, "resolution": e.resolution} for e in m.escalations],
+                         "positions": list(e.positions), "status": e.status,
+                         "resolution": e.resolution, "opened_after": e.opened_after}
+                        for e in m.escalations],
         "approved_spec_sha256": m.approved_spec_sha256, "tracker": dict(m.tracker)}
     meta = {k: values[k] for k in KEY_ORDER}
     f = dir_for(root, m.slug) / "package.md"
