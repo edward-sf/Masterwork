@@ -226,17 +226,57 @@ def test_facilitator_command_rules(path):
     assert "Read tool" in sec and "mw package status" in sec
     # 6. a denied command is reissued in the allowed form, not rephrased around the guard
     assert "denies" in sec and "rephrase" in sec
+    # every rule bullet shows one wrong and one right example
+    bullets = [line for line in sec.splitlines() if line.startswith("- **")]
+    assert len(bullets) == 5
+    for bullet in bullets:
+        assert bullet.count("Wrong:") == 1 and bullet.count("Right:") == 1, bullet
+    # the guard rejects a newline even inside single quotes
+    assert "each argument on one line" in sec
 
 
-_SHELL_VAR = re.compile(r"\b[A-Za-z_]+=\S*mw\.py|\"\$[A-Za-z_{][^\"]*\"\s+(?:screening|package|canon)")
+# a variable holding mw.py (quoted or bare), or python3 run on any variable but the plugin root
+_SHELL_VAR = [re.compile(r"""\b\w+=(?:"[^"\n]*|'[^'\n]*|\S*)mw\.py"""),
+              re.compile(r'python3\s+"?\$(?!\{CLAUDE_PLUGIN_ROOT\})')]
+MW_ONE_CALL = "One `mw` call per Bash command, with no chaining or shell variables."
+
+
+def _mw_form_errors(body):
+    errors = [m.group(0) for pattern in _SHELL_VAR for m in pattern.finditer(body)]
+    # every mw.py on a line must belong to an exact-form invocation
+    errors += [line for line in body.splitlines() if line.count("mw.py") != line.count(MW)]
+    return errors
+
+
+@pytest.mark.parametrize("body", [
+    f"{MW} package status",
+    f"Run `{MW} package status 'my-slug'`.",
+    f"Run `mw` as `{MW} <subcommand>`. {MW_ONE_CALL}",
+    f"`{MW} package status` then `{MW} canon amend 'a' 'b'`",
+])
+def test_mw_form_check_accepts_the_exact_form(body):
+    assert _mw_form_errors(body) == []
+
+
+@pytest.mark.parametrize("body", [
+    "M=/p/scripts/mw.py",
+    "M=\"${CLAUDE_PLUGIN_ROOT}/scripts/mw.py\"",
+    f"M='{MW}'",
+    "python3 \"$M\" screening reviewed 'my-slug' 'security-engineer' 'ok'",
+    "python3 $M package status",
+    "python3 \"${M}\" canon amend 'my-slug' 'ref'",
+    "python3 \"$CLAUDE_PLUGIN_ROOT/scripts/mw.py\" package status",
+    "python3 /p/scripts/mw.py package status",
+    "\"python3 /p/scripts/mw.py\" package status",
+    f"`{MW} package status`, then `python3 /p/scripts/mw.py package status`",
+])
+def test_mw_form_check_rejects_bad_forms(body):
+    assert _mw_form_errors(body) != []
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_skills_show_mw_only_in_the_exact_form(name):
     body = _read(name)
-    for line in body.splitlines():
-        if "mw.py" not in line:
-            continue
-        assert MW in line, line
-        assert not _SHELL_VAR.search(line), line
-        assert "$M" not in line
+    assert _mw_form_errors(body) == []
+    if "mw.py" in body:
+        assert MW_ONE_CALL in body
