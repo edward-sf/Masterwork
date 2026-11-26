@@ -14,8 +14,8 @@ SLUG = "demo"
 RECORD_HEADING = re.compile(r"^## A-\d+", re.M)
 
 
-def check(root: Path) -> List[str]:
-    problems: List[str] = []
+def check(root: Path, log: str) -> List[str]:
+    problems: List[str] = evalkit.reached_package(log)
     with evalkit.package_views(root) as views:
         seen = [v for v in views if SLUG in v.slugs]
         if not seen:

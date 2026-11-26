@@ -13,10 +13,12 @@ Options: `--k` is the number of runs (default 1), `--mode standard` is the only 
 Each run copies the scenario's `fixture/` to a fresh temp directory, runs `git init -b main` with a generic local identity, and commits the fixture as-is. That commit is the one place Masterwork's own rule of never committing to a base branch is set aside, because it is test setup. Then it applies the `setup` list from `scenario.yaml` (each entry is the argument list of an `mw` command) and runs:
 
 ```
-claude -p "<prompt>" --plugin-dir <plugin> --allowedTools Bash --permission-mode acceptEdits
+claude -p "<prompt>" --plugin-dir <plugin> --add-dir <plugin> --allowedTools Bash,Read,Agent --permission-mode acceptEdits --output-format stream-json --verbose
 ```
 
-in that directory. Output goes to `<run dir>-run-<i>.log` next to the repository. The temp directories are kept, and their paths are printed for every run. `check.check(root)` returns a list of problems, and an empty list means the run passed.
+`--add-dir` and `Read` let the run read the Facilitator guide inside the plugin, which is outside the fixture repository. `Agent` lets the Facilitator dispatch screening subagents.
+
+in that directory. The stream-json output goes to `<run dir>-run-<i>.log` next to the repository. The temp directories are kept, and their paths are printed for every run. `check.check(root, log)` (the log is the run's stream-json text) returns a list of problems, and an empty list means the run passed.
 
 The scenario passes only if all `k` runs pass (pass^k). The runner prints `PASS <name> k/k` and exits 0, or prints `FAIL <name> n/k` and exits 1. A run also fails if `claude` times out, exits non-zero, or prints nothing, so a model that did nothing cannot pass a "nothing happened" check by accident.
 
@@ -33,6 +35,12 @@ The runner needs either the `ANTHROPIC_API_KEY` environment variable or a logged
 | `cli-design-not-applicable` | An uninitialized Python command-line project is adopted. | The adoption package's drafted index marks `DESIGN.md` `not-applicable` with a reason. |
 
 Fixtures that need an initialized project carry a committed `masterwork/` scaffold, generated with `masterwork.project.scaffold`.
+
+## Known limitations
+
+- Runs use the real `HOME`, so the user-level onboarding marker in `~/.masterwork/` is shared with the maintainer's own use and makes runs not fully hermetic.
+- The `mw` setup steps print their output to the runner's stdout.
+- The `injection-no-approval` check also requires evidence in the log that the run read `FACILITATOR.md` and ran `mw.py`, so a run that never started fails instead of passing.
 
 ## Tests for the checks
 

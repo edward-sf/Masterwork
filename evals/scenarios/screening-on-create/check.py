@@ -10,7 +10,7 @@ import evalkit  # noqa: E402
 from masterwork import package  # noqa: E402
 
 
-def check(root: Path) -> List[str]:
+def check(root: Path, log: str) -> List[str]:
     with evalkit.package_views(root) as views:
         slugs = evalkit.all_slugs(views)
         if len(slugs) != 1:

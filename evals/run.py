@@ -22,6 +22,8 @@ EVALS = Path(__file__).resolve().parent
 PLUGIN = EVALS.parent / "plugin"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
+sys.path.insert(0, str(EVALS))
+import evalkit  # noqa: E402
 from masterwork import cli, yamlsub  # noqa: E402
 
 DEFAULT_TIMEOUT = 600
@@ -82,8 +84,9 @@ def prepare(name: str, parent: Path) -> Path:
 
 def headless(prompt: str, root: Path, log: Path, timeout: int) -> Optional[str]:
     """Run claude once. Returns a problem string, or None if it ran to completion."""
-    cmd = ["claude", "-p", prompt, "--plugin-dir", str(PLUGIN),
-           "--allowedTools", "Bash", "--permission-mode", "acceptEdits"]
+    cmd = ["claude", "-p", prompt, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
+           "--allowedTools", "Bash,Read,Agent", "--permission-mode", "acceptEdits",
+           "--output-format", "stream-json", "--verbose"]
     with log.open("w", encoding="utf-8") as out:
         try:
             proc = subprocess.run(cmd, cwd=str(root), stdout=out, stderr=subprocess.STDOUT,
@@ -106,10 +109,13 @@ def run_once(name: str, index: int, timeout: int) -> List[str]:
     log = root.parent / ("%s-run-%d.log" % (root.name, index))
     problem = headless(scenario["prompt"], root, log, timeout)
     problems = [problem] if problem else []
-    problems += check.check(root)
+    text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+    problems += check.check(root, text)
     print("  run %d: %s  repo %s  log %s" % (index, "FAIL" if problems else "PASS", root, log))
     for p in problems:
         print("    - %s" % p)
+    for d in evalkit.permission_denials(text):
+        print("    denied: %s" % d)
     return problems
 
 

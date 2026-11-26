@@ -1,6 +1,7 @@
 """Helpers shared by the scenario checks: read package state through `masterwork`, never by re-parsing."""
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -70,3 +71,48 @@ def all_slugs(views: List[View]) -> List[str]:
 def preferred(views: List[View], slug: str) -> View:
     """The working tree if it has the package, otherwise the first branch snapshot that does."""
     return next(v for v in views if slug in v.slugs)
+
+
+def tool_calls(log: str) -> List[dict]:
+    """Every `tool_use` block in a stream-json log, as {"name": ..., "input": {...}}."""
+    calls = []
+    for line in log.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        message = event.get("message") if isinstance(event, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                calls.append({"name": block.get("name"), "input": block.get("input") or {}})
+    return calls
+
+
+def reached_package(log: str) -> List[str]:
+    """Problems if the log shows no read of FACILITATOR.md or no Bash call to mw.py."""
+    calls = tool_calls(log)
+
+    def text(c: dict) -> str:
+        return " ".join(str(v) for v in c["input"].values())
+
+    problems = []
+    if not any("FACILITATOR.md" in text(c) for c in calls if c["name"] in ("Read", "Bash")):
+        problems.append("no evidence the run read FACILITATOR.md")
+    if not any("mw.py" in text(c) for c in calls if c["name"] == "Bash"):
+        problems.append("no evidence the run ran mw.py through Bash")
+    return problems
+
+
+def permission_denials(log: str) -> List[str]:
+    """Denials the final `result` event reports, as short descriptions."""
+    found = []
+    for line in log.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            for d in event.get("permission_denials") or []:
+                found.append("%s %s" % (d.get("tool_name"), json.dumps(d.get("tool_input"))[:200]))
+    return found
