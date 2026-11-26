@@ -292,3 +292,33 @@ def test_guard_allows_plain_mw_invocation_mentioning_protected_files(command):
 def test_guard_still_denies_non_plain_mw_commands(command):
     out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": command}})
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "python3 %s x#;echo hi>masterwork/packages/demo/approvals.md" % MW,
+    "python3 %s x# && cat > masterwork/packages/demo/package.md" % MW,
+    "python3 %s x #note\necho hi > masterwork/packages/demo/approvals.md" % MW,
+    "python3 %s x #note ; echo hi > masterwork/packages/demo/approvals.md" % MW,
+])
+def test_guard_hash_is_not_a_comment(command):
+    out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": command}})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_guard_pins_mw_script_to_plugin_root(monkeypatch, tmp_path):
+    (tmp_path / "scripts").mkdir()
+    real = tmp_path / "scripts" / "mw.py"
+    real.write_text("")
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+
+    def guard(path):
+        cmd = "python3 %s screening record 'demo' x flagged 'mentions approvals.md'" % path
+        return hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}})
+    assert guard(real) is None
+    assert guard("/tmp/x/scripts/mw.py")["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_guard_suffix_check_when_plugin_root_unset(monkeypatch):
+    monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+    cmd = "python3 %s approvals list 'demo' 'approvals.md'" % MW
+    assert hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}}) is None

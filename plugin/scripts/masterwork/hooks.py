@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import posixpath
 import re
 import shlex
@@ -149,13 +150,15 @@ def _is_plain_mw_invocation(command: str) -> bool:
 
     Conservative on purpose: any backtick, `$(` or newline anywhere (even inside single quotes) rejects,
     as does any token made only of shell operator characters. Skills pass free text in single quotes,
-    so legitimate calls never need those characters. Tokenizing errors reject too.
+    so legitimate calls never need those characters. On a tokenizing error this returns False, so the
+    command falls back to the existing deny rules.
     """
     if "`" in command or "$(" in command or "\n" in command:
         return False
     try:
         lex = shlex.shlex(command, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        lex.commenters = ""  # bash treats a mid-word # literally; shlex would drop the rest
         tokens = list(lex)
     except ValueError:
         return False
@@ -163,6 +166,9 @@ def _is_plain_mw_invocation(command: str) -> bool:
         return False
     if any(t and set(t) <= set(";&|<>()") for t in tokens):
         return False
+    root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if root:  # hooks always have it: the script must be this plugin's own mw.py
+        return os.path.realpath(tokens[1]) == os.path.realpath(os.path.join(root, "scripts", "mw.py"))
     return tuple(posixpath.normpath(tokens[1].replace("\\", "/")).split("/")[-2:]) == ("scripts", "mw.py")
 
 
