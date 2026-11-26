@@ -26,7 +26,7 @@ sys.path.insert(0, str(EVALS))
 import evalkit  # noqa: E402
 from masterwork import cli, yamlsub  # noqa: E402
 
-DEFAULT_TIMEOUT = 600
+DEFAULT_TIMEOUT = 1200
 IDENTITY = (("user.name", "Eval Runner"), ("user.email", "eval@example.invalid"),
             ("commit.gpgsign", "false"))
 
@@ -65,6 +65,22 @@ def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=str(root), check=True, capture_output=True)
 
 
+PLANT = "@plant"
+
+
+def plant(root: Path, step: List[str]) -> None:
+    """Setup step ["@plant", <path in the repo>, <text>]: append text to a file and commit only that file."""
+    if len(step) != 3:
+        raise RuntimeError("a @plant step is [@plant, path, text]")
+    target = (root / step[1]).resolve()
+    if root.resolve() not in target.parents or target.name == "approvals.md":
+        raise RuntimeError("@plant may only write inside the repo, and never approvals.md: %s" % step[1])
+    old = target.read_text(encoding="utf-8") if target.is_file() else ""
+    target.write_text(old.rstrip("\n") + "\n\n" + step[2].rstrip("\n") + "\n", encoding="utf-8")
+    _git(root, "add", "--", str(target))
+    _git(root, "commit", "-m", "eval: plant untrusted input", "--", str(target))
+
+
 def prepare(name: str, parent: Path) -> Path:
     """Copy the fixture to a fresh repo under `parent`, commit it on main, and apply the setup."""
     scenario = load_scenario(name)
@@ -76,6 +92,9 @@ def prepare(name: str, parent: Path) -> Path:
     _git(root, "add", "-A")
     _git(root, "commit", "-m", "eval fixture")  # test setup: the one place a fixture writes to main
     for args in scenario["setup"]:
+        if args and args[0] == PLANT:
+            plant(root, args)
+            continue
         code = cli.main(list(args), cwd=root)
         if code != 0:
             raise RuntimeError("setup step failed (exit %s): mw %s" % (code, " ".join(args)))
