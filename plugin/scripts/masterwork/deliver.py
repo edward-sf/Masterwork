@@ -64,7 +64,12 @@ def _existing_adrs(root: Path) -> Dict[int, Path]:
         for f in sorted(d.iterdir()):
             m = _ADR_FILE.match(f.name)
             if m:
-                found[int(m.group(1))] = f
+                n = int(m.group(1))
+                if n in found:
+                    raise GuardError("decisions %s and %s share the number %04d (parallel packages can "
+                                     "collide): renumber one of them, then deliver again"
+                                     % (found[n].name, f.name, n))
+                found[n] = f
     return found
 
 
@@ -138,11 +143,17 @@ def _archive(root: Path, slug: str, final_state: str) -> Path:
     return dest
 
 
-def _restore(root: Path, archive: Optional[Path]) -> None:
-    """Return the working tree to HEAD. It was verified clean, so nothing of the user's is touched."""
+def _restore(root: Path, archive: Optional[Path], written: Optional[List[Path]] = None) -> None:
+    """Return the working tree to HEAD. It was verified clean, so nothing of the user's is touched.
+
+    Only the files deliver itself wrote are cleaned; never a repo-wide clean, which would delete
+    local-only data such as .masterwork/ wherever it is not ignored.
+    """
     try:
         gitops.run(root, "reset", "-q", "--hard", "HEAD")
-        gitops.run(root, "clean", "-fdq")
+        mine = [p for p in (written or []) if ".masterwork" not in p.relative_to(root).parts]
+        if mine:
+            gitops.run(root, "clean", "-fdq", "--", *[str(p) for p in mine])
     except MasterworkError:
         pass
     if archive is not None:
@@ -183,8 +194,8 @@ def deliver(root: Path, slug: str) -> Result:
     pdir = package.dir_for(root, slug)
     branch = package.BRANCH_PREFIX + slug
     archive: Optional[Path] = None
+    changed: List[Path] = []
     try:
-        changed: List[Path] = []
         canon_dir = pdir / "canon"
         if canon_dir.is_dir():
             for f in sorted(canon_dir.glob("*.md")):
@@ -200,7 +211,7 @@ def deliver(root: Path, slug: str) -> Result:
         shutil.rmtree(str(pdir))
         prepared = gitops.commit_paths(root, changed + [pdir], "%s %s" % (package.DELIVERY_PREFIX, slug))
     except BaseException:
-        _restore(root, archive)
+        _restore(root, archive, changed)
         raise
 
     if not merge_locally:

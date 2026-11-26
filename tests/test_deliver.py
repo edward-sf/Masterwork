@@ -373,3 +373,58 @@ def test_cli_deliver_and_abandon(approved_feature):
     assert code == 0 and "open a pull request into main" in out
     code, out = run_mw(root, "package", "abandon", "nope")
     assert code == 2 and out.startswith("refused: ")
+
+
+def test_duplicate_adr_numbers_refused_before_any_write(approved_feature):
+    root = approved_feature
+    d = paths(root).decisions
+    for name in ("0004-a.md", "0004-b.md"):
+        (d / name).write_text(frontmatter.join({"title": name, "status": "accepted", "supersedes": []}, "x\n"))
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# E\n")
+    commit_all(root, "dupes")
+    approve_delivery(root, SLUG)
+    with pytest.raises(GuardError, match="0004-a.md.*0004-b.md|renumber"):
+        deliver.deliver(root, SLUG)
+    assert gitops.is_clean(root) and not (root / "masterwork/canon/EXPERIENCE.md").exists()
+    assert not (root / ".masterwork/archive/export-csv").exists()
+
+
+def test_failed_base_commit_keeps_local_only_masterwork_data(git_repo, monkeypatch):
+    root = git_repo
+    code, out = run_mw(root, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")
+    assert code == 0, out
+    cfg = paths(root).config
+    data = yamlsub.load(cfg.read_text(), "config")
+    data["delivery"] = "merge-locally"
+    cfg.write_text(yamlsub.dump(data))
+    gitops.commit_paths(root, [cfg], "test: merge locally")
+    state.advance(root, "adopt", "shaping")
+    from masterwork import canonedit
+    for e in canon.load_index(project.TEMPLATES / "canon" / "index.md"):
+        if e.file in ("DESIGN.md", "PRIVACY.md"):
+            continue
+        canonedit.set_state(root, "adopt", e.file, "present")
+    canonedit.set_state(root, "adopt", "DESIGN.md", "not-applicable", reason="CLI")
+    esc = escalation.open(root, "adopt", ["privacy-engineer"], ["canon:PRIVACY.md"], "pd?", [])
+    prompt(root, "/masterwork:resolve-escalation %s none" % esc.id)
+    canonedit.set_state(root, "adopt", "PRIVACY.md", "not-applicable", reason="none", escalation_id=esc.id)
+    screening.record(root, "adopt", "security-engineer", "clear", "ok")
+    prompt(root, "/masterwork:approve-package adopt")
+    state.advance(root, "adopt", "approved")
+    brief = root / ".masterwork" / "briefs" / "B-0001-x.md"
+    brief.parent.mkdir(parents=True, exist_ok=True)
+    brief.write_text("local only\n")
+    before = gitops.rev(root, "main")
+    real = gitops.run
+
+    def run(r, *args):
+        if args[:1] == ("commit",) and gitops.current_branch(r) == "main":
+            raise gitops.GitError("pre-commit hook rejected")
+        return real(r, *args)
+    monkeypatch.setattr(gitops, "run", run)
+    with pytest.raises(gitops.GitError):
+        deliver.deliver(root, "adopt")
+    monkeypatch.setattr(gitops, "run", real)
+    assert brief.read_text() == "local only\n"
+    assert gitops.rev(root, "main") == before
+    assert gitops.current_branch(root) == "masterwork/adopt"
