@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import GuardError, MasterworkError, gitops, migrate
+from . import GuardError, MasterworkError, gitops, migrate, package
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -17,7 +17,35 @@ def _build_parser() -> argparse.ArgumentParser:
     mig_sub = mig.add_subparsers(dest="action", metavar="<action>")
     mig_sub.required = True
     mig_sub.add_parser("check", help="report files with a missing or newer schema_version")
+    pkg = sub.add_parser("package", help="work packages")
+    pkg_sub = pkg.add_subparsers(dest="action", metavar="<action>")
+    pkg_sub.required = True
+    create = pkg_sub.add_parser("create", help="create a package on its own branch")
+    _add_slug(create)
+    create.add_argument("--kind", required=True, help="one of: %s" % ", ".join(package.KINDS))
+    create.add_argument("--title", required=True)
+    create.add_argument("--owner")
+    create.add_argument("--brief")
+    create.add_argument("--base", help="base branch (default: the project's default branch)")
+    status = pkg_sub.add_parser("status", help="list packages, or describe one")
+    _add_slug(status)
+    resume = pkg_sub.add_parser("resume", help="check out a package's branch")
+    _add_slug(resume)
     return parser
+
+
+def _add_slug(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("slug", nargs="?")
+    parser.add_argument("--slug", dest="slug_opt", help=argparse.SUPPRESS)
+
+
+def _slug_args(argv: List[str]) -> List[str]:
+    """Let a slug that starts with '-' reach validation instead of being read as a flag."""
+    if len(argv) > 2 and argv[0] == "package" and argv[1] in ("create", "status", "resume"):
+        first = argv[2]
+        if first.startswith("-") and not first.startswith("--") and first != "-h" and len(first) > 1:
+            return argv[:2] + ["--slug=" + first] + argv[3:]
+    return argv
 
 
 def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
@@ -29,7 +57,26 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
             return 1
         print("schema ok")
         return 0
+    if args.command == "package":
+        return _package(args, root)
     return 1
+
+
+def _package(args: argparse.Namespace, root: Path) -> int:
+    slug = args.slug_opt if args.slug_opt is not None else args.slug
+    if args.action == "create":
+        if slug is None:
+            raise GuardError("a package name is required")
+        m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief, base=args.base)
+        print("created package %s on branch masterwork/%s (base %s)" % (m.slug, m.slug, m.base))
+    elif args.action == "status":
+        print(package.describe(root, slug))
+    else:
+        if slug is None:
+            raise GuardError("a package name is required")
+        m = package.resume(root, slug)
+        print("resumed package %s on branch masterwork/%s (%s)" % (m.slug, m.slug, m.state))
+    return 0
 
 
 def main(argv: List[str], cwd: Optional[Path] = None) -> int:
@@ -37,7 +84,7 @@ def main(argv: List[str], cwd: Optional[Path] = None) -> int:
     real_stderr = sys.stderr
     sys.stderr = sys.stdout  # argparse writes usage errors to stderr; the contract is stdout
     try:
-        args = parser.parse_args(argv)
+        args = parser.parse_args(_slug_args(list(argv)))
     except SystemExit as exc:
         return 0 if exc.code in (0, None) else 1
     finally:

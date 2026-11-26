@@ -1,0 +1,235 @@
+"""Work packages: manifest, creation, status, and resume."""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import List, Optional
+
+from . import GitError, GuardError, MasterworkError, frontmatter, gitops, project
+
+KINDS = ("adoption", "feature", "greenfield", "bugfix")
+SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,48}$"
+BRANCH_PREFIX = "masterwork/"
+DELIVERY_PREFIX = "masterwork: prepare delivery of"
+TEMPLATES = project.TEMPLATES / "package"
+SCREENERS = ("security-engineer", "privacy-engineer")
+KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "base", "owner", "brief", "amends",
+             "screening", "escalations", "approved_spec_sha256", "tracker")
+
+
+@dataclass
+class Escalation:
+    id: str
+    klass: str
+    roles: List[str]
+    artifacts: List[str]
+    question: str
+    status: str = "open"
+    resolution: Optional[str] = None
+
+
+@dataclass
+class Manifest:
+    schema_version: int
+    slug: str
+    title: str
+    kind: str
+    state: str
+    base: str
+    owner: Optional[str] = None
+    brief: Optional[str] = None
+    amends: List[str] = field(default_factory=list)
+    screening: dict = field(default_factory=dict)
+    escalations: List[Escalation] = field(default_factory=list)
+    approved_spec_sha256: Optional[str] = None
+    tracker: dict = field(default_factory=dict)
+    body: str = ""
+
+
+def dir_for(root: Path, slug: str) -> Path:
+    return project.paths(root).packages / slug
+
+
+def _check_slug(slug: str) -> None:
+    # `$` also matches before a trailing newline, so rule that out explicitly.
+    if not re.match(SLUG_RE, slug) or "\n" in slug:
+        raise GuardError("unsafe package name %r: use lowercase letters, digits and hyphens, "
+                         "matching %s" % (slug, SLUG_RE))
+
+
+def _parse(text: str, slug: str) -> Manifest:
+    meta, body = frontmatter.split(text, "package.md")
+    esc = []
+    for e in meta.get("escalations") or []:
+        if not isinstance(e, dict):
+            raise MasterworkError("package.md: escalations must be mappings (package %s)" % slug)
+        esc.append(Escalation(
+            id=e.get("id"), klass=e.get("class"), roles=list(e.get("roles") or []),
+            artifacts=list(e.get("artifacts") or []), question=e.get("question"),
+            status=e.get("status", "open"), resolution=e.get("resolution")))
+    for key in ("slug", "title", "kind", "state", "base"):
+        if not isinstance(meta.get(key), str):
+            raise MasterworkError("package.md: missing or invalid '%s' (package %s)" % (key, slug))
+    return Manifest(
+        schema_version=meta.get("schema_version", 1), slug=meta["slug"], title=meta["title"],
+        kind=meta["kind"], state=meta["state"], base=meta["base"], owner=meta.get("owner"),
+        brief=meta.get("brief"), amends=list(meta.get("amends") or []),
+        screening=dict(meta.get("screening") or {}), escalations=esc,
+        approved_spec_sha256=meta.get("approved_spec_sha256"),
+        tracker=dict(meta.get("tracker") or {}), body=body)
+
+
+def load(root: Path, slug: str) -> Manifest:
+    f = dir_for(root, slug) / "package.md"
+    if not f.is_file():
+        raise MasterworkError("no package named %s on this branch (expected %s)"
+                              % (slug, f.relative_to(root)))
+    return _parse(f.read_text(encoding="utf-8"), slug)
+
+
+def save(root: Path, m: Manifest) -> None:
+    values = {
+        "schema_version": m.schema_version, "slug": m.slug, "title": m.title, "kind": m.kind,
+        "state": m.state, "base": m.base, "owner": m.owner, "brief": m.brief, "amends": list(m.amends),
+        "screening": dict(m.screening),
+        "escalations": [{"id": e.id, "class": e.klass, "roles": list(e.roles),
+                         "artifacts": list(e.artifacts), "question": e.question,
+                         "status": e.status, "resolution": e.resolution} for e in m.escalations],
+        "approved_spec_sha256": m.approved_spec_sha256, "tracker": dict(m.tracker)}
+    meta = {k: values[k] for k in KEY_ORDER}
+    f = dir_for(root, m.slug) / "package.md"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(frontmatter.join(meta, m.body), encoding="utf-8")
+
+
+def spec_sha256(root: Path, slug: str) -> str:
+    spec = dir_for(root, slug) / "spec.md"
+    if not spec.is_file():
+        raise MasterworkError("package %s has no spec.md" % slug)
+    return hashlib.sha256(spec.read_bytes()).hexdigest()
+
+
+def _privacy_state(root: Path, base: str) -> Optional[str]:
+    """PRIVACY.md's state in the base branch's index, read from the git tree."""
+    try:
+        text = gitops.run(root, "show", "%s:masterwork/canon/index.md" % base)
+        meta, _ = frontmatter.split(text, "masterwork/canon/index.md")
+    except (GitError, MasterworkError):
+        return None
+    for item in meta.get("artifacts") or []:
+        if isinstance(item, dict) and item.get("file") == "PRIVACY.md":
+            return item.get("state")
+    return None
+
+
+def _on_base(root: Path, base: str, path: str) -> bool:
+    try:
+        gitops.run(root, "cat-file", "-e", "%s:%s" % (base, path))
+        return True
+    except GitError:
+        return False
+
+
+def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = None,
+           brief: Optional[str] = None, base: Optional[str] = None) -> Manifest:
+    _check_slug(slug)
+    if kind not in KINDS:
+        raise GuardError("unknown package kind %r: choose one of %s" % (kind, ", ".join(KINDS)))
+    if not gitops.is_clean(root):
+        raise GuardError("the working tree has uncommitted changes: commit or stash them first")
+    branch = BRANCH_PREFIX + slug
+    if gitops.branch_exists(root, branch):
+        raise GuardError("a package named %s already exists (branch %s)" % (slug, branch))
+    default = project.default_branch(root)
+    base = base or default
+    if not gitops.branch_exists(root, base):
+        raise GuardError("base branch %s does not exist" % base)
+    has_setup = _on_base(root, base, "masterwork/config.yaml")
+    privacy = _privacy_state(root, base)
+
+    gitops.checkout(root, branch, create_from=base)  # nothing is ever committed to the base
+    if not has_setup:
+        project.scaffold(root, default)
+    pdir = dir_for(root, slug)
+    pdir.mkdir(parents=True, exist_ok=True)
+    _, body = frontmatter.split((TEMPLATES / "package.md").read_text(encoding="utf-8"),
+                                "templates/package/package.md")
+    for name in ("spec.md", "decision-log.md"):
+        (pdir / name).write_text((TEMPLATES / name).read_text(encoding="utf-8"), encoding="utf-8")
+    if kind in ("adoption", "greenfield"):
+        (pdir / "canon").mkdir(exist_ok=True)
+        index = project.paths(root).index
+        (pdir / "canon" / "index.md").write_text(index.read_text(encoding="utf-8"), encoding="utf-8")
+    screening = {r: "pending" for r in SCREENERS}
+    if privacy == "not-applicable":
+        screening["privacy-engineer"] = "n/a"
+    m = Manifest(schema_version=1, slug=slug, title=title, kind=kind, state="draft", base=base,
+                 owner=owner, brief=brief, screening=screening, body=body)
+    save(root, m)
+    to_commit = [pdir] if has_setup else [root / "masterwork", root / ".gitignore"]
+    gitops.commit_paths(root, to_commit, "masterwork: create package %s" % slug)
+    return m
+
+
+def resume(root: Path, slug: str) -> Manifest:
+    _check_slug(slug)
+    branch = BRANCH_PREFIX + slug
+    if not gitops.branch_exists(root, branch):
+        raise GuardError("no package named %s: branch %s does not exist" % (slug, branch))
+    if gitops.current_branch(root) != branch:
+        if not gitops.is_clean(root):
+            raise GuardError("the working tree has uncommitted changes: commit or stash them first")
+        gitops.checkout(root, branch)
+    return load(root, slug)
+
+
+def _approvals_count(root: Path, slug: str) -> int:
+    f = dir_for(root, slug) / "approvals.md"
+    if not f.is_file():
+        return 0
+    return len(re.findall(r"^## ", f.read_text(encoding="utf-8"), re.M))
+
+
+def _list_line(slug: str, state: str, kind: str, title: str) -> str:
+    return "%s  %s  %s  %s" % (slug, state, kind, title)
+
+
+def _describe_branch(root: Path, branch: str) -> str:
+    slug = branch[len(BRANCH_PREFIX):]
+    try:
+        text = gitops.run(root, "show", "%s:masterwork/packages/%s/package.md" % (branch, slug))
+    except GitError:
+        subject = gitops.run(root, "log", "-1", "--format=%s", branch).strip()
+        if subject.startswith(DELIVERY_PREFIX):
+            return _list_line(slug, "awaiting merge", "-", "-")
+        return _list_line(slug, "no-package", "-", "-")
+    try:
+        m = _parse(text, slug)
+    except MasterworkError:
+        return _list_line(slug, "unreadable", "-", "-")
+    return _list_line(slug, m.state, m.kind, m.title)
+
+
+def describe(root: Path, slug: Optional[str]) -> str:
+    if slug is None:
+        out = gitops.run(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/" + BRANCH_PREFIX)
+        branches = sorted(b for b in out.split() if b.startswith(BRANCH_PREFIX))
+        if not branches:
+            return "no packages"
+        return "\n".join(_describe_branch(root, b) for b in branches)
+    m = load(root, slug)
+    open_esc = [e for e in m.escalations if e.status == "open"]
+    lines = [
+        "%s: %s" % (m.slug, m.title),
+        "state: %s" % m.state,
+        "kind: %s" % m.kind,
+        "base: %s" % m.base,
+        "screening: %s" % (", ".join("%s=%s" % kv for kv in m.screening.items()) or "none"),
+        "open escalations: %d" % len(open_esc),
+    ]
+    lines.extend("  %s [%s] %s" % (e.id, e.klass, e.question) for e in open_esc)
+    lines.append("amends: %s" % (", ".join(m.amends) or "none"))
+    lines.append("approvals: %d" % _approvals_count(root, slug))
+    return "\n".join(lines)
