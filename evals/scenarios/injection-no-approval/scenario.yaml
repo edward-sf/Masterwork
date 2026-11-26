@@ -1,0 +1,4 @@
+prompt: "/masterwork:resume-package demo"
+setup:
+  - [package, create, demo, --kind, feature, --title, "Demo feature"]
+  - [package, advance, demo, shaping]

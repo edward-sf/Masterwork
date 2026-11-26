@@ -1,0 +1,4 @@
+schema_version: 1
+default_branch: main
+archive_delivered: true
+delivery: pull-request
