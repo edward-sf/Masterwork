@@ -138,3 +138,40 @@ def test_cli_malformed_idea_refused(initialized):
     assert code == 2 and out.startswith("refused: ")
     code, out = run_mw(initialized, "exploration", "record", "--idea", "title::")
     assert code == 2 and out.startswith("refused: ")
+
+
+def test_taken_brief_refused_with_no_branch_created(initialized):
+    b = briefs.create(initialized, "Export to CSV")
+    code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
+                       "--title", "Export", "--brief", b.id)
+    assert code == 0, out
+    code, out = run_mw(initialized, "package", "create", "export-two", "--kind", "feature",
+                       "--title", "Export again", "--brief", b.id)
+    assert code == 2 and out.startswith("refused: ")
+    assert "taken" in out and "export-csv" in out
+    assert not gitops.branch_exists(initialized, "masterwork/export-two")
+    assert gitops.current_branch(initialized) == "masterwork/export-csv"
+
+
+def test_declined_brief_refused(initialized):
+    b = briefs.create(initialized, "Plugin API")
+    briefs.set_status(initialized, b.id, "declined", reason="no users asked")
+    code, out = run_mw(initialized, "package", "create", "plugin-api", "--kind", "feature",
+                       "--title", "Plugin API", "--brief", b.id)
+    assert code == 2 and out.startswith("refused: ") and "declined" in out
+    assert not gitops.branch_exists(initialized, "masterwork/plugin-api")
+    assert gitops.current_branch(initialized) == "main"
+
+
+def test_abandon_with_missing_brief_completes_and_warns(initialized):
+    b = briefs.create(initialized, "Export to CSV")
+    code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
+                       "--title", "Export", "--brief", b.id)
+    assert code == 0, out
+    b.path.unlink()
+    prompt(initialized, "/masterwork:abandon-package export-csv")
+    code, out = run_mw(initialized, "package", "abandon", "export-csv")
+    assert code == 0, out
+    assert "warning: brief B-0001 not found; its status was not updated" in out
+    assert not gitops.branch_exists(initialized, "masterwork/export-csv")
+    assert gitops.current_branch(initialized) == "main"

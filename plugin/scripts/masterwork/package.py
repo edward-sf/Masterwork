@@ -161,7 +161,11 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
     if not gitops.branch_exists(root, base):
         raise GuardError("base branch %s does not exist" % base)
     if brief is not None:
-        briefs.get(root, brief)  # refuse an unknown brief before any side effect
+        b = briefs.get(root, brief)  # refuse an unknown brief before any side effect
+        if b.status != "proposed":
+            where = " into package %s" % b.package if b.status == "taken" and b.package else ""
+            raise GuardError("brief %s is %s%s: only a proposed brief can be taken"
+                             % (brief, b.status, where))
     has_setup = _on_base(root, base, "masterwork/config.yaml")
     privacy = _privacy_state(root, base)
 

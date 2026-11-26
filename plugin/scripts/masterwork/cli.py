@@ -250,7 +250,9 @@ def _package(args: argparse.Namespace, root: Path) -> int:
     elif args.action == "abandon":
         if slug is None:
             raise GuardError("a package name is required")
-        deliver.abandon(root, slug)
+        warning = deliver.abandon(root, slug)
+        if warning:
+            print(warning)
         print("abandoned package %s" % slug)
     elif args.action == "status":
         print(package.describe(root, slug))

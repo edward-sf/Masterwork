@@ -233,7 +233,8 @@ def deliver(root: Path, slug: str) -> Result:
                   "Delivered %s into %s as one commit; branch %s is deleted." % (slug, m.base, branch))
 
 
-def abandon(root: Path, slug: str) -> None:
+def abandon(root: Path, slug: str) -> Optional[str]:
+    """Archive and delete the package branch. Returns a warning to show, if any."""
     require_package_branch(root, slug)
     _require_clean(root)
     m = package.load(root, slug)
@@ -242,6 +243,9 @@ def abandon(root: Path, slug: str) -> None:
         raise GuardError("abandoning is not approved: run /masterwork:abandon-package %s" % slug)
     if not gitops.branch_exists(root, m.base):
         raise GuardError("base branch %s does not exist" % m.base)
+    # Resolve the brief before any destructive step: once the branch is gone, a missing brief
+    # must not turn a completed abandon into a refusal.
+    brief_found = bool(m.brief) and any(b.id == m.brief for b in briefs.list_all(root))
     archive: Optional[Path] = None
     if project.load_config(root).get("archive_delivered", True):
         archive = _archive(root, slug, "abandoned")
@@ -253,4 +257,10 @@ def abandon(root: Path, slug: str) -> None:
             shutil.rmtree(str(archive), ignore_errors=True)
         raise
     if m.brief:
-        briefs.set_status(root, m.brief, "proposed")
+        if not brief_found:
+            return "warning: brief %s not found; its status was not updated" % m.brief
+        try:
+            briefs.set_status(root, m.brief, "proposed")
+        except GuardError:
+            return "warning: brief %s not found; its status was not updated" % m.brief
+    return None
