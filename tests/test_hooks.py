@@ -316,6 +316,42 @@ def test_guard_denies_dollar_quoting_and_cr(command):
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+@pytest.mark.parametrize("tail", [
+    """x "${x:-"'"}" ; echo hi>approvals.md ; #'""",
+    """x "${x-"'"}" ; echo hi>package.md ; touch pwned #'""",
+    """x "${x:+"'"}" ; echo hi>approvals.md ; #'""",
+    """x "${x/a/"'"}" ; echo hi>approvals.md ; #'""",
+    """x "${x#"'"}" ; echo hi>approvals.md ; #'""",
+    'x "approvals.md"',
+    "x\tapprovals.md",
+    "x #approvals.md",
+    "x =approvals.md",
+])
+def test_guard_denies_grammar_escapes(tail):
+    cmd = "python3 %s %s" % (MW, tail)
+    out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_guard_denies_relative_script_and_tab_after_python():
+    for cmd in ("python3 plugin/scripts/mw.py x approvals.md", "python3\t%s x approvals.md" % MW):
+        out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}})
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_guard_allows_apostrophe_idiom_and_realistic_substituted_command(monkeypatch, tmp_path):
+    root = tmp_path / "Application Support" / "plugin"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "mw.py").write_text("")
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(root))
+    for cmd in (
+        """python3 "%s/scripts/mw.py" screening record 'demo' qa flagged 'it'\\''s validated, see approvals.md'"""
+        % root,
+        """python3 "%s/scripts/mw.py" package show 'demo' --kind 'spec' --json""" % root,
+    ):
+        assert hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}}) is None
+
+
 def test_guard_pins_mw_script_to_plugin_root(monkeypatch, tmp_path):
     (tmp_path / "scripts").mkdir()
     real = tmp_path / "scripts" / "mw.py"

@@ -5,7 +5,6 @@ import json
 import os
 import posixpath
 import re
-import shlex
 import sys
 from pathlib import Path
 from typing import Callable, Optional
@@ -145,43 +144,36 @@ def _deny(reason: str = DENY_REASON) -> dict:
                                    "permissionDecisionReason": reason}}
 
 
-# Text that makes bash parse differently from shlex, or starts another command; any occurrence
-# disqualifies the mw exemption.
-_SHELL_CONTROL_TEXT = (
-    "`",    # command substitution
-    "$(",   # command substitution
-    "$'",   # ANSI-C quoting: `$'\''` is a quote to bash but opens a string to shlex
-    '$"',   # locale quoting: same quote-parsing disagreement
-    "\n",   # a second command line
-    "\r",   # carriage return, treated as a line break by some shells
-)
+_BARE_PATH = r"/[A-Za-z0-9_./@%+,:=-]*"
+_QUOTED_PATH = r'"/[^"$`\\!\n\r]*"'
+# A bare word must not start with # (a comment) or = (zsh expands =cmd); inside a word both are inert.
+_BARE_WORD = r"[A-Za-z0-9_./@%+,:-][A-Za-z0-9_./@%+,:=#-]*"
+_PIECE = r"(?:%s|'[^'\n\r]*'|\\')" % _BARE_WORD
+_SCRIPT = r"(%s|%s)" % (_BARE_PATH, _QUOTED_PATH)
+_PLAIN_MW = re.compile(r"python3 +%s(?: +(?:%s)+)*" % (_SCRIPT, _PIECE))
 
 
 def _is_plain_mw_invocation(command: str) -> bool:
-    """True only for exactly one `python3 <...>/scripts/mw.py ...` call with no shell control.
+    """True only if the whole command is one `python3 <abs>/scripts/mw.py ...` call in a strict grammar.
 
-    Conservative on purpose: any item in _SHELL_CONTROL_TEXT anywhere (even inside single quotes) rejects,
-    as does any token made only of shell operator characters. Skills pass free text in plain single
-    quotes, so legitimate calls never need those characters. On a tokenizing error this returns False,
-    so the command falls back to the existing deny rules.
+    The grammar admits only single-quoted strings, the escaped quote (the `'\\''` idiom for an
+    apostrophe) and bare words made of characters that are inert in bash and zsh. Everything else
+    (double-quoted arguments, `$`, backticks, other backslashes, operators, whitespace other than
+    spaces, newlines even inside single quotes) fails to match, so the guard's reading and the
+    shell's reading cannot diverge. No shell tokenizer is used on purpose: a command that does not
+    match falls back to the existing deny rules. The script must also be this plugin's own mw.py
+    (CLAUDE_PLUGIN_ROOT when set, else an absolute path ending scripts/mw.py).
     """
-    if any(item in command for item in _SHELL_CONTROL_TEXT):
+    m = _PLAIN_MW.fullmatch(command)
+    if not m:
         return False
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lex.whitespace_split = True
-        lex.commenters = ""  # bash treats a mid-word # literally; shlex would drop the rest
-        tokens = list(lex)
-    except ValueError:
-        return False
-    if len(tokens) < 2 or tokens[0] != "python3":
-        return False
-    if any(t and set(t) <= set(";&|<>()") for t in tokens):
-        return False
+    script = m.group(1)
+    if script.startswith('"'):
+        script = script[1:-1]
     root = os.environ.get("CLAUDE_PLUGIN_ROOT")
     if root:  # hooks always have it: the script must be this plugin's own mw.py
-        return os.path.realpath(tokens[1]) == os.path.realpath(os.path.join(root, "scripts", "mw.py"))
-    return tuple(posixpath.normpath(tokens[1].replace("\\", "/")).split("/")[-2:]) == ("scripts", "mw.py")
+        return os.path.realpath(script) == os.path.realpath(os.path.join(root, "scripts", "mw.py"))
+    return tuple(posixpath.normpath(script).split("/")[-2:]) == ("scripts", "mw.py")
 
 
 def on_pre_tool_use(event: dict) -> Optional[dict]:
