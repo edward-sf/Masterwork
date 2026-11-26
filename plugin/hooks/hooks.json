@@ -3,7 +3,10 @@
     "UserPromptSubmit": [
       {
         "hooks": [
-          {"type": "command", "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_prompt.py"}
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_prompt.py"
+          }
         ]
       }
     ],
@@ -11,7 +14,20 @@
       {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
         "hooks": [
-          {"type": "command", "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"}
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"
+          }
         ]
       }
     ]

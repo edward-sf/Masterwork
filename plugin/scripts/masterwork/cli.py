@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from . import (GuardError, MasterworkError, approvals, briefs, canonedit, conflicts, deliver, escalation,
-               gitops, migrate, package, screening, state)
+               gitops, hooks, migrate, package, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -88,6 +88,10 @@ def _build_parser() -> argparse.ArgumentParser:
     srev.add_argument("slug")
     srev.add_argument("role")
     srev.add_argument("note")
+    onb = sub.add_parser("onboarding", help="the user's onboarding marker")
+    onb_sub = onb.add_subparsers(dest="action", metavar="<action>")
+    onb_sub.required = True
+    onb_sub.add_parser("mark-toured", help="record that this user has taken the tour")
     cn = sub.add_parser("canon", help="canonical artifacts")
     cn_sub = cn.add_subparsers(dest="action", metavar="<action>")
     cn_sub.required = True
@@ -119,6 +123,12 @@ def _slug_args(argv: List[str]) -> List[str]:
 
 
 def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
+    if args.command == "onboarding":
+        marker = hooks.user_state_dir() / "onboarded"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("", encoding="utf-8")
+        print("marked this user as toured")
+        return 0
     root = gitops.toplevel(cwd)
     if args.command == "migrate" and args.action == "check":
         problems = migrate.check(root)

@@ -1,4 +1,4 @@
-"""Hook handlers: the human-only approval recorder and the approvals.md write guard."""
+"""Hook handlers: the human-only approval recorder, the approvals.md write guard, and the session-start notice."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import MasterworkError, NotARepo, approvals, gitops, package
+from . import MasterworkError, NotARepo, approvals, gitops, migrate, package, project
 
 PROMPT_COMMANDS = ("approve-package", "approve-delivery", "abandon-package", "resolve-escalation")
 _COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
@@ -97,6 +97,45 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
         message += (" The record was written but NOT committed (%s): commit "
                     "masterwork/packages/%s/approvals.md before continuing." % (exc, slug))
     return _context(ev, message)
+
+
+ESTABLISHED_FILE_COUNT = 5
+
+
+def user_state_dir() -> Path:
+    """Per-user Masterwork state, outside any repository."""
+    return Path.home() / ".masterwork"
+
+
+def on_session_start(event: dict) -> Optional[dict]:
+    """Read-only: suggest onboarding or adoption, and report schema problems. Never writes."""
+    try:
+        root = gitops.toplevel(Path(event.get("cwd") or "."))
+    except NotARepo:
+        return None
+    notes = []
+    set_up = project.is_initialized(root) or bool(gitops.run(root, "branch", "--list", "masterwork/*").strip())
+    toured = (user_state_dir() / "onboarded").exists()
+    if not set_up:
+        tracked = len([f for f in gitops.run(root, "ls-files").splitlines() if f.strip()])
+        note = ("Masterwork is installed but this repository has no Masterwork setup yet. "
+                "Suggest /masterwork:onboarding to the user")
+        if tracked > ESTABLISHED_FILE_COUNT:
+            note += (" and, because this looks like an established codebase, /masterwork:adopt-project "
+                     "to bring its documentation into Masterwork")
+        notes.append(note + ". Setup happens with the first package.")
+    elif not toured:
+        notes.append("This user has not taken the Masterwork tour yet. Suggest /masterwork:onboarding.")
+    if project.is_initialized(root):
+        try:
+            problems = migrate.check(root)
+        except Exception as exc:  # a malformed file must not break session start
+            problems = ["could not check the schema: %s" % exc]
+        if problems:
+            notes.append("Masterwork schema problems: " + "; ".join(problems))
+    if not notes:
+        return None
+    return _context("SessionStart", " ".join(notes))
 
 
 def _deny(reason: str = DENY_REASON) -> dict:
