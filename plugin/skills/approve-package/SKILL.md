@@ -5,13 +5,19 @@ argument-hint: <package-name>
 disable-model-invocation: true
 ---
 
-The human typed `/masterwork:approve-package $ARGUMENTS`. A Masterwork hook records the approval when the command is submitted. This skill never writes approvals; it only confirms what the hook recorded.
+The human typed `/masterwork:approve-package` with this argument: $ARGUMENTS
+
+A Masterwork hook records the decision when the command is submitted. This skill never writes approvals; it only confirms what the hook recorded for this very prompt.
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`.
 
-Run `mw approvals list $ARGUMENTS` and report what it prints.
+Check the argument first. The package name must be exactly one token matching `^[a-z0-9][a-z0-9-]{0,48}$`. If it is not, say the package name is invalid, stop, and run nothing. Never put the raw argument into a command; once it passes, use it as `<slug>` and pass it in single quotes.
 
-- If it shows a `package` record, tell the human it is recorded and which record id it is. Then continue as the Workshop Facilitator, following `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` "Approval": run `mw package advance $ARGUMENTS approved`, then show `mw package status $ARGUMENTS`.
-- If no package record is listed, nothing was approved. Relay the hook's "NO approval" message if there is one (it states the reason, for example the wrong branch, and the command that fixes it). Do not try to approve it another way.
+1. Find the hook's line in your context for this prompt.
+   - If it says `Masterwork recorded NO approval: ...`, report that reason, say no approval was recorded, and stop. Run nothing further.
+   - If it says `Masterwork recorded approval A-00N (package) for <slug>` with the same slug, go on. If there is no such line, or it names a different slug or gate, say no approval was recorded for this command, and stop.
+2. Run `mw approvals list '<slug>'` and check that it shows that same id A-00N with gate package. If it does not, say so and stop. Never rely on an older record.
+3. Continue as the Workshop Facilitator per `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` "Approval": run `mw package advance '<slug>' approved`, then show `mw package status '<slug>'`.
+4. If `mw` refuses (output starting `refused:`), relay what it said and what would satisfy it. Do not work around it.
 
-Next step for the human: build with their own tooling on the package branch, then type `/masterwork:deliver-package $ARGUMENTS`.
+Next step for the human: build with their own tooling on the package branch, then type `/masterwork:deliver-package <slug>`.

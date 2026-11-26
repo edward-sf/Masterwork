@@ -150,3 +150,50 @@ def test_hook_session_script_end_to_end(git_repo, tmp_path):
     bad = subprocess.run([sys.executable, script], input="nope", capture_output=True, text=True,
                          cwd=str(git_repo), env=env)
     assert bad.returncode == 0
+
+
+# --- argument safety and hook-result binding ---
+
+SLUG_SKILLS = sorted((USER_ONLY - {"resolve-escalation"})
+                     | {"package-status", "resume-package", "review-package", "amend-package", "deliver-package"})
+SLUG_PATTERN = "^[a-z0-9][a-z0-9-]{0,48}$"
+
+
+def _code_spans(body):
+    return re.findall(r"`([^`\n]*)`", body)
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_no_allowed_tools_preapproval(name):
+    meta, _ = frontmatter.split(_read(name), name)
+    assert "allowed-tools" not in meta
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_arguments_never_inside_a_code_span(name):
+    assert not any("$ARGUMENTS" in span for span in _code_spans(_read(name)))
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_slugs_in_mw_commands_are_single_quoted(name):
+    for span in _code_spans(_read(name)):
+        if span.startswith("mw ") and "<slug>" in span:
+            assert span.count("<slug>") == span.count("'<slug>'"), span
+
+
+@pytest.mark.parametrize("name", SLUG_SKILLS)
+def test_slug_skills_validate_the_argument_first(name):
+    body = _read(name)
+    assert SLUG_PATTERN in body
+    assert body.index(SLUG_PATTERN) < min(body.index("`mw " + sub) for sub in ("package", "approvals") if "`mw " + sub in body)
+    assert "run nothing" in body
+
+
+@pytest.mark.parametrize("name", ["approve-package", "approve-delivery", "abandon-package", "resolve-escalation"])
+def test_user_only_skills_bind_to_this_prompts_hook_result(name):
+    body = _read(name)
+    assert "Masterwork recorded NO approval" in body
+    assert "Masterwork recorded approval A-00N" in body
+    assert "same id A-00N" in body
+    assert body.index("NO approval") < body.index("mw approvals list")
+    assert "refused:" in body and "Do not work around it" in body

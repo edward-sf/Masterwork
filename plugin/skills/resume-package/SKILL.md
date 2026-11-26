@@ -8,11 +8,13 @@ Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. Pass every free-text argument in single quotes.
 
+Check the argument first. The package name must be exactly one token matching `^[a-z0-9][a-z0-9-]{0,48}$`. If it is not, say the package name is invalid, stop, and run nothing. Never put the raw argument into a command; once it passes, use it as `<slug>` and pass it in single quotes.
+
 The package is: $ARGUMENTS
 
 1. If no package name was given, run `mw package status` to list the open packages and ask the human which one.
-2. Run `mw package resume <slug>`. If it refuses, tell the human what it said and what would satisfy it.
-3. Run `mw package status <slug>` and `mw approvals list <slug>`. Report the state only from what they print. Read `spec.md` and `decision-log.md` in the package directory to recover context.
+2. Run `mw package resume '<slug>'`. If it refuses, tell the human what it said and what would satisfy it.
+3. Run `mw package status '<slug>'` and `mw approvals list '<slug>'`. Report the state only from what they print. Read `spec.md` and `decision-log.md` in the package directory to recover context.
 4. Continue from the state the package is in, following the matching section of the guide: shaping (Roles, escalations, spec), approval (review, then the human types `/masterwork:approve-package <slug>`), or delivery (`/masterwork:deliver-package <slug>`).
 
 Never read or edit `package.md` directly.

@@ -20,6 +20,6 @@ Then:
 2. Dispatch screening before any shaping (step 4 and the "Screening" section).
 3. Advance to shaping and declare the sections the change amends (steps 5 and 6).
 4. Shape with the Roles the change touches, settle disagreements, and keep the spec current.
-5. When the Roles are done, present the review and tell the human to type `/masterwork:approve-package <slug>`. Do not run `mw package advance <slug> approved` until `mw approvals list <slug>` shows the package record.
+5. When the Roles are done, present the review and tell the human to type `/masterwork:approve-package <slug>`. Do not run `mw package advance '<slug>' approved` until `mw approvals list '<slug>'` shows the package record.
 
-State a package's condition only from what `mw package status <slug>` prints. Never read or edit `package.md` directly. There is no Factory in 0.1: after approval the human builds with their own tooling and returns with `/masterwork:deliver-package <slug>`.
+State a package's condition only from what `mw package status '<slug>'` prints. Never read or edit `package.md` directly. There is no Factory in 0.1: after approval the human builds with their own tooling and returns with `/masterwork:deliver-package <slug>`.
