@@ -48,6 +48,8 @@ def test_feature_has_no_drafted_index(initialized):
 def test_unsafe_slug_refused(initialized, slug):
     code, out = run_mw(initialized, "package", "create", slug, "--kind", "feature", "--title", "t")
     assert code == 2 and "[a-z0-9]" in out and gitops.current_branch(initialized) == "main"
+    assert gitops.run(initialized, "branch", "--list", "masterwork/*").strip() == ""
+    assert gitops.is_clean(initialized)
 
 
 def test_bad_kind_refused(initialized):
@@ -57,7 +59,9 @@ def test_bad_kind_refused(initialized):
 def test_dirty_tree_refused(initialized):
     (initialized / "wip.txt").write_text("x")
     code, out = run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
-    assert code == 2 and (initialized / "wip.txt").exists() and gitops.current_branch(initialized) == "main"
+    assert code == 2 and (initialized / "wip.txt").read_text() == "x" and gitops.current_branch(initialized) == "main"
+    assert gitops.run(initialized, "branch", "--list", "masterwork/*").strip() == ""
+    assert gitops.run(initialized, "status", "--porcelain").strip() == "?? wip.txt"
 
 
 def test_duplicate_slug_refused(initialized):
@@ -146,3 +150,20 @@ def test_status_one_package(initialized):
     run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "Thing")
     code, out = run_mw(initialized, "package", "status", "x")
     assert code == 0 and "state: draft" in out and "approvals: 0" in out and "security-engineer=pending" in out
+
+
+@pytest.mark.parametrize("fixture", ["initialized", "git_repo"])
+def test_failed_create_is_undone_and_retry_works(request, monkeypatch, fixture):
+    from masterwork import GitError
+    repo = request.getfixturevalue(fixture)
+    before = gitops.rev(repo, "main")
+    real = gitops.commit_paths
+    monkeypatch.setattr(gitops, "commit_paths", lambda *a, **k: (_ for _ in ()).throw(GitError("hook failed")))
+    code, out = run_mw(repo, "package", "create", "x", "--kind", "adoption", "--title", "t")
+    assert code == 1 and "hook failed" in out
+    assert gitops.current_branch(repo) == "main" and not gitops.branch_exists(repo, "masterwork/x")
+    assert gitops.is_clean(repo) and gitops.rev(repo, "main") == before
+    assert not (repo / "masterwork/packages/x").exists()
+    monkeypatch.setattr(gitops, "commit_paths", real)
+    assert run_mw(repo, "package", "create", "x", "--kind", "adoption", "--title", "t")[0] == 0
+    assert gitops.current_branch(repo) == "masterwork/x" and gitops.is_clean(repo)

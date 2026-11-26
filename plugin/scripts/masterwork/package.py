@@ -149,28 +149,72 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
     has_setup = _on_base(root, base, "masterwork/config.yaml")
     privacy = _privacy_state(root, base)
 
+    original = gitops.current_branch(root)
+    base_sha = gitops.rev(root, base)
     gitops.checkout(root, branch, create_from=base)  # nothing is ever committed to the base
-    if not has_setup:
-        project.scaffold(root, default)
-    pdir = dir_for(root, slug)
-    pdir.mkdir(parents=True, exist_ok=True)
-    _, body = frontmatter.split((TEMPLATES / "package.md").read_text(encoding="utf-8"),
-                                "templates/package/package.md")
-    for name in ("spec.md", "decision-log.md"):
-        (pdir / name).write_text((TEMPLATES / name).read_text(encoding="utf-8"), encoding="utf-8")
-    if kind in ("adoption", "greenfield"):
-        (pdir / "canon").mkdir(exist_ok=True)
-        index = project.paths(root).index
-        (pdir / "canon" / "index.md").write_text(index.read_text(encoding="utf-8"), encoding="utf-8")
-    screening = {r: "pending" for r in SCREENERS}
-    if privacy == "not-applicable":
-        screening["privacy-engineer"] = "n/a"
-    m = Manifest(schema_version=1, slug=slug, title=title, kind=kind, state="draft", base=base,
-                 owner=owner, brief=brief, screening=screening, body=body)
-    save(root, m)
-    to_commit = [pdir] if has_setup else [root / "masterwork", root / ".gitignore"]
-    gitops.commit_paths(root, to_commit, "masterwork: create package %s" % slug)
-    return m
+    try:
+        if not has_setup:
+            project.scaffold(root, default)
+        pdir = dir_for(root, slug)
+        pdir.mkdir(parents=True, exist_ok=True)
+        _, body = frontmatter.split((TEMPLATES / "package.md").read_text(encoding="utf-8"),
+                                    "templates/package/package.md")
+        for name in ("spec.md", "decision-log.md"):
+            (pdir / name).write_text((TEMPLATES / name).read_text(encoding="utf-8"), encoding="utf-8")
+        if kind in ("adoption", "greenfield"):
+            (pdir / "canon").mkdir(exist_ok=True)
+            index = project.paths(root).index
+            (pdir / "canon" / "index.md").write_text(index.read_text(encoding="utf-8"), encoding="utf-8")
+        screening = {r: "pending" for r in SCREENERS}
+        if privacy == "not-applicable":
+            screening["privacy-engineer"] = "n/a"
+        m = Manifest(schema_version=1, slug=slug, title=title, kind=kind, state="draft", base=base,
+                     owner=owner, brief=brief, screening=screening, body=body)
+        save(root, m)
+        to_commit = [pdir] if has_setup else [root / "masterwork", root / ".gitignore"]
+        gitops.commit_paths(root, to_commit, "masterwork: create package %s" % slug)
+        return m
+    except BaseException:
+        _undo_create(root, original, branch, base_sha)
+        raise
+
+
+def _undo_create(root: Path, original: Optional[str], branch: str, base_sha: str) -> None:
+    """Best-effort return to the pre-create state after a failure past the checkout.
+
+    The tree was clean before create, so every untracked, non-ignored file was written by it.
+    """
+    try:
+        gitops.run(root, "reset", "-q")
+        gitops.run(root, "checkout", "--", ".")
+        for rel in gitops.run(root, "ls-files", "--others", "--exclude-standard").splitlines():
+            try:
+                (root / rel).unlink()
+            except OSError:
+                pass
+        for d in (project.paths(root).packages, project.paths(root).canon, project.paths(root).mw):
+            _rmdirs(d)
+        if original:
+            gitops.checkout(root, original)
+        if gitops.rev(root, branch) == base_sha:
+            gitops.run(root, "branch", "-D", branch)
+    except MasterworkError:
+        pass  # the original error is what the user needs to see
+
+
+def _rmdirs(top: Path) -> None:
+    """Remove empty directories under and including top (git does not track them)."""
+    if not top.is_dir():
+        return
+    for d in sorted((p for p in top.rglob("*") if p.is_dir()), reverse=True):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    try:
+        top.rmdir()
+    except OSError:
+        pass
 
 
 def resume(root: Path, slug: str) -> Manifest:
