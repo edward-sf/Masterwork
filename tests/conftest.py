@@ -21,3 +21,29 @@ def git_repo(tmp_path: Path) -> Path:
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-m", "initial commit")
     return tmp_path
+
+
+def run_mw(root: Path, *args: str):
+    """Run the mw CLI in-process from `root`; returns (exit_code, stdout_text)."""
+    import io
+    import sys
+
+    from masterwork import cli
+
+    buf, old = io.StringIO(), sys.stdout
+    sys.stdout = buf
+    try:
+        code = cli.main(list(args), cwd=root)
+    finally:
+        sys.stdout = old
+    return code, buf.getvalue()
+
+
+@pytest.fixture
+def initialized(git_repo: Path) -> Path:
+    """git_repo after scaffold plus a test-only direct commit to main."""
+    from masterwork import gitops, project
+
+    project.scaffold(git_repo, "main")
+    gitops.commit_paths(git_repo, [git_repo / "masterwork", git_repo / ".gitignore"], "test: scaffold")
+    return git_repo
