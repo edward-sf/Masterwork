@@ -144,32 +144,100 @@ def _deny(reason: str = DENY_REASON) -> dict:
                                    "permissionDecisionReason": reason}}
 
 
-_BARE_PATH = r"/[A-Za-z0-9_./@%+,:=-]*"
-_QUOTED_PATH = r'"/[^"$`\\!\n\r]*"'
-# A bare word must not start with # (a comment) or = (zsh expands =cmd); inside a word both are inert.
-_BARE_WORD = r"[A-Za-z0-9_./@%+,:-][A-Za-z0-9_./@%+,:=#-]*"
-_PIECE = r"(?:%s|'[^'\n\r]*'|\\')" % _BARE_WORD
-_SCRIPT = r"(%s|%s)" % (_BARE_PATH, _QUOTED_PATH)
-_PLAIN_MW = re.compile(r"python3 +%s(?: +(?:%s)+)*" % (_SCRIPT, _PIECE))
+_ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+_PATH_CHARS = frozenset(_ALNUM + "_./@%+,:=-")       # after the leading / of a bare script path
+_BARE_CHARS = frozenset(_ALNUM + "_./@%+,:=#-")      # inside a bare run
+_BARE_FIRST = _BARE_CHARS - {"#", "="}               # # starts a comment; zsh expands =cmd
+_QUOTED_PATH_BANNED = frozenset('"$`\\!\n\r')       # inside a double-quoted script path
+
+
+def _scan_plain_mw(command: str) -> Optional[str]:
+    """Return the script path if `command` is in the plain-mw grammar, else None. Linear time.
+
+    Grammar (ruling R23; scanned by hand per R24, because the R23 regex backtracked
+    exponentially on failing input and a timed-out guard hook lets the command through):
+
+        command  := "python3" " "+ script (" "+ argument)*        -- nothing before or after
+        script   := "/" PATH_CHAR*  |  '"/' (any char but " $ ` \\ ! LF CR)* '"'
+        argument := piece+                                        -- no separator inside
+        piece    := bare | "'" (any char but ' LF CR)* "'" | "\\'"
+        bare     := BARE_FIRST BARE_CHAR*   -- maximal run, so a run cannot start with # or =
+
+    Only ASCII spaces separate words; tabs, newlines, CR, NUL (anywhere) and every character
+    outside these sets reject. Each character is examined a bounded number of times by one
+    forward index: there is no backtracking and no regex.
+    """
+    if "\0" in command or not command.startswith("python3 "):
+        return None
+    n = len(command)
+    i = len("python3")
+    while i < n and command[i] == " ":
+        i += 1
+    if command.startswith('"/', i):
+        start = i + 1
+        i += 2
+        while i < n and command[i] != '"':
+            if command[i] in _QUOTED_PATH_BANNED:
+                return None
+            i += 1
+        if i == n:
+            return None
+        script = command[start:i]
+        i += 1
+    elif command.startswith("/", i):
+        start = i
+        i += 1
+        while i < n and command[i] in _PATH_CHARS:
+            i += 1
+        script = command[start:i]
+    else:
+        return None
+    while i < n:  # each pass: spaces, then one argument
+        if command[i] != " ":
+            return None
+        while i < n and command[i] == " ":
+            i += 1
+        if i == n:
+            return None  # trailing spaces
+        while i < n and command[i] != " ":  # one piece per pass
+            c = command[i]
+            if c == "'":
+                i += 1
+                while i < n and command[i] != "'":
+                    if command[i] in "\n\r":
+                        return None
+                    i += 1
+                if i == n:
+                    return None  # unterminated quote
+                i += 1
+            elif c == "\\":
+                if not command.startswith("\\'", i):
+                    return None
+                i += 2
+            elif c in _BARE_FIRST:
+                i += 1
+                while i < n and command[i] in _BARE_CHARS:
+                    i += 1
+            else:
+                return None  # includes # or = at the start of a bare run
+    return script
 
 
 def _is_plain_mw_invocation(command: str) -> bool:
     """True only if the whole command is one `python3 <abs>/scripts/mw.py ...` call in a strict grammar.
 
-    The grammar admits only single-quoted strings, the escaped quote (the `'\\''` idiom for an
-    apostrophe) and bare words made of characters that are inert in bash and zsh. Everything else
-    (double-quoted arguments, `$`, backticks, other backslashes, operators, whitespace other than
-    spaces, newlines even inside single quotes) fails to match, so the guard's reading and the
-    shell's reading cannot diverge. No shell tokenizer is used on purpose: a command that does not
-    match falls back to the existing deny rules. The script must also be this plugin's own mw.py
-    (CLAUDE_PLUGIN_ROOT when set, else an absolute path ending scripts/mw.py).
+    The grammar (see `_scan_plain_mw`) admits only single-quoted strings, the escaped quote (the
+    `'\\''` idiom for an apostrophe) and bare words made of characters that are inert in bash and
+    zsh. Everything else (double-quoted arguments, `$`, backticks, other backslashes, operators,
+    whitespace other than spaces, newlines even inside single quotes) is rejected, so the guard's
+    reading and the shell's reading cannot diverge. No shell tokenizer is used on purpose, and the
+    scan is linear so a hostile command cannot stall the hook past its timeout. A command that does
+    not match falls back to the existing deny rules. The script must also be this plugin's own
+    mw.py (CLAUDE_PLUGIN_ROOT when set, else an absolute path ending scripts/mw.py).
     """
-    m = _PLAIN_MW.fullmatch(command)
-    if not m:
+    script = _scan_plain_mw(command)
+    if script is None:
         return False
-    script = m.group(1)
-    if script.startswith('"'):
-        script = script[1:-1]
     root = os.environ.get("CLAUDE_PLUGIN_ROOT")
     if root:  # hooks always have it: the script must be this plugin's own mw.py
         return os.path.realpath(script) == os.path.realpath(os.path.join(root, "scripts", "mw.py"))

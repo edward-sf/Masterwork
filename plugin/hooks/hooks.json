@@ -16,7 +16,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py",
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

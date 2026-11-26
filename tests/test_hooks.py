@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import random
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -369,3 +372,71 @@ def test_guard_suffix_check_when_plugin_root_unset(monkeypatch):
     monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
     cmd = "python3 %s approvals list 'demo' 'approvals.md'" % MW
     assert hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}}) is None
+
+
+# R24: the exemption must run in linear time. The R23 regex backtracked catastrophically on failing
+# input, and a guard hook that times out lets the command through, so each case has a time bound.
+LONG = 10_000
+
+
+def _timed_guard(cmd):
+    start = time.perf_counter()
+    out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": cmd}})
+    return out, time.perf_counter() - start
+
+
+@pytest.mark.parametrize("filler", ["a", "a'b'", "a\\'", "a ", "'a'#=", "=a"])
+def test_guard_denies_long_failing_input_fast(filler):
+    head = "python3 %s " % MW
+    tail = " ;echo hi>approvals.md"
+    cmd = head + (filler * LONG)[: LONG - len(head) - len(tail)] + tail
+    assert len(cmd) == LONG
+    out, elapsed = _timed_guard(cmd)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert elapsed < 0.05, elapsed
+
+
+@pytest.mark.parametrize("filler", ["a", "a'b c'\\'d ", "x=1#y "])
+def test_guard_allows_long_plain_input_fast(monkeypatch, filler):
+    monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+    head = "python3 %s approvals list 'approvals.md' " % MW
+    body = filler * ((LONG - len(head) - 1) // len(filler))
+    cmd = head + body + "z" * (LONG - len(head) - len(body))
+    assert len(cmd) == LONG
+    out, elapsed = _timed_guard(cmd)
+    assert out is None
+    assert elapsed < 0.05, elapsed
+
+
+def test_only_the_guard_hook_fails_closed():
+    config = json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    (guard,) = [h for group in config["PreToolUse"] for h in group["hooks"]]
+    assert (guard["timeout"], guard["onFailure"]) == (10, "block")
+    for event in ("UserPromptSubmit", "SessionStart"):  # a plugin failure must never block the user's prompt
+        for group in config[event]:
+            for h in group["hooks"]:
+                assert h.get("onFailure", "continue") == "continue"
+
+
+# The R23 regex, kept only as a test oracle on short inputs (where its backtracking is cheap). The
+# R24 scanner must accept exactly the same language, and additionally reject NUL anywhere.
+_R23_PIECE = r"(?:[A-Za-z0-9_./@%+,:-][A-Za-z0-9_./@%+,:=#-]*|'[^'\n\r]*'|\\')"
+_R23 = re.compile(r'python3 +(/[A-Za-z0-9_./@%%+,:=-]*|"/[^"$`\\!\n\r]*")(?: +%s+)*' % _R23_PIECE)
+
+
+def _r23_script(cmd):
+    m = _R23.fullmatch(cmd)
+    if not m or "\0" in cmd:
+        return None
+    script = m.group(1)
+    return script[1:-1] if script.startswith('"') else script
+
+
+def test_scanner_accepts_exactly_the_r23_grammar():
+    rng = random.Random(24)
+    alphabet = ["a", "#", "=", "'", "\\", '"', "/", " ", ";", "$", "`", "!", "\t", "\n", "\r", "\0", "-", "é"]
+    prefixes = ["python3 /s", "python3 /s ", 'python3 "/s', 'python3 "/s" ', "python3  /", "python3", "python3 ",
+                "python3 /s 'a' ", "python3 /s a", "python3 /s a\\'"]
+    for _ in range(40_000):
+        cmd = rng.choice(prefixes) + "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 10)))
+        assert hooks._scan_plain_mw(cmd) == _r23_script(cmd), repr(cmd)
