@@ -5,7 +5,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from . import GitError, GuardError, MasterworkError, briefs, frontmatter, gitops, project
 
@@ -116,6 +116,34 @@ def require_shaping(m: Manifest) -> None:
     if m.state not in ("draft", "shaping"):
         raise GuardError("package %s is %s, so shaping changes are closed; raise an amendment with "
                          "/masterwork:amend-package %s" % (m.slug, m.state, m.slug))
+
+
+def human_resolutions(root: Path, m: Manifest) -> Dict[str, str]:
+    """Open escalations that a valid human `escalation:<id>` approval has settled, as {id: decision}.
+
+    Valid means the approval comes after the escalation was opened (`opened_after`). This is the only
+    place that rule lives; callers decide whether to apply it in memory or to save it.
+    """
+    from . import approvals  # approvals imports this module
+    records = approvals.read(root, m.slug)
+    found = {}
+    for esc in m.escalations:
+        if esc.status != "open":
+            continue
+        floor = int(esc.opened_after[2:]) if esc.opened_after else 0
+        rec = approvals.latest([r for r in records if int(r.id[2:]) > floor], "escalation:%s" % esc.id)
+        if rec is not None:
+            found[esc.id] = rec.decision
+    return found
+
+
+def with_resolutions(root: Path, m: Manifest) -> Manifest:
+    """Apply human resolutions to `m` in memory only: nothing is saved or committed."""
+    found = human_resolutions(root, m)
+    for esc in m.escalations:
+        if esc.id in found:
+            esc.status, esc.resolution = "resolved", found[esc.id]
+    return m
 
 
 def spec_sha256(root: Path, slug: str) -> str:
@@ -285,7 +313,7 @@ def describe(root: Path, slug: Optional[str]) -> str:
         if not branches:
             return "no packages"
         return "\n".join(_describe_branch(root, b) for b in branches)
-    m = load(root, slug)
+    m = with_resolutions(root, load(root, slug))
     open_esc = [e for e in m.escalations if e.status == "open"]
     lines = [
         "%s: %s" % (m.slug, m.title),

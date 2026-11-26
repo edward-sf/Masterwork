@@ -68,6 +68,17 @@ def _canon_entry(index: List[canon.CanonEntry], ref: refs.Ref) -> canon.CanonEnt
                      % (ref, ", ".join(e.file for e in index)))
 
 
+def _check_package_refs(roster: dict, parsed: List[refs.Ref]) -> None:
+    """Every internal escalation needs a Role that can settle it: package: refs name a Role directory."""
+    for ref in parsed:
+        if ref.kind != "package":
+            continue
+        role, sep, rest = ref.path.partition("/")
+        if not sep or not rest or role not in roster:
+            raise GuardError("%s is not under a Role directory: name package:<role-id>/<path>, where "
+                             "<role-id> is one of %s" % (ref, ", ".join(sorted(roster))))
+
+
 def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], artifacts: List[str]) -> str:
     _check_roles(roster, roles)
     parsed = _parse_artifacts(artifacts)
@@ -104,7 +115,16 @@ def _paused(roster: dict, escalations: List[Escalation]) -> Union[List[str], str
 
 
 def paused_roles(root: Path, slug: str) -> Union[List[str], str]:
-    return _paused(load_roster(), package.load(root, slug).escalations)
+    return _paused(load_roster(), package.with_resolutions(root, package.load(root, slug)).escalations)
+
+
+def require_no_dangerous(root: Path, slug: str) -> None:
+    """A dangerous objection blocks all further shaping until a human settles it."""
+    m = package.with_resolutions(root, package.load(root, slug))
+    for e in m.escalations:
+        if e.status == "open" and e.klass == "dangerous":
+            raise GuardError("dangerous escalation %s is open and blocks all shaping until a human settles it: "
+                             "the human types /masterwork:resolve-escalation %s <decision>" % (e.id, e.id))
 
 
 def _log_path(root: Path, slug: str) -> Path:
@@ -154,6 +174,7 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
     _require_package_branch(root, slug)
     m = package.load(root, slug)
     package.require_shaping(m)
+    _check_package_refs(load_roster(), _parse_artifacts(artifacts))
     klass = classify(load_roster(), template_index(), roles, artifacts)
     number = max([int(e.id[2:]) for e in m.escalations if re.match(r"^E-\d+$", e.id or "")] + [0]) + 1
     clean = [" ".join(p.split()) for p in positions]
@@ -210,15 +231,11 @@ def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decisio
 
 def sync_resolutions(root: Path, slug: str) -> List[str]:
     m = package.load(root, slug)
-    records = approvals.read(root, slug)
+    found = package.human_resolutions(root, m)
     resolved = []
     for esc in m.escalations:
-        if esc.status != "open":
-            continue
-        eligible = [r for r in records if esc.opened_after is None or int(r.id[2:]) > int(esc.opened_after[2:])]
-        rec = approvals.latest(eligible, "escalation:%s" % esc.id)
-        if rec is not None:
-            esc.status, esc.resolution = "resolved", rec.decision
+        if esc.id in found:
+            esc.status, esc.resolution = "resolved", found[esc.id]
             resolved.append(esc.id)
     if resolved:
         _require_package_branch(root, slug)

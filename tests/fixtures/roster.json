@@ -137,7 +137,8 @@
     "workshop-facilitator": {
       "artifacts": [
         "package:spec.md",
-        "package:decision-log.md"
+        "package:decision-log.md",
+        "package:adrs/"
       ],
       "dangerous": false,
       "disciplines": [

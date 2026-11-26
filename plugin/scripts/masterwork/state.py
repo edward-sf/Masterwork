@@ -63,6 +63,7 @@ def _check_bugfix_start(m: package.Manifest) -> List[str]:
 def advance(root: Path, slug: str, to: str) -> package.Manifest:
     require_package_branch(root, slug)
     escalation.sync_resolutions(root, slug)
+    escalation.require_no_dangerous(root, slug)
     m = package.load(root, slug)
     allowed = _allowed(m)
     if to not in allowed:

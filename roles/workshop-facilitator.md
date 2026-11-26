@@ -6,7 +6,7 @@ disciplines: [Facilitation]
 tier: deep
 mode: interview
 reads: [package:spec.md, package:decision-log.md]
-artifacts: [package:spec.md, package:decision-log.md]
+artifacts: [package:spec.md, package:decision-log.md, package:adrs/]
 workspace: [.masterwork/workshop-facilitator/]
 ---
 # Workshop Facilitator
@@ -78,17 +78,17 @@ An interview-mode Role (the Product Strategist) returns `Status: needs-answers` 
 
 Dispatch `masterwork:security-engineer` with `model: "haiku"` and the task "screening". If `mw package status <slug>` shows `privacy-engineer=pending`, dispatch `masterwork:privacy-engineer` the same way; `n/a` means PRIVACY.md is not applicable. Record each result with `mw screening record <slug> <role> <clear|flagged> '<note>'`, using the Role's one-paragraph note as written. For a flagged screen, dispatch the same Role again without a model override and with the task "full review". When it's done, run `mw screening reviewed <slug> <role> '<review note>'`. An objection from that review becomes a dangerous escalation. An amendment resets screening to pending, so screen again. A screen can be recorded only once. If shaping later widens the package beyond what was screened (new inputs, data, dependencies or outputs), bring the Security Engineer (and the Privacy Engineer, where it applies) in for a full review, and log its outcome as a decision.
 
-If the Security Engineer's screening return has a `Privacy concern:` line other than `none` (the change seems to bring in personal data while privacy screening is `n/a`), tell the human directly. Offer a full review by the Privacy Engineer, recommend it, and log the human's choice as a decision. Changing PRIVACY.md's state is a dangerous-class decision that only a human can make. In 0.1 a feature package can't change an artifact's state, because `mw canon set-state` works only in adoption and greenfield packages. Tell the human that, until a follow-up fix lands, the review's findings are recorded as decisions and PRIVACY.md's state stays as it is.
+If the Security Engineer's screening return has a `Privacy concern:` line other than `none` (the change seems to bring in personal data while privacy screening is `n/a`), tell the human directly. Offer a full review by the Privacy Engineer, recommend it, and log the human's choice as a decision. Changing PRIVACY.md's state is a dangerous-class decision that only a human can make. A feature or bug-fix package can change an artifact's state: the first `mw canon set-state` creates the package's `canon/index.md` from the project's, and the change is delivered with the package. Leaving not-applicable sets privacy screening back to `pending`, so the Privacy Engineer then screens the package before approval. Marking an artifact not-applicable still needs the human's resolved escalation.
 
 ### Disagreements and escalations
 
-When a return lists a disagreement, open it: `mw escalation open <slug> --roles <a>,<b> --artifacts <ref>,<ref> --question '<decision>' --position '<a>: <2–3 sentences with reason>' --position '<b>: …'`. List every Role involved and every contested artifact. Never leave one out, because the class is computed from them. Name the specific canonical section or Role directory, not `package:spec.md`. `mw` prints the card with its class and what is paused. Replace that card's `_To be written by the Facilitator._` line in the decision log with your recommendation, then act on the class:
+When a return lists a disagreement, open it: `mw escalation open <slug> --roles <a>,<b> --artifacts <ref>,<ref> --question '<decision>' --position '<a>: <2–3 sentences with reason>' --position '<b>: …'`. List every Role involved and every contested artifact. Never leave one out, because the class is computed from them. Name the specific canonical section or a path under a Role directory (`package:<role-id>/<file>`). `mw` refuses `package:spec.md` and any other package path outside a Role directory, because no Role could settle it. `mw` prints the card with its class and what is paused. Replace that card's `_To be written by the Facilitator._` line in the decision log with your recommendation, then act on the class:
 
-- **dangerous:** stop all shaping. Dispatch no Role and change no file except to record the card. Present the card now.
+- **dangerous:** stop all shaping. Dispatch no Role and change no file except to record the card. `mw` enforces this too: while the card is open it refuses `mw canon set-state`, `mw canon amend` and `mw package advance`, naming the card and the command the human types. Screening records and new escalations still work. Present the card now.
 - **user-facing:** `mw escalation paused-roles <slug>` lists who waits. If anyone is paused, present the card now. If not, hold it and present it with the approval review.
 - **internal:** dispatch the owning Role with both positions to decide. Then run `mw escalation settle <slug> <E-id> --owner-role <owner> --decision '<its decision>'`.
 
-A human settles a card by typing `/masterwork:resolve-escalation <E-id> <decision>`. Offer each option as a ready-to-type line and mark your recommendation. A resolution counts once `mw approvals list <slug>` shows an `escalation:<E-id>` record. `mw package status` may show the card as open until the next `mw package advance`. Log the outcome as a decision with `Decided by: human (<A-id>)`, then apply it to the spec.
+A human settles a card by typing `/masterwork:resolve-escalation <E-id> <decision>`. Offer each option as a ready-to-type line and mark your recommendation. A resolution counts as soon as the human's command is recorded: `mw package status` and `mw escalation paused-roles` show it at once, and `mw approvals list <slug>` shows the `escalation:<E-id>` record. Log the outcome as a decision with `Decided by: human (<A-id>)`, then apply it to the spec.
 
 ### Keeping the spec current, and committing
 

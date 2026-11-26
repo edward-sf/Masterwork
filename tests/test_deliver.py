@@ -428,3 +428,18 @@ def test_failed_base_commit_keeps_local_only_masterwork_data(git_repo, monkeypat
     assert brief.read_text() == "local only\n"
     assert gitops.rev(root, "main") == before
     assert gitops.current_branch(root) == "masterwork/adopt"
+
+
+def test_feature_state_change_lands_at_delivery(approved_feature):
+    from masterwork import canonedit
+    root = approved_feature
+    state.amend(root, SLUG, "design is not needed")
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, SLUG, r, "clear", "ok")
+    canonedit.set_state(root, SLUG, "DESIGN.md", "not-applicable", reason="no graphical UI")
+    prompt(root, "/masterwork:approve-package %s" % SLUG)
+    state.advance(root, SLUG, "approved")
+    approve_delivery(root, SLUG)
+    deliver.deliver(root, SLUG)
+    entry = canon.entry(canon.load_index(paths(root).index), "DESIGN.md")
+    assert (entry.state, entry.reason) == ("not-applicable", "no graphical UI")

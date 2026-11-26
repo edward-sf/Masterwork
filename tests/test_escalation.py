@@ -254,3 +254,39 @@ def test_cli_paused_lists_roles(feature_pkg):
            "--artifacts", "canon:DESIGN.md#palette", "--question", "q")
     code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
     assert code == 0 and out.split() == ["accessibility-specialist", "visual-designer"]
+
+
+def test_resolution_visible_before_sync(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", [])
+    assert "visual-designer" in escalation.paused_roles(feature_pkg, "export-csv")
+    _resolve(feature_pkg, e.id, "Accessible palette")
+    assert escalation.paused_roles(feature_pkg, "export-csv") == []
+    assert "open escalations: 0" in package.describe(feature_pkg, "export-csv")
+    assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
+
+
+def test_dangerous_resolution_visible_before_sync(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["security-engineer"], ["canon:SECURITY.md"], "q", [])
+    assert escalation.paused_roles(feature_pkg, "export-csv") == "*"
+    _resolve(feature_pkg, e.id)
+    assert escalation.paused_roles(feature_pkg, "export-csv") == []
+
+
+def test_prerecorded_approval_not_visible_as_resolution(feature_pkg):
+    _resolve(feature_pkg, "E-001", "sneaky")
+    escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
+    assert "visual-designer" in escalation.paused_roles(feature_pkg, "export-csv")
+    assert "open escalations: 1" in package.describe(feature_pkg, "export-csv")
+
+
+@pytest.mark.parametrize("ref", ["package:spec.md", "package:ghost/x.md", "package:technical-architect"])
+def test_open_refuses_package_ref_without_role_directory(feature_pkg, ref):
+    with pytest.raises(GuardError, match="Role directory"):
+        escalation.open(feature_pkg, "export-csv", ["technical-architect"], [ref], "q", [])
+    assert package.load(feature_pkg, "export-csv").escalations == []
+
+
+def test_open_accepts_package_ref_under_role_directory(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect"],
+                        ["package:technical-architect/x.md"], "q", [])
+    assert e.klass == "internal"

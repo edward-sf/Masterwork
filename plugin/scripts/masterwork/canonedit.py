@@ -1,10 +1,11 @@
 """Canonical amendments and artifact states, edited on the package's own branch."""
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Optional
 
-from . import GuardError, approvals, canon, escalation, gitops, package, refs
+from . import GuardError, approvals, canon, escalation, gitops, package, project, refs
 from .screening import append_log, require_package_branch
 
 VALID_STATES = ("present", "not-applicable", "undecided")
@@ -22,6 +23,7 @@ def declare_amendment(root: Path, slug: str, ref: str) -> None:
         raise GuardError("%s is not a canonical artifact: only canonical artifacts can be amended" % parsed.path)
     m = package.load(root, slug)
     package.require_shaping(m)
+    escalation.require_no_dangerous(root, slug)
     text = str(parsed)
     if text in m.amends:
         return
@@ -57,10 +59,8 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
     if trusted is None:
         raise GuardError("%s is not a canonical artifact" % file)
     drafted = package.dir_for(root, slug) / "canon" / "index.md"
-    if not drafted.is_file():
-        raise GuardError("package %s has no drafted canon index: only adoption and greenfield "
-                         "packages set artifact states" % slug)
     package.require_shaping(package.load(root, slug))
+    escalation.require_no_dangerous(root, slug)
     reason = " ".join((reason or "").split())
     if state == "not-applicable":
         if not reason:
@@ -72,6 +72,10 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
     if file == "PRIVACY.md" and state == "not-applicable" and privacy_now == "flagged":
         raise GuardError("privacy screening is flagged: review the flag before marking PRIVACY.md "
                          "not applicable")
+    if not drafted.is_file():
+        # A later package that changes an artifact's state amends the index: start from the project's.
+        drafted.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(project.paths(root).index), str(drafted))
     entries = canon.load_index(drafted)
     target = canon.entry(entries, file)
     target.state = state

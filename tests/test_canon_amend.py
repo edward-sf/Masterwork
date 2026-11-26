@@ -56,9 +56,79 @@ def test_present_clears_reason(adoption_pkg):
     assert canon.entry(escalation.effective_index(adoption_pkg, "adopt"), "DESIGN.md").reason is None
 
 
-def test_no_drafted_index_refused(feature_pkg):
-    with pytest.raises(GuardError, match="drafted"):
-        canonedit.set_state(feature_pkg, "export-csv", "DESIGN.md", "present")
+def test_feature_package_drafts_index_from_project(feature_pkg):
+    drafted = package.dir_for(feature_pkg, "export-csv") / "canon" / "index.md"
+    assert not drafted.exists()
+    canonedit.set_state(feature_pkg, "export-csv", "DESIGN.md", "not-applicable", reason="CLI only")
+    assert drafted.is_file()
+    assert canon.entry(canon.load_index(drafted), "DESIGN.md").state == "not-applicable"
+    assert gitops.is_clean(feature_pkg)
+
+
+def test_feature_privacy_leaving_na_sets_screening_pending(initialized):
+    from masterwork import state
+    idx = initialized / "masterwork" / "canon" / "index.md"
+    entries = canon.load_index(idx)
+    e = canon.entry(entries, "PRIVACY.md")
+    e.state, e.reason = "not-applicable", "none"
+    canon.save_index(idx, entries)
+    gitops.commit_paths(initialized, [idx], "test: privacy n/a")
+    code, out = run_mw(initialized, "package", "create", "feat", "--kind", "feature", "--title", "Feat")
+    assert code == 0, out
+    assert package.load(initialized, "feat").screening["privacy-engineer"] == "n/a"
+    state.advance(initialized, "feat", "shaping")
+    screening.record(initialized, "feat", "security-engineer", "clear", "ok")
+    canonedit.set_state(initialized, "feat", "PRIVACY.md", "present")
+    assert package.load(initialized, "feat").screening["privacy-engineer"] == "pending"
+    hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": "/masterwork:approve-package feat",
+                     "cwd": str(initialized)})
+    with pytest.raises(GuardError, match="privacy-engineer"):
+        state.advance(initialized, "feat", "approved")
+
+
+def test_feature_drafted_index_lands_at_delivery_files(feature_pkg):
+    canonedit.set_state(feature_pkg, "export-csv", "DESIGN.md", "present")
+    drafted = package.dir_for(feature_pkg, "export-csv") / "canon"
+    assert sorted(p.name for p in drafted.glob("*.md")) == ["index.md"]
+
+
+def _open_dangerous(root, slug="adopt"):
+    return escalation.open(root, slug, ["security-engineer"], ["canon:SECURITY.md"], "q?", [])
+
+
+def test_dangerous_open_blocks_shaping(adoption_pkg):
+    from masterwork import state
+    e = _open_dangerous(adoption_pkg)
+    cmd = "/masterwork:resolve-escalation %s" % e.id
+    for call in (lambda: canonedit.set_state(adoption_pkg, "adopt", "DESIGN.md", "present"),
+                 lambda: canonedit.declare_amendment(adoption_pkg, "adopt", "canon:DESIGN.md"),
+                 lambda: state.advance(adoption_pkg, "adopt", "shaping")):
+        with pytest.raises(GuardError) as exc:
+            call()
+        assert e.id in str(exc.value) and cmd in str(exc.value)
+    screening.record(adoption_pkg, "adopt", "security-engineer", "clear", "ok")
+    _open_dangerous(adoption_pkg)
+
+
+def test_dangerous_resolution_unblocks_shaping(adoption_pkg):
+    e = _open_dangerous(adoption_pkg)
+    resolve(adoption_pkg, e.id)
+    canonedit.set_state(adoption_pkg, "adopt", "DESIGN.md", "present")
+    canonedit.declare_amendment(adoption_pkg, "adopt", "canon:DESIGN.md")
+
+
+def test_dangerous_open_allows_reviewed(adoption_pkg):
+    screening.record(adoption_pkg, "adopt", "security-engineer", "flagged", "x")
+    _open_dangerous(adoption_pkg)
+    screening.reviewed(adoption_pkg, "adopt", "security-engineer", "reviewed")
+
+
+def test_dangerous_na_allowed_with_own_resolved_escalation(adoption_pkg):
+    e = escalation.open(adoption_pkg, "adopt", ["privacy-engineer"], ["canon:PRIVACY.md"], "personal data?", [])
+    resolve(adoption_pkg, e.id, "none")
+    canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="none",
+                        escalation_id=e.id)
+    assert state_of(adoption_pkg, "PRIVACY.md") == "not-applicable"
 
 
 def test_refused_off_package_branch(adoption_pkg):

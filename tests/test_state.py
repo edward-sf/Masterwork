@@ -246,3 +246,13 @@ def test_shaping_mutations_refused_when_approved(adoption_pkg, mutation):
     with pytest.raises(GuardError, match="amend-package adopt") as exc:
         calls[mutation]()
     assert "approved" in str(exc.value)
+
+
+def test_dangerous_open_blocks_every_advance_until_resolved(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["security-engineer"], ["canon:SECURITY.md"], "q", [])
+    with pytest.raises(GuardError) as exc:
+        state.advance(feature_pkg, "export-csv", "shaping")
+    assert e.id in str(exc.value) and "/masterwork:resolve-escalation %s" % e.id in str(exc.value)
+    hooks.on_prompt({"hook_event_name": "UserPromptSubmit",
+                     "prompt": "/masterwork:resolve-escalation %s fine" % e.id, "cwd": str(feature_pkg)})
+    assert state.advance(feature_pkg, "export-csv", "shaping").state == "shaping"
