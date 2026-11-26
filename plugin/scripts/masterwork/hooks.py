@@ -145,15 +145,27 @@ def _deny(reason: str = DENY_REASON) -> dict:
                                    "permissionDecisionReason": reason}}
 
 
+# Text that makes bash parse differently from shlex, or starts another command; any occurrence
+# disqualifies the mw exemption.
+_SHELL_CONTROL_TEXT = (
+    "`",    # command substitution
+    "$(",   # command substitution
+    "$'",   # ANSI-C quoting: `$'\''` is a quote to bash but opens a string to shlex
+    '$"',   # locale quoting: same quote-parsing disagreement
+    "\n",   # a second command line
+    "\r",   # carriage return, treated as a line break by some shells
+)
+
+
 def _is_plain_mw_invocation(command: str) -> bool:
     """True only for exactly one `python3 <...>/scripts/mw.py ...` call with no shell control.
 
-    Conservative on purpose: any backtick, `$(` or newline anywhere (even inside single quotes) rejects,
-    as does any token made only of shell operator characters. Skills pass free text in single quotes,
-    so legitimate calls never need those characters. On a tokenizing error this returns False, so the
-    command falls back to the existing deny rules.
+    Conservative on purpose: any item in _SHELL_CONTROL_TEXT anywhere (even inside single quotes) rejects,
+    as does any token made only of shell operator characters. Skills pass free text in plain single
+    quotes, so legitimate calls never need those characters. On a tokenizing error this returns False,
+    so the command falls back to the existing deny rules.
     """
-    if "`" in command or "$(" in command or "\n" in command:
+    if any(item in command for item in _SHELL_CONTROL_TEXT):
         return False
     try:
         lex = shlex.shlex(command, posix=True, punctuation_chars=True)

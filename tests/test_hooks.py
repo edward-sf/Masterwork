@@ -305,6 +305,17 @@ def test_guard_hash_is_not_a_comment(command):
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+@pytest.mark.parametrize("command", [
+    "python3 %s x $'\\'' ; echo hi>approvals.md #'" % MW,
+    "python3 %s x $'\\'' && cat>package.md #'" % MW,
+    'python3 %s x $"a" ; echo hi>approvals.md' % MW,
+    "python3 %s x\r echo hi>approvals.md" % MW,
+])
+def test_guard_denies_dollar_quoting_and_cr(command):
+    out = hooks.on_pre_tool_use({"tool_name": "Bash", "tool_input": {"command": command}})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
 def test_guard_pins_mw_script_to_plugin_root(monkeypatch, tmp_path):
     (tmp_path / "scripts").mkdir()
     real = tmp_path / "scripts" / "mw.py"
