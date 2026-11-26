@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from conftest import run_mw
+from masterwork import GuardError, canonedit, escalation, gitops, hooks, package, screening, state
+
+FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
+
+
+@pytest.fixture(autouse=True)
+def _roster(monkeypatch):
+    monkeypatch.setattr(escalation, "ROSTER_PATH", FIXTURE)
+
+
+@pytest.fixture
+def adoption_pkg(initialized):
+    code, out = run_mw(initialized, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")
+    assert code == 0, out
+    return initialized
+
+
+@pytest.fixture
+def bugfix_pkg(initialized):
+    code, out = run_mw(initialized, "package", "create", "fix-it", "--kind", "bugfix", "--title", "Fix it")
+    assert code == 0, out
+    return initialized
+
+
+def ready(root, slug="export-csv"):
+    state.advance(root, slug, "shaping")
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, slug, r, "clear", "ok")
+
+
+def approve(root, slug):
+    hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": "/masterwork:approve-package %s" % slug,
+                     "cwd": str(root)})
+
+
+def edit_spec(root, slug, text):
+    f = package.dir_for(root, slug) / "spec.md"
+    f.write_text(text, encoding="utf-8")
+    gitops.commit_paths(root, [f], "test: edit spec")
+
+
+def refusal(root, slug, to="approved"):
+    with pytest.raises(GuardError) as exc:
+        state.advance(root, slug, to)
+    return str(exc.value)
+
+
+def test_approval_requires_human_record(feature_pkg):
+    ready(feature_pkg)
+    with pytest.raises(GuardError, match="approve-package"):
+        state.advance(feature_pkg, "export-csv", "approved")
+    approve(feature_pkg, "export-csv")
+    m = state.advance(feature_pkg, "export-csv", "approved")
+    assert m.approved_spec_sha256 == package.spec_sha256(feature_pkg, "export-csv")
+    assert gitops.run(feature_pkg, "log", "-1", "--format=%s").strip() == \
+        "masterwork: export-csv advance shaping → approved"
+    assert gitops.is_clean(feature_pkg)
+
+
+def test_spec_edited_after_approval_record_refused(feature_pkg):
+    ready(feature_pkg)
+    approve(feature_pkg, "export-csv")
+    edit_spec(feature_pkg, "export-csv", "changed")
+    assert "spec.md changed since the approval was recorded" in refusal(feature_pkg, "export-csv")
+
+
+def test_open_escalation_blocks_approval(feature_pkg):
+    ready(feature_pkg)
+    escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", [])
+    approve(feature_pkg, "export-csv")
+    with pytest.raises(GuardError, match="E-001"):
+        state.advance(feature_pkg, "export-csv", "approved")
+
+
+def test_unscreened_blocks_approval(feature_pkg):
+    state.advance(feature_pkg, "export-csv", "shaping")
+    approve(feature_pkg, "export-csv")
+    with pytest.raises(GuardError, match="security-engineer"):
+        state.advance(feature_pkg, "export-csv", "approved")
+
+
+def test_all_failures_reported_together(feature_pkg):
+    state.advance(feature_pkg, "export-csv", "shaping")
+    msg = refusal(feature_pkg, "export-csv")
+    assert "security-engineer" in msg and "privacy-engineer" in msg
+    assert "/masterwork:approve-package export-csv" in msg
+
+
+def test_adoption_undecided_blocks(adoption_pkg):
+    ready(adoption_pkg, "adopt")
+    approve(adoption_pkg, "adopt")
+    msg = refusal(adoption_pkg, "adopt")
+    assert "undecided" in msg and "DESIGN.md" in msg
+
+
+def test_conflicting_package_blocks(feature_pkg):
+    canonedit.declare_amendment(feature_pkg, "export-csv", "canon:DESIGN.md#palette")
+    gitops.checkout(feature_pkg, "main")
+    code, out = run_mw(feature_pkg, "package", "create", "other", "--kind", "feature", "--title", "Other")
+    assert code == 0, out
+    canonedit.declare_amendment(feature_pkg, "other", "canon:DESIGN.md#palette")
+    gitops.checkout(feature_pkg, "masterwork/export-csv")
+    ready(feature_pkg)
+    approve(feature_pkg, "export-csv")
+    assert "other" in refusal(feature_pkg, "export-csv")
+
+
+def test_illegal_transition_names_allowed(feature_pkg):
+    with pytest.raises(GuardError, match="shaping"):
+        state.advance(feature_pkg, "export-csv", "delivered")
+    with pytest.raises(GuardError, match="shaping"):
+        state.advance(feature_pkg, "export-csv", "in_production")  # feature cannot skip approval
+
+
+def test_advance_off_branch_refused(feature_pkg):
+    gitops.checkout(feature_pkg, "main")
+    with pytest.raises(GuardError, match="resume-package"):
+        state.advance(feature_pkg, "export-csv", "shaping")
+
+
+def test_approved_to_in_production_and_frozen(feature_pkg):
+    ready(feature_pkg)
+    approve(feature_pkg, "export-csv")
+    state.advance(feature_pkg, "export-csv", "approved")
+    edit_spec(feature_pkg, "export-csv", "sneaky")
+    with pytest.raises(GuardError, match="amend-package"):
+        state.advance(feature_pkg, "export-csv", "in_production")
+
+
+def test_approved_to_in_production(feature_pkg):
+    ready(feature_pkg)
+    approve(feature_pkg, "export-csv")
+    state.advance(feature_pkg, "export-csv", "approved")
+    assert state.advance(feature_pkg, "export-csv", "in_production").state == "in_production"
+
+
+def test_bugfix_skips_approval_when_internal(bugfix_pkg):
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(bugfix_pkg, "fix-it", r, "clear", "ok")
+    assert state.advance(bugfix_pkg, "fix-it", "in_production").state == "in_production"
+
+
+def test_bugfix_needs_screening(bugfix_pkg):
+    assert "security-engineer" in refusal(bugfix_pkg, "fix-it", "in_production")
+
+
+def test_bugfix_non_internal_escalation_blocks(bugfix_pkg):
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(bugfix_pkg, "fix-it", r, "clear", "ok")
+    escalation.open(bugfix_pkg, "fix-it", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", [])
+    msg = refusal(bugfix_pkg, "fix-it", "in_production")
+    assert "E-001" in msg
+
+
+def test_amend_returns_to_shaping(feature_pkg):
+    ready(feature_pkg)
+    approve(feature_pkg, "export-csv")
+    state.advance(feature_pkg, "export-csv", "approved")
+    m = state.amend(feature_pkg, "export-csv", "Add TSV too")
+    assert (m.state, m.approved_spec_sha256) == ("shaping", None)
+    assert "Add TSV too" in (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text()
+    assert gitops.run(feature_pkg, "log", "-1", "--format=%s").strip() == "masterwork: export-csv amend"
+    assert gitops.is_clean(feature_pkg)
+
+
+def test_amend_from_wrong_state_refused(feature_pkg):
+    with pytest.raises(GuardError):
+        state.amend(feature_pkg, "export-csv", "x")
+
+
+def test_cli_refusal_exit_code(feature_pkg):
+    code, out = run_mw(feature_pkg, "package", "advance", "export-csv", "approved")
+    assert code == 2 and out.startswith("refused:")
+
+
+def test_cli_advance_and_amend(feature_pkg):
+    code, out = run_mw(feature_pkg, "package", "advance", "export-csv", "shaping")
+    assert code == 0, out
+    code, out = run_mw(feature_pkg, "package", "amend", "export-csv", "--reason", "r")
+    assert code == 2 and out.startswith("refused:")

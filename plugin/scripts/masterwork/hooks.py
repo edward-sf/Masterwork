@@ -14,6 +14,10 @@ PROMPT_COMMANDS = ("approve-package", "approve-delivery", "abandon-package", "re
 _COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
 _ESCALATION_ID = re.compile(r"^E-\d{3}$")
 _PROTECTED = re.compile(r"(^|/)masterwork/packages/[^/]+/approvals\.md$")
+_PROTECTED_MANIFEST = re.compile(r"(^|/)masterwork/packages/[^/]+/package\.md$")
+_WRITE_LIKE = re.compile(r">|\b(tee|mv|cp|rm)\b|\bsed\s+(-\w*i|--in-place)")
+PACKAGE_DENY_REASON = ("package.md is changed only through Masterwork's mw commands, "
+                       "so package state stays enforced.")
 DENY_REASON = "Approval records are written only by Masterwork's approval hook from the human's own command."
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
               "NotebookEdit": "notebook_path"}
@@ -95,9 +99,9 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
     return _context(ev, message)
 
 
-def _deny() -> dict:
+def _deny(reason: str = DENY_REASON) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                   "permissionDecisionReason": DENY_REASON}}
+                                   "permissionDecisionReason": reason}}
 
 
 def on_pre_tool_use(event: dict) -> Optional[dict]:
@@ -107,12 +111,18 @@ def on_pre_tool_use(event: dict) -> Optional[dict]:
         return None
     if tool in _PATH_KEYS:
         path = inp.get(_PATH_KEYS[tool])
-        if isinstance(path, str) and _PROTECTED.search(posixpath.normpath(path.replace("\\", "/"))):
-            return _deny()
+        if isinstance(path, str):
+            norm = posixpath.normpath(path.replace("\\", "/"))
+            if _PROTECTED.search(norm):
+                return _deny()
+            if _PROTECTED_MANIFEST.search(norm):
+                return _deny(PACKAGE_DENY_REASON)
     elif tool == "Bash":
         command = inp.get("command")
         if isinstance(command, str) and "approvals.md" in command:
             return _deny()
+        if isinstance(command, str) and "package.md" in command and _WRITE_LIKE.search(command):
+            return _deny(PACKAGE_DENY_REASON)
     return None
 
 

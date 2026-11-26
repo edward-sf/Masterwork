@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from . import (GuardError, MasterworkError, approvals, canonedit, conflicts, escalation, gitops, migrate,
-               package, screening)
+               package, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -51,6 +51,12 @@ def _build_parser() -> argparse.ArgumentParser:
     settle.add_argument("--owner-role", required=True)
     settle.add_argument("--decision", required=True)
     esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations").add_argument("slug")
+    adv = pkg_sub.add_parser("advance", help="move a package to its next state")
+    adv.add_argument("slug")
+    adv.add_argument("state")
+    amd = pkg_sub.add_parser("amend", help="return an approved package to shaping")
+    amd.add_argument("slug")
+    amd.add_argument("--reason", required=True)
     pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages").add_argument("slug")
     scr = sub.add_parser("screening", help="dangerous-class screening")
     scr_sub = scr.add_subparsers(dest="action", metavar="<action>")
@@ -174,6 +180,12 @@ def _package(args: argparse.Namespace, root: Path) -> int:
             raise GuardError("a package name is required")
         m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief, base=args.base)
         print("created package %s on branch masterwork/%s (base %s)" % (m.slug, m.slug, m.base))
+    elif args.action == "advance":
+        m = state.advance(root, args.slug, args.state)
+        print("package %s is now %s" % (m.slug, m.state))
+    elif args.action == "amend":
+        m = state.amend(root, args.slug, args.reason)
+        print("package %s returned to shaping" % m.slug)
     elif args.action == "conflicts":
         found = conflicts.find(root, slug)
         for other, ours, theirs in found:

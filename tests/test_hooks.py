@@ -234,3 +234,34 @@ def test_deleted_approvals_file_refuses(feature_pkg):
     _approvals_path(feature_pkg).unlink()
     out = prompt(feature_pkg, "/masterwork:approve-delivery export-csv")
     assert "NO approval" in ctx(out) and not _approvals_path(feature_pkg).exists()
+
+
+PKG_REASON = "package.md is changed only through Masterwork's mw commands, so package state stays enforced."
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("Write", {"file_path": "/r/masterwork/packages/x/package.md"}),
+    ("Edit", {"file_path": "/r/masterwork/packages/x/package.md"}),
+    ("MultiEdit", {"file_path": "masterwork/packages/x/package.md"}),
+    ("Write", {"file_path": "/r/masterwork/packages/x/../x/package.md"}),
+    ("Bash", {"command": "echo hi > masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "echo hi >> masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "echo hi | tee masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "sed -i 's/draft/approved/' masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "mv /tmp/p masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "cp /tmp/p masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "rm masterwork/packages/x/package.md"}),
+])
+def test_guard_denies_package_md(tool, inp):
+    h = hooks.on_pre_tool_use({"tool_name": tool, "tool_input": inp})["hookSpecificOutput"]
+    assert h["permissionDecision"] == "deny" and h["permissionDecisionReason"] == PKG_REASON
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("Read", {"file_path": "/r/masterwork/packages/x/package.md"}),
+    ("Write", {"file_path": "/r/templates/package/package.md"}),
+    ("Bash", {"command": "cat masterwork/packages/x/package.md"}),
+    ("Bash", {"command": "grep state masterwork/packages/x/package.md"}),
+])
+def test_guard_allows_package_md_reads(tool, inp):
+    assert hooks.on_pre_tool_use({"tool_name": tool, "tool_input": inp}) is None
