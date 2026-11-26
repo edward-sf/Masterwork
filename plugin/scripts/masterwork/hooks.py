@@ -80,7 +80,14 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
         return _no_approval(ev, "package %s has no directory on this branch" % slug)
     sha = package.spec_sha256(root, slug) if gate == "package" else None
     rec = approvals.append(root, slug, gate, decision, command, spec_sha256=sha)
-    return _context(ev, "Masterwork recorded approval %s (%s) for %s." % (rec.id, gate, slug))
+    message = "Masterwork recorded approval %s (%s) for %s." % (rec.id, gate, slug)
+    try:  # path-limited, so other staged or unstaged changes are never swept in
+        gitops.commit_paths(root, [package.dir_for(root, slug) / "approvals.md"],
+                            "masterwork: record approval %s (%s) for %s" % (rec.id, gate, slug))
+    except MasterworkError as exc:
+        message += (" The record was written but NOT committed (%s): commit "
+                    "masterwork/packages/%s/approvals.md before continuing." % (exc, slug))
+    return _context(ev, message)
 
 
 def _deny() -> dict:

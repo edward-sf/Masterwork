@@ -169,3 +169,33 @@ def test_hook_guard_script_end_to_end(tmp_path):
     ok = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
     p = _run_script("hook_guard.py", ok, tmp_path)
     assert p.returncode == 0 and p.stdout == ""
+
+
+def test_approval_is_committed_alone_and_tree_stays_clean(feature_pkg):
+    prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert gitops.is_clean(feature_pkg)
+    files = gitops.run(feature_pkg, "show", "--name-only", "--format=", "HEAD").split()
+    assert files == ["masterwork/packages/export-csv/approvals.md"]
+    assert "record approval A-001 (package) for export-csv" in gitops.run(feature_pkg, "log", "-1", "--format=%s")
+
+
+def test_staged_user_change_is_not_swept_in(feature_pkg):
+    (feature_pkg / "mine.txt").write_text("wip\n", encoding="utf-8")
+    gitops.run(feature_pkg, "add", "mine.txt")
+    prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert gitops.run(feature_pkg, "show", "--name-only", "--format=", "HEAD").split() == [
+        "masterwork/packages/export-csv/approvals.md"]
+    assert gitops.run(feature_pkg, "diff", "--cached", "--name-only").split() == ["mine.txt"]
+
+
+def test_commit_failure_keeps_record_and_reports(feature_pkg):
+    hooks_dir = feature_pkg / "failhooks"
+    hooks_dir.mkdir()
+    hook = hooks_dir / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    gitops.run(feature_pkg, "config", "core.hooksPath", str(hooks_dir))
+    out = prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert "recorded approval A-001 (package) for export-csv." in ctx(out)
+    assert "NOT committed" in ctx(out)
+    assert len(approvals.read(feature_pkg, "export-csv")) == 1
