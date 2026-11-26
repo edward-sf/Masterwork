@@ -408,12 +408,12 @@ def test_guard_allows_long_plain_input_fast(monkeypatch, filler):
     assert elapsed < 0.05, elapsed
 
 
-def test_only_the_guard_hook_fails_closed():
+def test_guard_hook_has_a_timeout_and_no_hook_fails_closed():
     config = json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     (guard,) = [h for group in config["PreToolUse"] for h in group["hooks"]]
-    assert (guard["timeout"], guard["onFailure"]) == (10, "block")
-    for event in ("UserPromptSubmit", "SessionStart"):  # a plugin failure must never block the user's prompt
-        for group in config[event]:
+    assert guard["timeout"] == 10
+    for groups in config.values():  # R25: a plugin failure (e.g. no python3) must never brick the session
+        for group in groups:
             for h in group["hooks"]:
                 assert h.get("onFailure", "continue") == "continue"
 
