@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import (GuardError, MasterworkError, approvals, canonedit, conflicts, deliver, escalation, gitops,
-               migrate, package, screening, state)
+from . import (GuardError, MasterworkError, approvals, briefs, canonedit, conflicts, deliver, escalation,
+               gitops, migrate, package, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -60,6 +60,22 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_slug(pkg_sub.add_parser("deliver", help="prepare a package branch for merge"))
     _add_slug(pkg_sub.add_parser("abandon", help="archive an abandoned package and delete its branch"))
     pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages").add_argument("slug")
+    brf = sub.add_parser("brief", help="feature briefs")
+    brf_sub = brf.add_subparsers(dest="action", metavar="<action>")
+    brf_sub.required = True
+    bcreate = brf_sub.add_parser("create", help="write a new proposed brief")
+    bcreate.add_argument("--title", required=True)
+    bstatus = brf_sub.add_parser("status", help="set a brief's status")
+    bstatus.add_argument("id")
+    bstatus.add_argument("status", help="one of: %s" % ", ".join(briefs.STATUSES))
+    bstatus.add_argument("--package", help="the package a taken brief went into")
+    bstatus.add_argument("--reason", help="why a brief was declined (required when declined)")
+    brf_sub.add_parser("list", help="list feature briefs")
+    exp = sub.add_parser("exploration", help="exploration records")
+    exp_sub = exp.add_subparsers(dest="action", metavar="<action>")
+    exp_sub.required = True
+    erec = exp_sub.add_parser("record", help="record the ideas explored in a session and their verdicts")
+    erec.add_argument("--idea", action="append", default=[], help='"title::verdict" (repeatable)')
     scr = sub.add_parser("screening", help="dangerous-class screening")
     scr_sub = scr.add_subparsers(dest="action", metavar="<action>")
     scr_sub.required = True
@@ -121,7 +137,39 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         return _screening(args, root)
     if args.command == "canon":
         return _canon(args, root)
+    if args.command == "brief":
+        return _brief(args, root)
+    if args.command == "exploration":
+        return _exploration(args, root)
     return 1
+
+
+def _brief(args: argparse.Namespace, root: Path) -> int:
+    if args.action == "create":
+        b = briefs.create(root, args.title)
+        print("created %s: %s" % (b.id, b.path.relative_to(root)))
+    elif args.action == "status":
+        b = briefs.set_status(root, args.id, args.status, package=args.package, reason=args.reason)
+        print("%s: %s" % (b.id, b.status))
+    else:
+        found = briefs.list_all(root)
+        if not found:
+            print("no briefs")
+        for b in found:
+            print("%s  %s  %s" % (b.id, b.status, b.title))
+    return 0
+
+
+def _exploration(args: argparse.Namespace, root: Path) -> int:
+    ideas = []
+    for raw in args.idea:
+        title, sep, verdict = raw.partition("::")
+        if not sep or not title.strip() or not verdict.strip():
+            raise GuardError("malformed --idea %r: use \"title::verdict\"" % raw)
+        ideas.append((title, verdict))
+    path = briefs.record_exploration(root, ideas)
+    print("recorded exploration: %s" % path.relative_to(root))
+    return 0
 
 
 def _screening(args: argparse.Namespace, root: Path) -> int:

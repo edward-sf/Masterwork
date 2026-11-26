@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
-from . import GitError, GuardError, MasterworkError, frontmatter, gitops, project
+from . import GitError, GuardError, MasterworkError, briefs, frontmatter, gitops, project
 
 KINDS = ("adoption", "feature", "greenfield", "bugfix")
 SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,48}$"
@@ -160,6 +160,8 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
     base = base or default
     if not gitops.branch_exists(root, base):
         raise GuardError("base branch %s does not exist" % base)
+    if brief is not None:
+        briefs.get(root, brief)  # refuse an unknown brief before any side effect
     has_setup = _on_base(root, base, "masterwork/config.yaml")
     privacy = _privacy_state(root, base)
 
@@ -187,6 +189,8 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
         save(root, m)
         to_commit = [pdir] if has_setup else [root / "masterwork", root / ".gitignore"]
         gitops.commit_paths(root, to_commit, "masterwork: create package %s" % slug)
+        if brief is not None:
+            briefs.set_status(root, brief, "taken", package=slug)
         return m
     except BaseException:
         _undo_create(root, original, branch, base_sha)

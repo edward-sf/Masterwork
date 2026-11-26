@@ -83,7 +83,9 @@ def test_privacy_not_applicable_on_base_sets_screening_na(initialized):
 
 
 def test_manifest_round_trip_and_key_order(initialized):
-    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "A: title", "--owner", "me", "--brief", "b.md")
+    from masterwork import briefs
+    b = briefs.create(initialized, "Export to CSV")
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "A: title", "--owner", "me", "--brief", b.id)
     m = package.load(initialized, "x")
     m.escalations = [package.Escalation("E-001", "ruling", ["technical-architect"], ["canon:ARCHITECTURE.md"], "Which db?")]
     m.amends = ["canon:ARCHITECTURE.md"]

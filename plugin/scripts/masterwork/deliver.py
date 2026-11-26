@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import GuardError, MasterworkError, approvals, frontmatter, gitops, package, project, state
+from . import GuardError, MasterworkError, approvals, briefs, frontmatter, gitops, package, project, state
 from .screening import require_package_branch
 
 DELIVERY_MODES = ("pull-request", "merge-locally")
@@ -253,8 +253,4 @@ def abandon(root: Path, slug: str) -> None:
             shutil.rmtree(str(archive), ignore_errors=True)
         raise
     if m.brief:
-        try:
-            from . import briefs  # Task 12; until it exists an abandoned package leaves its brief alone
-        except ImportError:
-            return
         briefs.set_status(root, m.brief, "proposed")
