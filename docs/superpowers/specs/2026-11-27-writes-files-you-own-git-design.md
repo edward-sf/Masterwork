@@ -181,7 +181,9 @@ The onboarding tour shrinks to a few sentences: what Masterwork is, the two ways
 
 ### 10. Sensitive material
 
-Roles write secrets, personal data, exploit detail and known unfixed weaknesses only under `.masterwork/`, and say where. `mw package finish` writes only the drafts in `canon/` and `adrs/`, and Roles keep such material out of those drafts.
+Roles write secrets, exploit detail and known unfixed weaknesses only under `.masterwork/`, and say where. `mw package finish` writes only the drafts in `canon/` and `adrs/`, and Roles keep such material out of those drafts.
+
+Personal data is written to no file, `.masterwork/` included: Roles describe it and never copy it. (Amended on 2026-11-27 by the human's ruling after the review; this section first allowed personal data under `.masterwork/`.)
 
 ### 11. Documents
 

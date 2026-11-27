@@ -75,7 +75,7 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 | Release | Contents | What it enables |
 |---|---|---|
 | **0.1: Workshop core** | Package format, state-transition script, canonical artifacts and their states, Workshop Roles, escalation. Packages as local workfiles; Masterwork changes nothing in git. Decisions given in plain words. `/masterwork:review`, `/masterwork:adopt-project`, `/masterwork:new-feature`, `/masterwork:explore-ideas`, `/masterwork:finish-package`, `package-status` and `resume-package`. Minimal onboarding. Local only. | Asking one expert for a review; shaping real packages, building them with existing tooling, and finishing them. The author's projects start counting. |
-| **0.2: Integration and paths** | GitHub adapter (issues, sub-issues, posting a spec as an issue). `/masterwork:fix-bug` (built with existing tooling until 0.3), `/masterwork:new-project`, `/masterwork:check-setup`. Beta channel opens. **First run of the directory portal's validation** (the repository may stay private during review). | The author's GitHub Issues workflow; friends begin testing; directory blockers surface early. |
+| **0.2: Integration and paths** | GitHub adapter (issues, sub-issues). `/masterwork:fix-bug` (built with existing tooling until 0.3), `/masterwork:new-project`, `/masterwork:check-setup`. Beta channel opens. **First run of the directory portal's validation** (the repository may stay private during review). | The author's GitHub Issues workflow; friends begin testing; directory blockers surface early. |
 | **0.3: Factory core** | Stage library; Standard, Bug fix, and Test-first formats; Factory Roles; production plans; `/masterwork:build-package`. | The Factory builds most packages. |
 | **0.4: Factory complete** | Visual (with Visual QA), Migration / bulk change, Dangerous change, and Spike formats. | UI-heavy work with human check-ins. |
 | **1.0: Public release** | Formal branding review completed, polished docs and tour, blocking evals passing, directory compliance checks passing, plugin directory submission. | Listing in Anthropic's plugin directory (or the plugin's own marketplace as fallback). |
@@ -188,7 +188,7 @@ Canonical artifacts describe the **current state**. Decisions are recorded as **
 
 ## Persistence and Sensitive Records
 
-**Of the plugin's own records, only canonical artifacts and configuration are meant to be kept with the project.** Package records are local working records. **Sensitive material is written only under `.masterwork/`**, never into a file meant to be kept: git history is permanent, and a private repository may later be open-sourced.
+**Of the plugin's own records, only canonical artifacts and configuration are meant to be kept with the project.** Package records are local working records. **Sensitive material is written only under `.masterwork/`**, never into a file meant to be kept: git history is permanent, and a private repository may later be open-sourced. **Personal data is written to no file at all**, `.masterwork/` included: Roles describe it and never copy it.
 
 **Sensitive** means: unfixed vulnerabilities, exploit detail, secrets, and personal data. Ordinary dangerous-class work is not sensitive in itself. A Security Engineer's review of a normal feature, or a privacy decision about retention, is recorded like any other work.
 
@@ -203,10 +203,11 @@ Canonical artifacts describe the **current state**. Decisions are recorded as **
 
 Sensitive material (as defined above) never goes into a draft that finishing copies into the project.
 
-- Roles write it only under `.masterwork/`, say where, and keep it out of the spec and the decision log, which may be shared.
+- Roles write secrets, exploit detail and known unfixed weaknesses only under `.masterwork/`, say where, and keep them out of the spec and the decision log, which may be shared.
 - **Active dangerous work** (e.g. a vulnerability fix): package names and titles are kept neutral, and the Facilitator says what local workfiles do and do not protect (e.g. "the fix's diff will be public once shared"), recommending the team's private channel, such as a security advisory.
 - Once a vulnerability is fixed and disclosed, it is no longer sensitive: its distilled decision becomes an ordinary ADR. Exploit detail stays out of the project.
-- Privacy findings describe personal data; they never copy it.
+- Personal data is described, never copied, in every file a Role writes, its own workfiles included.
+- **Masterwork tells the user that its workfiles are local only**: on this machine, not backed up and not shared. It says so in the tour and when a package is created, in one plain sentence.
 - Mature teams handle this material in dedicated, access-controlled, audited stores (security advisories, confidential issues, restricted tickets, private security repositories), with coordinated disclosure.
 
 ## Tracking and Platform Integration
@@ -232,7 +233,6 @@ All commands live under the plugin's `masterwork:` namespace. **Every command na
 - Commands are discoverable through `/` autocomplete and listed in full by `/masterwork:help`.
 - **Commands earn their place.** v1's catalogue stays focused; new commands arrive alongside the features that need them.
 - **Decisions are plain answers.** Saying a spec is right, settling a question, asking for a change or dropping the work takes no command. The guided paths are optional: the same requests work in plain words.
-- **(user-only)** marks a command the model cannot invoke, because running it destroys work.
 - The package name, shown as `[package]`, is optional: without it a command acts on the current package, the one last created or resumed.
 
 **General**
@@ -240,7 +240,6 @@ All commands live under the plugin's `masterwork:` namespace. **Every command na
 - `/masterwork:onboarding`, `/masterwork:config`, `/masterwork:help`
 - `/masterwork:package-status [package]`: lists packages and their states, or shows one package in detail.
 - `/masterwork:check-setup`: diagnoses the setup (config valid, hooks active, `gh` authenticated, package schema current, model tier fallbacks, Python version). It checks Masterwork's own setup only, never the team's repository policies.
-- `/masterwork:clear-workfiles` **(user-only)**: clears Role workspaces. Blocked while subagents are active (tracked through subagent start/stop hooks); never touches the archive.
 
 **Review**
 
@@ -509,7 +508,7 @@ Every human gate (package approval, escalations, and, with the Factory, check-in
 
 **Threat model.** Nothing proves the human approved or answered: the Facilitator records it. What code enforces is screening before approval, the class of a disagreement, the stop on a dangerous objection, an unchanged spec between approval and finishing, and no silent overwrite. Typed approvals that agents cannot write may return with the Factory, if agents building on their own say-so need a harder stop.
 
-**Team model in v1: one driver.** One person drives each session and answers its questions. Each package may name an **owner** in `package.md`. A package is local to that person's project folder; sharing its spec, and reviewing the files Masterwork leaves, is the team's own process. Routing every gate to its owner asynchronously (escalation cards as issue comments, check-ins as PR comments) is a later-version candidate.
+**Team model in v1: one driver.** One person drives each session and answers its questions. Each package may name an **owner** in `package.md`. A package is local to that person's project folder; sharing its spec, and reviewing the files Masterwork leaves, is the team's own process. A pull-request review of the work stays the team's own check, outside Masterwork. Routing every gate to its owner asynchronously (escalation cards as issue comments, check-ins as PR comments) is a later-version candidate.
 
 ### Untrusted content
 
@@ -584,7 +583,7 @@ Anthropic's plugin directory publishes automated checks and a security scan; a h
 - **Self-contained scripts:** no `npx`/`uvx` or other package launchers (held for review even when pinned).
 - **No credentials handled by the plugin.** The GitHub adapter relies on `gh`'s own authentication and never reads or forwards tokens.
 - **Every behavior is disclosed** in the README and the submission's data-handling answers: syncing with GitHub, what it writes, the session-start hook, and any token tracking. The directory's security scan looks for undisclosed behavior, and the brief's legibility requirement already demands this.
-- **Data handling, answered from this brief:** the plugin writes no personal data into any file meant to be kept (what a Role must note stays under `.masterwork/`, on the user's machine); the only outside service is GitHub, via the adapter; the plugin is not intended for people under 18.
+- **Data handling, answered from this brief:** the plugin writes no personal data to any file (Roles describe personal data and never copy it, in their local workfiles too); the only outside service is GitHub, via the adapter; the plugin is not intended for people under 18.
 - **Plugin names are immutable once published** (only the display name can change), so the formal branding review must finish **before the first directory submission**.
 - **A CI compliance check** mirrors the published rules (file counts and sizes, binaries, hook-command patterns, launchers), so violations fail in CI rather than at submission.
 - **Early validation:** the portal's validation step is first run at 0.2, while the repository can still be private, so blocking issues surface well before 1.0.
@@ -610,7 +609,7 @@ Planned for later releases:
 - **Calibrated model-as-judge grading:** quality evals graded by a model judge calibrated against human-labelled examples.
 - **Codex build target** (see [Platforms](#platforms)).
 - **Adapters for Jira, Linear, Notion, Confluence, and similar tools.**
-- **Posting a spec as an issue** through an adapter, so a package can be shared.
+- **Posting a spec as an issue**, which a later adapter may do, so a package can be shared.
 - **Asynchronous gate routing** to owners outside the session.
 - **Formal branding review** of the provisional name, which **must finish before the first plugin directory submission** because published plugin names are immutable. A masterwork is the piece an apprentice made to be admitted as a master: the guild's standard of quality, made concrete. In November 2026 the name was free in the official marketplace and among plugin manifests on GitHub.
 
@@ -619,7 +618,6 @@ Planned for later releases:
 Claims the design depends on that must be checked against current documentation or behavior before implementation:
 
 - `disable-model-invocation` applies to the plugin component type used for user-only commands (documented for plugin skills; legacy `commands/` files are not explicitly covered).
-- Subagent start/stop hooks can track active subagents reliably enough to block `/masterwork:clear-workfiles`.
 - Anthropic's **Software Directory Policy and Terms**, which govern every directory listing and have not yet been read, and the plugin directory's current checks, in case they have changed since the [Directory Requirements](#directory-requirements) were recorded.
 - That the final name is not reserved, not used by another organization, and not held as generic or look-alike at submission.
 - Claude Code's plugin eval tooling supports the scenario evals as designed: fixture projects, scripted answers for interactive flows, file-based grading, and repeated runs for pass^k.
