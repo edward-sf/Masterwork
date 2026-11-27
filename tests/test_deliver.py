@@ -829,3 +829,69 @@ def test_an_unapproved_adoption_gets_no_delivery_hint(initialized):
     assert run_mw(initialized, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")[0] == 0
     code, out = run_mw(initialized, "package", "advance", "adopt", "approved")
     assert code == 2 and "package deliver" not in out
+
+
+# --- a typed deliver-package is the delivery approval when there is nothing new to approve ---
+
+def typed(root, text):
+    return hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": str(root)})
+
+
+@pytest.mark.parametrize("command", ["/masterwork:deliver-package", "/masterwork:deliver-package export-csv"])
+def test_typed_deliver_package_delivers_a_package_with_no_drafts(approved_feature, command):
+    out = typed(approved_feature, command)
+    rec = approvals.read(approved_feature, SLUG)[-1]
+    assert (rec.gate, rec.decision, rec.command) == ("delivery", "approved", command)
+    assert rec.delivery_sha256 == package.delivery_sha256(approved_feature, SLUG)
+    assert "recorded approval %s (delivery) for %s" % (rec.id, SLUG) in out["hookSpecificOutput"]["additionalContext"]
+    assert run_mw(approved_feature, "package", "deliver", SLUG)[0] == 0
+
+
+def test_typed_deliver_package_delivers_a_package_in_production(approved_feature):
+    state.advance(approved_feature, SLUG, "in_production")
+    typed(approved_feature, "/masterwork:deliver-package")
+    assert approvals.read(approved_feature, SLUG)[-1].gate == "delivery"
+    assert run_mw(approved_feature, "package", "deliver", SLUG)[0] == 0
+
+
+def test_typed_deliver_package_merges_locally(approved_feature_merge_locally):
+    root = approved_feature_merge_locally
+    typed(root, "/masterwork:deliver-package")
+    assert run_mw(root, "package", "deliver", SLUG)[0] == 0
+    assert gitops.current_branch(root) == "main"
+    assert not gitops.branch_exists(root, "masterwork/export-csv")
+    assert "approvals.md" not in gitops.run(root, "log", "-p", "main", "--", ".")
+    assert gitops.run(root, "log", "-1", "--format=%s").strip() == "masterwork: deliver export-csv — Export to CSV"
+    assert gitops.is_clean(root)
+
+
+@pytest.mark.parametrize("folder", ["adrs", "canon"])
+def test_a_draft_written_after_the_typed_command_needs_approve_delivery(approved_feature, folder):
+    root = approved_feature
+    typed(root, "/masterwork:deliver-package")
+    assert approvals.read(root, SLUG)[-1].gate == "delivery"  # the typed command was recorded
+    if folder == "adrs":
+        write_adr(root, SLUG, name="01-use-csv.md")
+    else:
+        write_drafted_canon(root, SLUG, "ARCHITECTURE.md", "# Added later\n")
+    commit_all(root, "drafts after the typed command")
+    head = gitops.rev(root, "HEAD")
+    code, out = run_mw(root, "package", "deliver", SLUG)
+    assert code == 2 and "/masterwork:approve-delivery" in out
+    assert gitops.rev(root, "HEAD") == head
+    approve_delivery(root, SLUG)
+    assert run_mw(root, "package", "deliver", SLUG)[0] == 0
+
+
+def test_a_delivery_after_a_second_package_approval_needs_a_new_typed_command(approved_feature):
+    root = approved_feature
+    typed(root, "/masterwork:deliver-package")
+    state.amend(root, SLUG, "scope grew")
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, SLUG, r, "clear", "ok")
+    prompt(root, "/masterwork:approve-package")
+    state.advance(root, SLUG, "approved")
+    code, out = run_mw(root, "package", "deliver", SLUG)
+    assert code == 2 and "/masterwork:approve-delivery" in out
+    typed(root, "/masterwork:deliver-package")
+    assert run_mw(root, "package", "deliver", SLUG)[0] == 0

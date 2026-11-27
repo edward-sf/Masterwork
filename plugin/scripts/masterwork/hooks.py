@@ -11,7 +11,8 @@ from typing import Callable, Optional, Tuple
 
 from . import MasterworkError, NotARepo, approvals, gitops, migrate, package, project
 
-PROMPT_COMMANDS = ("approve-package", "approve-delivery", "abandon-package", "resolve-escalation")
+PROMPT_COMMANDS = ("approve-package", "approve-delivery", "deliver-package", "abandon-package",
+                   "resolve-escalation")
 _COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
 _ESCALATION_ID = re.compile(r"^E-\d{3}$")
 _NOT_ON_A_PACKAGE = ("you are not on a package branch; run /masterwork:package-status to find your package, "
@@ -40,6 +41,15 @@ def _no_approval(event_name: str, reason: str) -> dict:
     return _context(event_name, "Masterwork recorded NO approval: %s." % reason)
 
 
+def _no_delivery(event_name: str, reason: str) -> dict:
+    # deliver-package is not an approval command: say this without alarm, and the flow carries on.
+    return _context(event_name, "Masterwork recorded no delivery approval from this command: %s." % reason)
+
+
+def _refusal(command_name: str) -> Callable[[str, str], dict]:
+    return _no_delivery if command_name == "deliver-package" else _no_approval
+
+
 def _check_slug(slug: str) -> bool:
     return bool(re.match(package.SLUG_RE, slug)) and "\n" not in slug
 
@@ -63,7 +73,7 @@ def on_prompt(event: dict) -> Optional[dict]:
     try:
         return _record(root, name, args, line, name_event)
     except MasterworkError as exc:
-        return _no_approval(name_event, str(exc))
+        return _refusal(name)(name_event, str(exc))
 
 
 def _branch_slug(branch: Optional[str]) -> Optional[str]:
@@ -94,6 +104,27 @@ def _resolve_slug(branch: Optional[str], args: list, name: str) -> Tuple[Optiona
     return slug, None
 
 
+def _delivery_blocker(root: Path, slug: str) -> Optional[str]:
+    """Why a typed deliver-package is not itself the delivery approval, or None when it is.
+
+    It is one only when delivery has nothing new to approve: a package the human already approved,
+    with nothing in canon/ or adrs/. The record pins that empty state, so delivery refuses a draft
+    written later.
+    """
+    m = package.load(root, slug)
+    if m.kind == "adoption":
+        return "an adoption is delivered on its package approval"
+    if m.state not in ("approved", "in_production"):
+        return "the package is %s, not approved" % m.state
+    if m.approved_spec_sha256 is None:
+        what = "this bug fix" if m.kind == "bugfix" else "this package"
+        return "%s has no package approval, so delivery needs /masterwork:approve-delivery" % what
+    if package.has_drafts(root, slug):
+        return ("the package has decision records or document drafts to review, "
+                "so delivery needs /masterwork:approve-delivery")
+    return None
+
+
 def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
     branch = gitops.current_branch(root)
     if name == "resolve-escalation":
@@ -109,17 +140,21 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
     else:
         slug, reason = _resolve_slug(branch, args, name)
         if slug is None:
-            return _no_approval(ev, reason)
+            return _refusal(name)(ev, reason)
         decision = "approved" if name != "abandon-package" else "abandoned"
         gate = {"approve-package": "package", "approve-delivery": "delivery",
-                "abandon-package": "abandon"}[name]
+                "deliver-package": "delivery", "abandon-package": "abandon"}[name]
     if not package.dir_for(root, slug).is_dir():
-        return _no_approval(ev, "package %s has no directory on this branch" % slug)
+        return _refusal(name)(ev, "package %s has no directory on this branch" % slug)
     path = package.dir_for(root, slug) / "approvals.md"
     if gitops.run(root, "status", "--porcelain", "--", str(path)).strip():
         return _no_approval(ev, "approvals.md has uncommitted changes that Masterwork did not make "
                                 "(or was deleted), so no approval was recorded. Inspect it, then restore "
                                 "it with: git checkout -- %s" % path.relative_to(root))
+    if name == "deliver-package":
+        blocker = _delivery_blocker(root, slug)
+        if blocker is not None:
+            return _no_delivery(ev, blocker)
     sha = package.spec_sha256(root, slug) if gate == "package" else None
     # An adoption has no delivery approval, so its package approval is what covers the drafts.
     pins_drafts = gate == "delivery" or (gate == "package" and package.load(root, slug).kind == "adoption")

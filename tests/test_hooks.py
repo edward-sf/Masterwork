@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import approvals, gitops, hooks, package
+from masterwork import approvals, gitops, hooks, package, screening, state
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "plugin" / "scripts"
 
@@ -701,3 +701,163 @@ def test_commit_failure_asks_the_human_to_commit(feature_pkg):
     for command in (add, commit):  # and they work for the human
         subprocess.run(["sh", "-c", command], cwd=str(feature_pkg), check=True, capture_output=True)
     assert gitops.is_clean(feature_pkg)
+
+
+# --- a typed deliver-package: the delivery approval only when there is nothing new to approve ---
+
+NOT_RECORDED = "Masterwork recorded no delivery approval from this command: %s."
+HAS_DRAFTS = ("the package has decision records or document drafts to review, "
+              "so delivery needs /masterwork:approve-delivery")
+
+
+def _screened(root, slug):
+    for role in ("security-engineer", "privacy-engineer"):
+        screening.record(root, slug, role, "clear", "ok")
+
+
+def _approved(root, slug="export-csv"):
+    state.advance(root, slug, "shaping")
+    _screened(root, slug)
+    prompt(root, "/masterwork:approve-package")
+    state.advance(root, slug, "approved")
+    return root
+
+
+def _gates(root, slug="export-csv"):
+    return [r.gate for r in approvals.read(root, slug)]
+
+
+def _not_recorded(root, command, reason, slug="export-csv"):
+    head = gitops.rev(root, "HEAD")
+    assert ctx(prompt(root, command)) == NOT_RECORDED % reason
+    assert gitops.rev(root, "HEAD") == head
+
+
+def test_deliver_package_records_the_delivery_approval(feature_pkg):
+    _approved(feature_pkg)
+    out = prompt(feature_pkg, "/masterwork:deliver-package")
+    assert ctx(out) == "Masterwork recorded approval A-002 (delivery) for export-csv."
+    rec = approvals.read(feature_pkg, "export-csv")[-1]
+    assert (rec.gate, rec.decision, rec.spec_sha256) == ("delivery", "approved", None)
+    assert rec.delivery_sha256 == package.delivery_sha256(feature_pkg, "export-csv")
+    assert gitops.is_clean(feature_pkg)
+
+
+def test_deliver_package_on_a_package_still_shaping_records_nothing(feature_pkg):
+    state.advance(feature_pkg, "export-csv", "shaping")
+    _screened(feature_pkg, "export-csv")
+    prompt(feature_pkg, "/masterwork:approve-package")
+    _not_recorded(feature_pkg, "/masterwork:deliver-package", "the package is shaping, not approved")
+    assert _gates(feature_pkg) == ["package"]
+
+
+def test_deliver_package_after_an_amendment_records_nothing(feature_pkg):
+    _approved(feature_pkg)
+    state.amend(feature_pkg, "export-csv", "scope grew")
+    _not_recorded(feature_pkg, "/masterwork:deliver-package", "the package is shaping, not approved")
+    assert "delivery" not in _gates(feature_pkg)
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_deliver_package_on_an_adoption_records_nothing(initialized, approved):
+    assert run_mw(initialized, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")[0] == 0
+    if approved:  # the state is set directly: only the kind decides here
+        m = package.load(initialized, "adopt")
+        m.state, m.approved_spec_sha256 = "approved", package.spec_sha256(initialized, "adopt")
+        package.save(initialized, m)
+    _not_recorded(initialized, "/masterwork:deliver-package", "an adoption is delivered on its package approval")
+    assert approvals.read(initialized, "adopt") == []
+
+
+def test_deliver_package_on_an_internal_bug_fix_records_nothing(initialized):
+    assert run_mw(initialized, "package", "create", "fix-it", "--kind", "bugfix", "--title", "Fix it")[0] == 0
+    _screened(initialized, "fix-it")
+    state.advance(initialized, "fix-it", "in_production")
+    _not_recorded(initialized, "/masterwork:deliver-package",
+                  "this bug fix has no package approval, so delivery needs /masterwork:approve-delivery")
+    assert approvals.read(initialized, "fix-it") == []
+
+
+def test_deliver_package_without_a_package_approval_records_nothing(feature_pkg):
+    m = package.load(feature_pkg, "export-csv")
+    m.state = "approved"  # a state only a hand edit can produce
+    package.save(feature_pkg, m)
+    _not_recorded(feature_pkg, "/masterwork:deliver-package",
+                  "this package has no package approval, so delivery needs /masterwork:approve-delivery")
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+@pytest.mark.parametrize("entry", ["canon/PRODUCT.md", "adrs/01-x.md", "canon/.DS_Store", "adrs/sub/",
+                                   "canon/link"])
+def test_deliver_package_with_anything_in_the_draft_folders_records_nothing(feature_pkg, entry):
+    _approved(feature_pkg)
+    path = package.dir_for(feature_pkg, "export-csv") / entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if entry.endswith("/"):
+        path.mkdir()
+    elif entry.endswith("link"):
+        path.symlink_to(feature_pkg.parent / "nowhere")
+    else:
+        path.write_text("x\n", encoding="utf-8")
+    _not_recorded(feature_pkg, "/masterwork:deliver-package", HAS_DRAFTS)
+    assert _gates(feature_pkg) == ["package"]
+
+
+@pytest.mark.parametrize("checkout", [("main",), ("--detach",)])
+def test_deliver_package_with_no_name_off_a_package_branch_records_nothing(feature_pkg, checkout):
+    _approved(feature_pkg)
+    gitops.run(feature_pkg, "checkout", "-q", *checkout)
+    _not_recorded(feature_pkg, "/masterwork:deliver-package", NOT_ON_A_PACKAGE)
+    gitops.run(feature_pkg, "checkout", "-q", "masterwork/export-csv")
+    assert _gates(feature_pkg) == ["package"]
+
+
+def test_deliver_package_with_a_name_that_is_not_the_current_branch_records_nothing(feature_pkg):
+    _approved(feature_pkg)
+    _not_recorded(feature_pkg, "/masterwork:deliver-package other-thing",
+                  "the current branch is masterwork/export-csv, not masterwork/other-thing; "
+                  "run /masterwork:resume-package other-thing first")
+    assert _gates(feature_pkg) == ["package"]
+
+
+@pytest.mark.parametrize("args", ["export-csv other", "Not_A_Slug"])
+def test_deliver_package_with_other_arguments_records_nothing(feature_pkg, args):
+    _approved(feature_pkg)
+    _not_recorded(feature_pkg, "/masterwork:deliver-package %s" % args,
+                  "usage is /masterwork:deliver-package [package-name]")
+    assert _gates(feature_pkg) == ["package"]
+
+
+def test_deliver_package_on_a_branch_without_that_package_records_nothing(feature_pkg):
+    gitops.run(feature_pkg, "checkout", "-q", "-b", "masterwork/other-thing", "main")
+    _not_recorded(feature_pkg, "/masterwork:deliver-package",
+                  "package other-thing has no directory on this branch")
+
+
+def test_deliver_package_that_cannot_read_the_package_records_nothing(feature_pkg):
+    (package.dir_for(feature_pkg, "export-csv") / "package.md").unlink()
+    message = ctx(prompt(feature_pkg, "/masterwork:deliver-package"))
+    assert message.startswith("Masterwork recorded no delivery approval from this command: ")
+    assert "package.md" in message and approvals.read(feature_pkg, "export-csv") == []
+
+
+def test_deliver_package_with_tampered_approvals_keeps_the_approval_warning(feature_pkg):
+    _approved(feature_pkg)
+    path = package.dir_for(feature_pkg, "export-csv") / "approvals.md"
+    path.write_text(path.read_text(encoding="utf-8") + "\nedited\n", encoding="utf-8")
+    message = ctx(prompt(feature_pkg, "/masterwork:deliver-package"))
+    assert message.startswith("Masterwork recorded NO approval: approvals.md has uncommitted changes")
+    assert path.read_text(encoding="utf-8").endswith("\nedited\n")
+
+
+@pytest.mark.parametrize("tool,key", [("CronCreate", "prompt"), ("ScheduleWakeup", "prompt"),
+                                      ("SendMessage", "message")])
+@pytest.mark.parametrize("text", ["/masterwork:deliver-package demo", "/masterwork:deliver-package"])
+def test_guard_denies_tools_that_would_submit_deliver_package(tool, key, text):
+    got = _decision(tool, {key: text})
+    assert got["permissionDecision"] == "deny" and got["permissionDecisionReason"] == hooks.TYPED_ONLY_REASON
+
+
+def test_guard_denies_a_claude_command_carrying_deliver_package():
+    got = _decision("Bash", {"command": 'claude -p "/masterwork:deliver-package demo"'})
+    assert got["permissionDecision"] == "deny" and got["permissionDecisionReason"] == hooks.TYPED_ONLY_REASON

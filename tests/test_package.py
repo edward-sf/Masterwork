@@ -293,3 +293,43 @@ def test_an_undo_step_that_raises_does_not_stop_the_others(git_repo, monkeypatch
     if broken == "_rmdirs":
         assert gitops.current_branch(git_repo) == "main"
         assert not gitops.branch_exists(git_repo, "masterwork/x")
+
+
+# --- drafts waiting to be published ---
+
+def test_a_new_feature_package_has_no_drafts(feature_pkg):
+    assert package.has_drafts(feature_pkg, "export-csv") is False
+
+
+def test_empty_draft_folders_hold_no_drafts(feature_pkg):
+    for name in package.PUBLISHED_DIRS:
+        (package.dir_for(feature_pkg, "export-csv") / name).mkdir()
+    assert package.has_drafts(feature_pkg, "export-csv") is False
+
+
+@pytest.mark.parametrize("rel", ["canon/PRODUCT.md", "adrs/01-x.md", "canon/.DS_Store", "adrs/sub/keep"])
+def test_any_entry_counts_as_a_draft(feature_pkg, rel):
+    path = package.dir_for(feature_pkg, "export-csv") / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x\n", encoding="utf-8")
+    assert package.has_drafts(feature_pkg, "export-csv") is True
+
+
+@pytest.mark.parametrize("name", package.PUBLISHED_DIRS)
+def test_an_empty_sub_folder_counts_as_a_draft(feature_pkg, name):
+    (package.dir_for(feature_pkg, "export-csv") / name / "sub").mkdir(parents=True)
+    assert package.has_drafts(feature_pkg, "export-csv") is True
+
+
+@pytest.mark.parametrize("rel", ["canon/PRODUCT.md", "canon", "adrs"])
+def test_a_symbolic_link_counts_as_a_draft_and_is_not_followed(feature_pkg, tmp_path_factory, rel):
+    outside = tmp_path_factory.mktemp("outside")  # empty: following the link would find nothing
+    path = package.dir_for(feature_pkg, "export-csv") / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(outside, target_is_directory=True)
+    assert package.has_drafts(feature_pkg, "export-csv") is True
+
+
+def test_a_file_in_place_of_a_draft_folder_counts_as_a_draft(feature_pkg):
+    (package.dir_for(feature_pkg, "export-csv") / "adrs").write_text("x\n", encoding="utf-8")
+    assert package.has_drafts(feature_pkg, "export-csv") is True

@@ -157,6 +157,27 @@ def spec_sha256(root: Path, slug: str) -> str:
 PUBLISHED_DIRS = ("adrs", "canon")  # the package folders whose drafts delivery publishes
 
 
+def has_drafts(root: Path, slug: str) -> bool:
+    """Whether the package's canon/ or adrs/ holds anything at all: a file, folder, link or hidden file.
+
+    A missing or empty folder holds nothing. Symbolic links are never followed, so a link or a file
+    standing in for either folder counts too.
+    """
+    for name in PUBLISHED_DIRS:
+        path = dir_for(root, slug) / name
+        try:
+            if path.is_symlink():
+                return True
+            if path.is_dir():
+                if next(path.iterdir(), None) is not None:
+                    return True
+            elif path.exists():
+                return True
+        except OSError as exc:
+            raise MasterworkError("cannot read %s: %s" % (path.relative_to(root), exc))
+    return False
+
+
 def delivery_sha256(root: Path, slug: str) -> str:
     """SHA-256 over the relative paths and bytes of the package's canon/ and adrs/, in path order.
 
