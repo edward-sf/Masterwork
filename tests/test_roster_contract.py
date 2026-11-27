@@ -65,7 +65,8 @@ def test_canon_templates_exist_for_every_artifact():
 
 
 # --- Task 15d: every Role keeps Bash off Masterwork's state files (subagents never see "Running mw") ---
-SHELL_RULE_LEAD = "- **Read and search files with the Read, Grep and Glob tools, not shell commands.**"
+SHELL_RULE_LEAD = ("- **Read files with the Read tool, not shell commands; "
+                   "search with Grep and Glob where you have them.**")
 ROLE_FILES = sorted((PLUGIN / "agents").glob("*.md")) + [PLUGIN / "facilitator/FACILITATOR.md"]
 
 
