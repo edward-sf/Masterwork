@@ -25,3 +25,7 @@ All under `/masterwork:`.
 - `SessionStart`: read-only notice about onboarding, adoption, and schema versions.
 
 What each hook reads, writes, and denies is set out in the [plugin README](plugin/README.md#disclosures).
+
+### Evals
+
+- The blocking scenarios `screening-on-create` and `cli-design-not-applicable` last passed 3/3 before the later guard and instruction changes, and were not re-run.

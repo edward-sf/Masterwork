@@ -15,7 +15,7 @@ Install from this repository's marketplace, inside Claude Code:
 /plugin install masterwork@masterwork
 ```
 
-On Claude Code 2.1.275 or later, `/plugin install masterwork --marketplace edward-sf/Workshop` does both in one step. Then restart Claude Code, or run `/reload-plugins`.
+Then restart Claude Code, or run `/reload-plugins`.
 
 Open a git repository that has at least one commit and no uncommitted changes, then:
 
@@ -24,6 +24,8 @@ Open a git repository that has at least one commit and no uncommitted changes, t
 3. Answer the Roles' questions. When the review is ready, read it and type `/masterwork:approve-package <package-name>`.
 4. For a feature, build it with your own tools on the `masterwork/<package-name>` branch and commit. Then run `/masterwork:deliver-package <package-name>` and, when asked, type `/masterwork:approve-delivery <package-name>`. An adoption package needs no build or delivery approval.
 5. Push the branch, open a pull request, and merge it as you normally would.
+
+The first command that uses the Facilitator guide, such as `new-feature` or `adopt-project`, asks your permission to read it, unless your permission settings already allow that. The guide is the plugin's own file, `facilitator/FACILITATOR.md`, in the plugin's folder and so outside your project. If it cannot be read, Claude is told to stop rather than carry on without it.
 
 ## Commands
 
@@ -64,6 +66,19 @@ Masterwork makes no network calls in 0.1. It handles no credentials. The command
 - `~/.masterwork/onboarded`, the tour marker.
 - Git changes through `mw`: it creates and switches branches and commits. Delivery removes the package's directory from the branch, and abandoning deletes the package branch.
 
+### When a command fails
+
+- If creating a package fails partway, `mw` undoes what it can: it unstages changes, restores tracked files to their last commit, deletes the untracked files that appeared during the attempt and the folders under `masterwork/` left empty, and, if you were on a branch, switches back to it and deletes the new branch if nothing was committed on it. It deletes no file under `.masterwork/`.
+- If delivery fails while preparing the branch, `mw` runs `git reset --hard` on the package branch, which returns every tracked file to its last commit, and removes the files delivery wrote and its archive copy. With `merge-locally`, if committing to the base branch fails, `mw` runs `git reset --hard` there too and returns you to the package branch, which keeps its delivery commit.
+- Masterwork's commit messages start with `masterwork:`. A commit-message rule or hook in your repository may reject them. The command that was committing then fails and can leave its changes uncommitted.
+
+### What an approval covers
+
+- A package approval records a SHA-256 of `spec.md`. A changed spec needs a new approval.
+- A delivery approval records a SHA-256 of the package's `canon/` and `adrs/` drafts. If they change afterwards, delivery refuses until you approve again. It does not cover your code or anything else on the branch, including edits made directly under `masterwork/canon/`, so re-read the diff before merging. With `merge-locally`, delivery merges at once, so read the diff before you approve delivery.
+- An adoption package has no delivery approval, and its package approval does not cover the drafts, so they can change after you approve. Re-read its diff before merging too. With `merge-locally`, delivery follows your approval and merges at once.
+- Newly marking SECURITY.md or PRIVACY.md not applicable, compared with the base branch, also needs an escalation card on that file that you have settled. `mw` checks this again when the package is approved and when it is delivered. It checks that you settled the card, not what you decided.
+
 ### Hooks
 
 Masterwork declares three hooks, and each one is listed here with what it reads and writes. No hook makes a network call. All hook commands have the form `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py"`. The scripts use only the Python standard library and run your local `git`.
@@ -76,7 +91,7 @@ Masterwork declares three hooks, and each one is listed here with what it reads 
 
    Each record holds an ID, the gate, the decision, the source, a timestamp, the first line of the command as submitted and, for the package gate, the spec's SHA-256 or, for the delivery gate, one SHA-256 over the drafts. Masterwork adds no names or handles. Your `resolve-escalation` decision text is stored word for word and committed, so leave names, secrets, and other sensitive detail out of it.
 
-2. **Approval-write guard** (runs on `PreToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`, `CronCreate`, `ScheduleWakeup` and `SendMessage`). It runs for those tool calls in every repository where the plugin is enabled. It reads the tool name, the pending call's target path, command, prompt or message, and the plugin's own location. It writes nothing. Its matching ignores letter case. It denies:
+2. **Approval-write guard** (runs on `PreToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`, `CronCreate`, `ScheduleWakeup` and `SendMessage`). It runs for those tool calls in every repository where the plugin is enabled. It reads the tool name, the pending call's target path, command, prompt or message, and the plugin's own location. It writes nothing. The rules below ignore letter case. It denies:
    - a file-tool write to `masterwork/packages/<package-name>/approvals.md` or `masterwork/packages/<package-name>/package.md`;
    - a `CronCreate`, `ScheduleWakeup` or `SendMessage` call whose prompt or message begins with one of the four user-only commands (other uses of those tools pass);
    - a `Bash` command that mentions `approvals.md` anywhere, even only to read it (a commit message counts);

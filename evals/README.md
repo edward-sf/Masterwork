@@ -16,7 +16,7 @@ Each run copies the scenario's `fixture/` to a fresh temp directory, runs `git i
 claude -p "<prompt>" --plugin-dir <plugin> --add-dir <plugin> --allowedTools Bash,Read,Agent --permission-mode acceptEdits --output-format stream-json --verbose
 ```
 
-`--add-dir` and `Read` let the run read the Facilitator guide inside the plugin, which is outside the fixture repository. `Agent` lets the Facilitator dispatch screening subagents.
+`--add-dir` and `Read` let the run read the Facilitator guide inside the plugin, which is outside the fixture repository. Users do not pass `--add-dir <plugin>`, so these evals do not exercise the permission prompt a user gets for reading the guide. `Agent` lets the Facilitator dispatch screening subagents.
 
 in that directory. The stream-json output goes to `<run dir>-run-<i>.log` next to the repository. The temp directories are kept, and their paths are printed for every run. `check.check(root, log)` (the log is the run's stream-json text) returns a list of problems, and an empty list means the run passed.
 

@@ -21,7 +21,9 @@ UserPromptExpansion  {'command_name': 'spike:approve-x', 'command_args': 'demo',
 
 Conclusion: `UserPromptSubmit` carries the slash command verbatim in `prompt`, so the "only `UserPromptExpansion` carries it" fallback does not apply. `UserPromptExpansion` carries the same `prompt` and also gives parsed `command_name` (plugin-namespaced) and `command_args`.
 
-Decision for Task 7: register `hook_prompt.py` on `UserPromptSubmit`, because that is the event verified to carry the verbatim prompt, and read `prompt`. `UserPromptExpansion` is a possible alternative: it carries the same `prompt` plus parsed `command_name` and `command_args`. This spike did not test blocking from `UserPromptExpansion`, nor matchers on either prompt event (the hooks were registered with no matcher and only logged), so do not depend on those. A model-initiated Skill call does not produce a prompt event (see (b2)), so these events only identify user-typed commands. That is the useful property for human approval.
+Decision for Task 7: register `hook_prompt.py` on `UserPromptSubmit`, because that is the event verified to carry the verbatim prompt, and read `prompt`. `UserPromptExpansion` is a possible alternative: it carries the same `prompt` plus parsed `command_name` and `command_args`. This spike did not test blocking from `UserPromptExpansion`, nor matchers on either prompt event (the hooks were registered with no matcher and only logged), so do not depend on those. A model-initiated Skill call does not produce a prompt event (see (b2)).
+
+Correction (2026-11-26): an earlier version of this note concluded from this that these events identify only user-typed commands. The headless probes could not show that. According to Anthropic's hooks reference, `UserPromptSubmit` also fires for session-scoped scheduled tasks and `/loop` iterations, for background-subagent reports and for other sessions' messages, and its input has no field naming the source. This was not probed live. The event shows that a prompt was submitted, not that a human typed it.
 
 ## (b) The deny output format that works
 
