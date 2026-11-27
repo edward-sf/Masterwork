@@ -4,45 +4,40 @@ from __future__ import annotations
 import json
 import re
 import sys
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, List, NamedTuple, Optional
+from typing import List, Optional, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "plugin"
 SCRIPTS = PLUGIN / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
-from masterwork import project  # noqa: E402
+from masterwork import package, project  # noqa: E402
 
 
-class View(NamedTuple):
-    """A directory laid out like a repository root, holding some packages' files."""
-    label: str
-    root: Path
-    slugs: List[str]
+def find_packages(root: Path) -> List[Tuple[str, Path, Optional[package.Manifest]]]:
+    """Every package folder, open ones first, as ("open" or "archived", folder, manifest).
+
+    The manifest is None when the folder's package.md is missing or unreadable, which a check reports.
+    """
+    paths = project.paths(root)
+    found = []
+    for label, parent in (("open", paths.packages), ("archived", paths.archive)):
+        if not parent.is_dir():
+            continue
+        for folder in sorted(d for d in parent.iterdir() if d.is_dir()):
+            try:
+                manifest = package._parse((folder / "package.md").read_text(encoding="utf-8"), folder.name)
+            except Exception:  # whatever is wrong with it, the check has to say so
+                manifest = None
+            found.append((label, folder, manifest))
+    return found
 
 
-def _working_tree_slugs(root: Path) -> List[str]:
-    pkgs = project.paths(root).packages
-    if not pkgs.is_dir():
-        return []
-    return sorted(d.name for d in pkgs.iterdir() if (d / "package.md").is_file())
-
-
-@contextmanager
-def package_views(root: Path) -> Iterator[List[View]]:
-    """The places a package may be: the working tree, which is all Masterwork writes."""
-    yield [View("working tree", root, _working_tree_slugs(root))]
-
-
-def all_slugs(views: List[View]) -> List[str]:
-    return sorted({s for v in views for s in v.slugs})
-
-
-def preferred(views: List[View], slug: str) -> View:
-    """The first view that has the package."""
-    return next(v for v in views if slug in v.slugs)
+def unreadable(found: List[Tuple[str, Path, Optional[package.Manifest]]]) -> List[str]:
+    """A problem for each package folder whose manifest could not be read."""
+    return ["could not read package.md of the %s package %s" % (label, folder.name)
+            for label, folder, manifest in found if manifest is None]
 
 
 def events(log: str) -> List[dict]:
