@@ -21,7 +21,7 @@ All under `/masterwork:`.
 ### Hooks
 
 - `UserPromptSubmit`: records approvals from the user-only commands.
-- `PreToolUse`: best-effort guard against agent writes to `approvals.md` and `package.md`.
+- `PreToolUse`: best-effort guard against agent writes to `approvals.md` and `package.md`, and against an agent scheduling, sending or running one of the user-only commands.
 - `SessionStart`: read-only notice about onboarding, adoption, and schema versions.
 
 What each hook reads, writes, and denies is set out in the [plugin README](plugin/README.md#disclosures).

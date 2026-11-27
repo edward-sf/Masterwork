@@ -1,4 +1,4 @@
-"""Hook entry point (PreToolUse): deny agent writes to approvals.md."""
+"""Hook entry point (PreToolUse): deny agent calls that would change Masterwork's records."""
 from __future__ import annotations
 
 import sys

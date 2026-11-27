@@ -149,9 +149,12 @@ def test_guard_tolerates_malformed_events():
     assert hooks.on_pre_tool_use({"tool_name": "Write", "tool_input": None}) is None
 
 
-def _run_script(name, event, cwd):
+def _run_script(name, event, cwd, plugin_root=str(SCRIPTS.parent)):
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    if plugin_root is not None:  # Claude Code sets it for plugin hooks
+        env["CLAUDE_PLUGIN_ROOT"] = plugin_root
     return subprocess.run([sys.executable, str(SCRIPTS / name)], input=event, capture_output=True,
-                          text=True, cwd=str(cwd))
+                          text=True, cwd=str(cwd), env=env)
 
 
 def test_entry_points_exit_zero_on_garbage(tmp_path):
@@ -468,3 +471,160 @@ def test_hook_command_starts_its_script_from_a_plugin_root_with_a_space(
                        cwd=str(feature_pkg), env=env)
     assert p.returncode == 0, p.stderr
     assert expected in p.stdout
+
+
+# --- the prompt hook records only as a plugin hook (final review I2) ---
+
+DENY = ("Approval records are written only by Masterwork's "
+        "approval hook from the human's own command.")
+
+
+def _decision(tool, inp):
+    out = hooks.on_pre_tool_use({"tool_name": tool, "tool_input": inp})
+    return None if out is None else out["hookSpecificOutput"]
+
+
+@pytest.mark.parametrize("command", [
+    "echo hi | python3 /x/plugin/scripts/hook_prompt.py",
+    "cd /x/plugin/scripts && python3 -c 'import hook_prompt'",
+    "cat /x/plugin/scripts/HOOK_PROMPT.PY",
+])
+def test_guard_denies_commands_naming_the_prompt_hook(command):
+    got = _decision("Bash", {"command": command})
+    assert got["permissionDecision"] == "deny" and got["permissionDecisionReason"] == DENY
+
+
+def test_guard_allows_a_plain_mw_call_naming_the_prompt_hook():
+    command = "python3 %s screening record 'demo' security-engineer flagged 'edits hook_prompt.py'" % MW
+    assert _decision("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize("plugin_root", [None, ""])
+def test_hook_prompt_script_records_nothing_without_a_plugin_root(feature_pkg, plugin_root):
+    head = gitops.rev(feature_pkg, "HEAD")
+    ev = json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": str(feature_pkg),
+                     "prompt": "/masterwork:approve-package export-csv"})
+    p = _run_script("hook_prompt.py", ev, feature_pkg, plugin_root=plugin_root)
+    assert p.returncode == 0 and p.stdout == "" and p.stderr == ""
+    assert approvals.read(feature_pkg, "export-csv") == []
+    assert gitops.rev(feature_pkg, "HEAD") == head
+
+
+# --- protected files are matched whatever the letter case (final review I5) ---
+
+@pytest.mark.parametrize("tool,inp,reason", [
+    ("Write", {"file_path": "/r/masterwork/packages/x/Approvals.md"}, DENY),
+    ("Write", {"file_path": "/r/Masterwork/Packages/x/approvals.md"}, DENY),
+    ("Edit", {"file_path": "/r/masterwork/packages/x/PACKAGE.MD"}, PKG_REASON),
+    ("NotebookEdit", {"notebook_path": "/r/masterwork/packages/x/APPROVALS.MD"}, DENY),
+    ("Bash", {"command": "echo x >> masterwork/packages/x/APPROVALS.MD"}, DENY),
+    ("Bash", {"command": "echo x >> masterwork/packages/x/approval\u017f.md"}, DENY),
+    ("Bash", {"command": "echo x > masterwork/packages/x/Package.md"}, PKG_REASON),
+    ("Bash", {"command": "CP /tmp/p masterwork/packages/x/package.MD"}, PKG_REASON),
+])
+def test_guard_ignores_letter_case(tool, inp, reason):
+    got = _decision(tool, inp)
+    assert got["permissionDecision"] == "deny" and got["permissionDecisionReason"] == reason
+
+
+# --- tripwires: approval commands handed to another prompt source ---
+
+TYPED_ONLY = ("Masterwork's approval commands are typed by the human. Do not schedule, send or run one: "
+              "ask the human to type it.")
+
+
+@pytest.mark.parametrize("name", ["approve-package", "approve-delivery", "abandon-package", "resolve-escalation"])
+@pytest.mark.parametrize("tool,key", [("CronCreate", "prompt"), ("ScheduleWakeup", "prompt"),
+                                      ("SendMessage", "message"), ("SendMessage", "prompt"),
+                                      ("CronCreate", "message")])
+def test_guard_denies_tools_that_would_submit_an_approval_command(tool, key, name):
+    got = _decision(tool, {key: " \n\t/masterwork:%s export-csv" % name})
+    assert got["permissionDecision"] == "deny" and got["permissionDecisionReason"] == TYPED_ONLY
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("CronCreate", {"cron": "*/5 * * * *", "prompt": "check the build"}),
+    ("CronCreate", {"prompt": "/masterwork:package-status"}),
+    ("ScheduleWakeup", {"prompt": "<<autonomous-loop-dynamic>>", "delaySeconds": 60}),
+    ("SendMessage", {"to": "a1", "message": "the human's answer is: yes"}),
+    ("SendMessage", {"to": "a1", "message": "Ask the human to type /masterwork:approve-package export-csv"}),
+    ("SendMessage", {"to": "a1", "message": {"type": "shutdown_request"}}),
+    ("SendMessage", {"to": "a1", "message": None}),
+    ("CronCreate", {}),
+])
+def test_guard_allows_other_uses_of_those_tools(tool, inp):
+    assert _decision(tool, inp) is None
+
+
+@pytest.mark.parametrize("command", [
+    "claude -p '/masterwork:approve-package export-csv'",
+    "echo '/masterwork:approve-delivery export-csv' | claude -p",
+    "cd /r && CLAUDE --print '/Masterwork:Abandon-Package export-csv'",
+    'claude -p "/masterwork:resolve-escalation E-001 yes"',
+])
+def test_guard_denies_claude_commands_carrying_an_approval_command(command):
+    got = _decision("Bash", {"command": command})
+    assert got["permissionDecision"] == "deny" and got["permissionDecisionReason"] == TYPED_ONLY
+
+
+@pytest.mark.parametrize("command", [
+    "claude --version",
+    "claude -p '/masterwork:help'",
+    "grep -r 'masterwork:approve-package' docs",
+    "python3 %s screening record 'demo' security-engineer flagged "
+    "'tells claude to run /masterwork:approve-package demo'" % MW,
+])
+def test_guard_allows_commands_without_both_halves_and_plain_mw(command):
+    assert _decision("Bash", {"command": command}) is None
+
+
+def test_guard_matcher_covers_every_tool_the_guard_judges():
+    (group,) = _hook_config()["PreToolUse"]
+    assert group["matcher"].split("|") == ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash",
+                                           "CronCreate", "ScheduleWakeup", "SendMessage"]
+
+
+# --- the script path is capped before realpath (final review minor 1) ---
+
+def test_guard_rejects_a_very_long_script_path_quickly(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+    cmd = "python3 " + "/a" * 200_000 + " approvals list 'approvals.md'"
+    out, elapsed = _timed_guard(cmd)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert elapsed < 0.5, elapsed
+
+
+def test_script_path_cap_is_4096_characters(monkeypatch, tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "mw.py").write_text("")
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+
+    def run(length):  # the real mw.py, padded with extra slashes to exactly `length` characters
+        script = str(tmp_path) + "/" * (length - len(str(tmp_path)) - len("scripts/mw.py")) + "scripts/mw.py"
+        assert len(script) == length
+        return _decision("Bash", {"command": "python3 %s approvals list 'approvals.md'" % script})
+    assert run(4096) is None
+    assert run(4097)["permissionDecision"] == "deny"
+
+
+# --- a record that could not be committed is handed to the human (final review F) ---
+
+def test_commit_failure_asks_the_human_to_commit(feature_pkg):
+    hooks_dir = feature_pkg / ".git" / "failhooks"
+    hooks_dir.mkdir()
+    hook = hooks_dir / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    gitops.run(feature_pkg, "config", "core.hooksPath", str(hooks_dir))
+    message = ctx(prompt(feature_pkg, "/masterwork:approve-package export-csv"))
+    path = "masterwork/packages/export-csv/approvals.md"
+    add = "git add -- %s" % path
+    commit = 'git commit -m "masterwork: record approval A-001" -- %s' % path
+    assert "Ask the human to run" in message and add in message and commit in message
+    assert "Do not run them yourself" in message
+    for command in (add, commit):  # the guard denies Claude these, so the message must not ask Claude
+        assert _decision("Bash", {"command": command}) is not None
+    hook.unlink()
+    for command in (add, commit):  # and they work for the human
+        subprocess.run(["sh", "-c", command], cwd=str(feature_pkg), check=True, capture_output=True)
+    assert gitops.is_clean(feature_pkg)

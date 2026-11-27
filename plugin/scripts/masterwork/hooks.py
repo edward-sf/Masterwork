@@ -1,4 +1,4 @@
-"""Hook handlers: the human-only approval recorder, the approvals.md write guard, and the session-start notice."""
+"""Hook handlers: the human-only approval recorder, the guard on Masterwork's records, and the session-start notice."""
 from __future__ import annotations
 
 import json
@@ -14,12 +14,18 @@ from . import MasterworkError, NotARepo, approvals, gitops, migrate, package, pr
 PROMPT_COMMANDS = ("approve-package", "approve-delivery", "abandon-package", "resolve-escalation")
 _COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
 _ESCALATION_ID = re.compile(r"^E-\d{3}$")
-_PROTECTED = re.compile(r"(^|/)masterwork/packages/[^/]+/approvals\.md$")
-_PROTECTED_MANIFEST = re.compile(r"(^|/)masterwork/packages/[^/]+/package\.md$")
+# Case-insensitive: on a case-insensitive filesystem APPROVALS.MD is the same file.
+_PROTECTED = re.compile(r"(^|/)masterwork/packages/[^/]+/approvals\.md$", re.I)
+_PROTECTED_MANIFEST = re.compile(r"(^|/)masterwork/packages/[^/]+/package\.md$", re.I)
 _WRITE_LIKE = re.compile(r">|\b(tee|mv|cp|rm)\b|\bsed\s+(-\w*i|--in-place)")
 PACKAGE_DENY_REASON = ("package.md is changed only through Masterwork's mw commands, "
                        "so package state stays enforced.")
 DENY_REASON = "Approval records are written only by Masterwork's approval hook from the human's own command."
+TYPED_ONLY_REASON = ("Masterwork's approval commands are typed by the human. Do not schedule, send or run one: "
+                     "ask the human to type it.")
+_PROMPT_TOOLS = ("CronCreate", "ScheduleWakeup", "SendMessage")  # they can hand a session a prompt
+_COMMAND_NAMES = tuple("masterwork:%s" % name for name in PROMPT_COMMANDS)
+MAX_SCRIPT_PATH = 4096
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
               "NotebookEdit": "notebook_path"}
 
@@ -95,8 +101,10 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
         gitops.commit_paths(root, [package.dir_for(root, slug) / "approvals.md"],
                             "masterwork: record approval %s (%s) for %s" % (rec.id, gate, slug))
     except MasterworkError as exc:
-        message += (" The record was written but NOT committed (%s): commit "
-                    "masterwork/packages/%s/approvals.md before continuing." % (exc, slug))
+        rel = "masterwork/packages/%s/approvals.md" % slug
+        message += (" The record was written but NOT committed (%s). Ask the human to run `git add -- %s` "
+                    "and then `git commit -m \"masterwork: record approval %s\" -- %s` before continuing. "
+                    "Do not run them yourself." % (exc, rel, rec.id, rel))
     return _context(ev, message)
 
 
@@ -230,13 +238,14 @@ def _is_plain_mw_invocation(command: str) -> bool:
     `'\\''` idiom for an apostrophe) and bare words made of characters that are inert in bash and
     zsh. Everything else (double-quoted arguments, `$`, backticks, other backslashes, operators,
     whitespace other than spaces, newlines even inside single quotes) is rejected, so the guard's
-    reading and the shell's reading cannot diverge. No shell tokenizer is used on purpose, and the
-    scan is linear so a hostile command cannot stall the hook past its timeout. A command that does
+    reading and the shell's reading cannot diverge. No shell tokenizer is used on purpose. The scan
+    is linear and the script path is capped before it is resolved (`realpath` slows down sharply on a
+    very long path), so a hostile command cannot stall the hook past its timeout. A command that does
     not match falls back to the existing deny rules. The script must also be this plugin's own
     mw.py (CLAUDE_PLUGIN_ROOT when set, else an absolute path ending scripts/mw.py).
     """
     script = _scan_plain_mw(command)
-    if script is None:
+    if script is None or len(script) > MAX_SCRIPT_PATH:
         return False
     root = os.environ.get("CLAUDE_PLUGIN_ROOT")
     if root:  # hooks always have it: the script must be this plugin's own mw.py
@@ -257,13 +266,22 @@ def on_pre_tool_use(event: dict) -> Optional[dict]:
                 return _deny()
             if _PROTECTED_MANIFEST.search(norm):
                 return _deny(PACKAGE_DENY_REASON)
+    elif tool in _PROMPT_TOOLS:
+        slash_commands = tuple("/" + name for name in _COMMAND_NAMES)
+        for key in ("prompt", "message"):
+            text = inp.get(key)
+            if isinstance(text, str) and text.strip().casefold().startswith(slash_commands):
+                return _deny(TYPED_ONLY_REASON)
     elif tool == "Bash":
         command = inp.get("command")
-        if isinstance(command, str) and _is_plain_mw_invocation(command):
+        if not isinstance(command, str) or _is_plain_mw_invocation(command):
             return None
-        if isinstance(command, str) and "approvals.md" in command:
+        folded = command.casefold()
+        if "approvals.md" in folded or "hook_prompt" in folded:
             return _deny()
-        if isinstance(command, str) and "package.md" in command and _WRITE_LIKE.search(command):
+        if "claude" in folded and any(name in folded for name in _COMMAND_NAMES):
+            return _deny(TYPED_ONLY_REASON)
+        if "package.md" in folded and _WRITE_LIKE.search(folded):
             return _deny(PACKAGE_DENY_REASON)
     return None
 
