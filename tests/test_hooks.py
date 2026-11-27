@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -440,3 +442,29 @@ def test_scanner_accepts_exactly_the_r23_grammar():
     for _ in range(40_000):
         cmd = rng.choice(prefixes) + "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 10)))
         assert hooks._scan_plain_mw(cmd) == _r23_script(cmd), repr(cmd)
+
+
+# --- the hook commands themselves, run by a shell (final review C1) ---
+
+def _hook_config():
+    return json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+
+
+@pytest.mark.parametrize("event,payload,expected", [
+    ("UserPromptSubmit", {"prompt": "/masterwork:approve-package export-csv"}, "recorded approval A-001"),
+    ("PreToolUse", {"tool_name": "Write",
+                    "tool_input": {"file_path": "/r/masterwork/packages/x/approvals.md"}}, '"deny"'),
+    ("SessionStart", {}, "/masterwork:onboarding"),
+])
+def test_hook_command_starts_its_script_from_a_plugin_root_with_a_space(
+        feature_pkg, tmp_path_factory, event, payload, expected):
+    root = tmp_path_factory.mktemp("install") / "Application Support" / "masterwork plugin"
+    shutil.copytree(str(SCRIPTS.parent), str(root), ignore=shutil.ignore_patterns("__pycache__"))
+    (command,) = [h["command"] for group in _hook_config()[event] for h in group["hooks"]]
+    env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(root), HOME=str(tmp_path_factory.mktemp("home")),
+               PATH=os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"])
+    event_json = json.dumps(dict(payload, hook_event_name=event, cwd=str(feature_pkg)))
+    p = subprocess.run(["sh", "-c", command], input=event_json, capture_output=True, text=True,
+                       cwd=str(feature_pkg), env=env)
+    assert p.returncode == 0, p.stderr
+    assert expected in p.stdout

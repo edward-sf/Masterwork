@@ -18,7 +18,7 @@
 - Everything shipped lives under `plugin/`. Nothing in `plugin/` may import anything outside the Python 3.9 standard library, or use syntax or library features newer than 3.9 (no `match`, no runtime `X | Y` unions, no `tomllib`). Use `from __future__ import annotations` in every module.
 - CI runs the full test suite on a Python matrix from 3.9 through the current release.
 - Plugin size limits: at most 512 files, no file over 256 KiB, no binary files, no minified code.
-- Hook commands take the exact form `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`. No shell variables beyond that, no substitutions, no wildcards, no `python3 -c`, no `npx`/`uvx`/`bunx`/`pnpm dlx`.
+- Hook commands take the exact form `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py"`, with the double quotes, so a plugin path with a space stays one argument. No shell variables beyond that, no substitutions, no wildcards, no `python3 -c`, no `npx`/`uvx`/`bunx`/`pnpm dlx`.
 - Paths in user repositories: `masterwork/` (committed), `.masterwork/` (git-ignored), and branches named `masterwork/<slug>`.
 - **Masterwork never commits to a base branch** (the default branch or a package's named base). Every commit goes to `masterwork/<slug>`. The only exception is the opt-in `delivery: merge-locally`, which squash-merges at delivery (BRIEF: Branches and Merging).
 - Slugs match `^[a-z0-9][a-z0-9-]{0,48}$`.

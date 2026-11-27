@@ -7,13 +7,15 @@ import pytest
 
 from check_compliance import check
 
+GOOD_COMMAND = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"'
+
 
 def make_plugin(
     tmp_path: Path,
     readme_words: int = 45,
     extra_files: int = 0,
     license: bool = True,
-    hook_command: str = "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py",
+    hook_command: str = GOOD_COMMAND,
 ) -> Path:
     p = tmp_path / "plugin"
     (p / ".claude-plugin").mkdir(parents=True)
@@ -83,10 +85,20 @@ def test_pycache_ignored(tmp_path):
 @pytest.mark.parametrize("cmd", [
     "python3 $HOME/x.py", "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/$(whoami).py",
     "python3 -c 'print(1)'", "npx some-tool@1.0.0", "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*.py",
-    "uvx tool", "python3 scripts/hook.py"])
+    "uvx tool", "python3 scripts/hook.py",
+    "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py",  # unquoted: splits on a space in the path
+    "python3 '${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py'",
+    'python3 "$CLAUDE_PLUGIN_ROOT/scripts/hook_guard.py"',
+    'python3 "${HOME}/scripts/hook_guard.py"',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/${NAME}.py"',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/$(whoami).py"',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py" --flag',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"; true',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"\n',
+    ' python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"'])
 def test_bad_hook_commands(tmp_path, cmd):
     assert check(make_plugin(tmp_path, hook_command=cmd)) != []
 
 
 def test_good_hook_command(tmp_path):
-    assert check(make_plugin(tmp_path, hook_command="python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py")) == []
+    assert check(make_plugin(tmp_path, hook_command=GOOD_COMMAND)) == []

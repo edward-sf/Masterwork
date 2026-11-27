@@ -25,7 +25,3 @@ All under `/masterwork:`.
 - `SessionStart`: read-only notice about onboarding, adoption, and schema versions.
 
 What each hook reads, writes, and denies is set out in the [plugin README](plugin/README.md#disclosures).
-
-### Known issues
-
-- If the plugin's install path contains a space, the hooks cannot run, and Claude Code blocks every `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and `Bash` call while the plugin is enabled.

@@ -14,7 +14,8 @@ from typing import Any, Iterator, List
 MAX_FILES = 512
 MAX_FILE_BYTES = 256 * 1024
 MIN_README_WORDS = 40
-HOOK_COMMAND = re.compile(r"^python3 \$\{CLAUDE_PLUGIN_ROOT\}/scripts/[a-z_]+\.py$")
+# Quoted, so a plugin path with a space stays one argument. Matched with fullmatch: nothing may follow.
+HOOK_COMMAND = re.compile(r'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[a-z_]+\.py"')
 IGNORED_DIRS = {"__pycache__"}
 
 
@@ -102,10 +103,10 @@ def _check_hooks(plugin_dir: Path) -> List[str]:
         return [f"hooks/hooks.json is not valid JSON: {exc}"]
     violations = []
     for command in _commands(data):
-        if not isinstance(command, str) or not HOOK_COMMAND.match(command):
+        if not isinstance(command, str) or not HOOK_COMMAND.fullmatch(command):
             violations.append(
                 f"hook command {command!r} must match "
-                "'python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py'"
+                "'python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py\"'"
             )
     return violations
 
