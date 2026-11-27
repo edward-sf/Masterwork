@@ -206,6 +206,7 @@ def test_failed_create_keeps_local_masterwork_files(git_repo):
     assert archived.read_text(encoding="utf-8") == "only copy\n"
     assert gitops.current_branch(repo) == "masterwork/first"
     assert not gitops.branch_exists(repo, "masterwork/second")
+    assert gitops.is_clean(repo)
 
 
 def test_failed_create_keeps_files_that_only_the_old_branch_ignored(git_repo):
@@ -279,3 +280,16 @@ def test_tracked_files_under_masterwork_still_count_as_changes(git_repo, stage):
     if stage:
         gitops.run(git_repo, "add", "-f", "--", str(note))
     assert not gitops.is_clean(git_repo)
+
+
+@pytest.mark.parametrize("broken", ["_remove_new_files", "_rmdirs"])
+def test_an_undo_step_that_raises_does_not_stop_the_others(git_repo, monkeypatch, broken):
+    def boom(*args):
+        raise PermissionError("no")
+    _failing_commit_hook(git_repo)
+    monkeypatch.setattr(package, broken, boom)
+    code, out = run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")
+    assert code == 1 and "PermissionError" not in out, out  # the original failure is what is reported
+    if broken == "_rmdirs":
+        assert gitops.current_branch(git_repo) == "main"
+        assert not gitops.branch_exists(git_repo, "masterwork/x")

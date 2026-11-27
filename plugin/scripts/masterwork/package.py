@@ -277,8 +277,8 @@ def _untracked(root: Path) -> Set[str]:
 def _attempt(step: Callable[..., object], *args: object) -> None:
     try:
         step(*args)
-    except (MasterworkError, OSError):
-        pass  # the original error is what the user needs to see
+    except Exception:
+        pass  # best-effort: the original error is what the user needs to see
 
 
 def _undo_create(root: Path, original: Optional[str], branch: str, base_sha: str,
@@ -294,7 +294,7 @@ def _undo_create(root: Path, original: Optional[str], branch: str, base_sha: str
     if preexisting is not None:  # without the earlier listing nothing can safely be deleted
         _attempt(_remove_new_files, root, preexisting)
     for d in (project.paths(root).packages, project.paths(root).canon, project.paths(root).mw):
-        _rmdirs(d)
+        _attempt(_rmdirs, d)
     if original:
         _attempt(gitops.checkout, root, original)
     _attempt(_delete_unmoved_branch, root, branch, base_sha)
