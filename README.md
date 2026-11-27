@@ -1,12 +1,12 @@
 # Masterwork
 
-Masterwork is a Claude Code plugin: an Agentic Workshop and Factory. You shape work with expert Roles, approvals are enforced in code, and delivery keeps canonical docs current.
+Masterwork is a Claude Code plugin: an Agentic Workshop and Factory. Ask an expert Role to review your work, or shape a change with the Roles before you build it; finishing the work keeps your project documents current. It writes files and never changes git.
 
 Release 0.1 is the Workshop core. It runs locally and makes no network calls.
 
 ## Quick start
 
-You need Claude Code 2.1.328 or later, git, and Python 3.9 or later on your path as `python3`.
+You need Claude Code, and Python 3.9 or later on your path as `python3`. Git is optional.
 
 Inside Claude Code:
 
@@ -15,7 +15,7 @@ Inside Claude Code:
 /plugin install masterwork@masterwork
 ```
 
-First steps, commands, and what the hooks do are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
+First steps, commands, what Masterwork writes and its one hook are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
 
 The full design is in [BRIEF.md](BRIEF.md), and progress against its success criteria is in the [scorecard](docs/scorecard.md). The plugin itself lives in [`plugin/`](plugin/); everything outside that folder (tests, tools, evals, docs) is development support and is not shipped.
 

@@ -1,6 +1,7 @@
 # Light path and delivery approval: design
 
-Status: approved by the human on 2026-11-27. Amends `BRIEF.md` for release 0.1.
+Status: partly superseded by `docs/superpowers/specs/2026-11-27-writes-files-you-own-git-design.md`. Approved by the human on 2026-11-27, when it amended `BRIEF.md` for release 0.1.
+Still in force: the offer and the short spec ("The light path (instructions only)"), except that approval is now a plain answer. Superseded: "Delivery approval", "The package name is optional", and the parts of "What the human sees", "Text and documents" and "Tests" about typed commands and the prompt hook.
 
 ## Intent
 

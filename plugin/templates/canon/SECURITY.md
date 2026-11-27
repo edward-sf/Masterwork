@@ -2,7 +2,7 @@
 
 The project's threat model and trust boundaries: what is protected, from whom, and how. Owned by the Security Engineer.
 
-> Never record unfixed vulnerabilities, secrets, or personal data here. This file is committed and may become public. Known, unfixed weaknesses and exploit detail are handled outside the repository.
+> Never record unfixed vulnerabilities, secrets, or personal data here. This file is part of your project and may become public. Known, unfixed weaknesses and exploit detail stay out of it.
 
 <!-- Canonical artifacts describe what is true now. Record Roles, never people. -->
 

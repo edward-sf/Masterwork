@@ -594,16 +594,89 @@ def test_no_instruction_mentions_the_old_model(path):
 
 # --- README ---
 
-@pytest.mark.parametrize("path", [PLUGIN / "README.md", REPO / "README.md", REPO / "CHANGELOG.md"],
-                         ids=["plugin-readme", "root-readme", "changelog"])
-def test_the_minimum_claude_code_version_is_stated(path):
-    assert "Claude Code 2.1.328 or later" in path.read_text(encoding="utf-8")
-
-
-def test_plugin_readme_states_the_version_in_quick_start_and_gives_the_reason():
+def _readme(heading=None, end=None):
     text = (PLUGIN / "README.md").read_text(encoding="utf-8")
-    assert "Claude Code 2.1.328 or later" in _section(text, "## Quick start", "## Commands")
-    recorder = _section(text, "**Prompt approval recorder**", "**Approval-write guard**")
-    assert "before 2.1.328" in recorder and "Code Mode" in recorder and "model controls" in recorder
+    return _flat(text if heading is None else _section(text, heading, end))
 
 
+def test_plugin_readme_discloses_what_masterwork_writes():
+    body = _readme("## Disclosures", "\n## ")
+    for text in ("`.masterwork/`", "ignores itself", "`masterwork/` when you finish", "never changes git",
+                 "no network calls", "`~/.masterwork/onboarded`", "one hook", "`SessionStart`",
+                 "`rev-parse`, `status`, `diff`, `log` and `ls-files`"):
+        assert text in body, text
+    for term in ("UserPromptSubmit", "PreToolUse", "approvals.md", "merge-locally"):
+        assert term not in body, term
+    _in_order(body, ["### What Masterwork writes", "### When finishing fails", "### What `mw` checks",
+                     "### Known limits", "### Hooks"])
+
+
+def test_plugin_readme_states_the_known_limits():
+    limits = _readme("### Known limits", "\n### ")
+    for text in ("Nothing proves the human approved", "`git clean -x`", "not shared between worktrees",
+                 "that an answer was recorded, not what it says", "Editing `masterwork/canon/index.md` directly",
+                 "`.masterwork/.gitignore` that already exists", "show in `git status`", "your request",
+                 "`mw canon baseline`", "instructions"):
+        assert text in limits, text
+
+
+def test_plugin_readme_lists_exactly_the_commands_that_exist():
+    commands = _readme("## Commands", "\n## ")
+    assert set(re.findall(r"/masterwork:([a-z-]+)", commands)) == EXPECTED
+    for line in re.findall(r"^- (`/masterwork:[^`]+`)", _read("help"), re.M):
+        assert line in commands, line
+
+
+@pytest.mark.parametrize("path", [PLUGIN / "README.md", REPO / "README.md", REPO / "CHANGELOG.md",
+                                  REPO / "SECURITY.md", PLUGIN / ".claude-plugin" / "plugin.json",
+                                  REPO / ".claude-plugin" / "marketplace.json"], ids=_label)
+def test_public_documents_describe_no_removed_behaviour(path):
+    text = path.read_text(encoding="utf-8")
+    terms = ("approve-package", "approve-delivery", "deliver", "approvals.md", "merge-locally", "write guard",
+             "UserPromptSubmit", "PreToolUse", "enforce approvals", "approvals are enforced", "2.1.328")
+    assert [term for term in terms if term.lower() in text.lower()] == []
+
+
+def test_security_policy_scopes_the_rules_the_code_keeps():
+    scope = _flat((REPO / "SECURITY.md").read_text(encoding="utf-8").split("## Scope")[1])
+    for text in ("git command that changes", "screen", "dangerous", "overwrite", "Nothing proves the human"):
+        assert text in scope, text
+    assert "guard" not in scope
+
+
+def test_document_templates_say_the_human_owns_the_files():
+    templates = PLUGIN / "templates" / "canon"
+    for name in ("SECURITY.md", "PRIVACY.md"):
+        text = (templates / name).read_text(encoding="utf-8")
+        assert "This file is part of your project and may become public." in text, name
+        assert "is committed" not in text and "outside the repository" not in text, name
+    index = (templates / "index.md").read_text(encoding="utf-8")
+    assert "needs the human's answer" in index and "human approval" not in index
+
+
+def test_brief_has_no_old_model_sections():
+    brief = (REPO / "BRIEF.md").read_text(encoding="utf-8")
+    headings = [line.lstrip("# ") for line in brief.splitlines() if line.startswith("#")]
+    for heading in ("Branches and Merging", "Development posture", "The restricted store"):
+        assert heading not in headings, heading
+    for term in ("approve-package", "approvals.md", "merge-locally", "approve-delivery", "deliver-package",
+                 "resolve-escalation", "restricted store", "#development-posture", "restricted:"):
+        assert term not in brief, term
+    for heading in ("Where files live", "Persistence and Sensitive Records", "Human Approval"):
+        assert heading in headings, heading
+    # every link inside the brief still lands on a heading
+    anchors = {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in headings}
+    assert [a for a in re.findall(r"\]\(#([^)]+)\)", brief) if a not in anchors] == []
+
+
+NEW_DESIGN = "docs/superpowers/specs/2026-11-27-writes-files-you-own-git-design.md"
+
+
+@pytest.mark.parametrize("path", ["docs/superpowers/specs/2026-11-27-light-path-and-delivery-approval-design.md",
+                                  "docs/superpowers/plans/2026-11-27-light-path-and-delivery-approval.md"])
+def test_superseded_documents_say_so(path):
+    lines = (REPO / path).read_text(encoding="utf-8").splitlines()
+    status = [line for line in lines[:8] if line.startswith("Status:")]
+    assert len(status) == 1 and status[0].startswith("Status: partly superseded by"), status
+    assert NEW_DESIGN in status[0] and (REPO / NEW_DESIGN).is_file()
+    assert any(line.startswith("Still in force:") for line in lines[:10])

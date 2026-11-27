@@ -7,10 +7,10 @@ The thresholds are starting points. **4 projects** falls between success and fai
 | Criterion | Metric | Source | Success | Failure | 0.1 |
 |---|---|---|---|---|---|
 | **Date** | | | | | 2026-11-26 |
-| **Projects built** | Projects with **at least 3 delivered packages**, of varying sizes: at least one small (3–5 packages) and at least one large (15 or more) | `/masterwork:package-status` and git history in each project | 5 or more | 3 or fewer | |
+| **Projects built** | Projects with **at least 3 finished packages**, of varying sizes: at least one small (3–5 packages) and at least one large (15 or more) | `.masterwork/archive/` and git history in each project | 5 or more | 3 or fewer | |
 | **Working on them felt easy** | The author's friction rating (1–5) in a short retrospective at the end of each project | Developer Journal | Median of 4 or higher | Median of 2 or lower | |
-| **Friends tried it** | Friends (of the 5–10 hoped for) who delivered at least one package | Review form | 5 or more | 2 or fewer | |
-| **Friends liked it** | A structured review after a friend's first delivered package: overall grade (*Recommend / Good / Needs work / Not for me*), plus 1–5 scores for shaping value, friction, and trust in the gates | Short form; responses anonymous, published only in aggregate | At least 4 reviewers *Good* or better, and no more than one *Not for me* | Half or more grade it *Needs work* or worse | |
+| **Friends tried it** | Friends (of the 5–10 hoped for) who finished at least one package | Review form | 5 or more | 2 or fewer | |
+| **Friends liked it** | A structured review after a friend's first finished package: overall grade (*Recommend / Good / Needs work / Not for me*), plus 1–5 scores for shaping value, friction, and trust in the gates | Short form; responses anonymous, published only in aggregate | At least 4 reviewers *Good* or better, and no more than one *Not for me* | Half or more grade it *Needs work* or worse | |
 | **Feedback captured** | Friends' critiques and feature requests filed as issues and triaged for a release | The plugin repository's issues | All filed; most triaged within two weeks | Feedback lost or left untriaged | |
 | **Listed** | Anthropic plugin directory listing, or the fallback marketplace | Directory portal | Listed | Neither available | |
 | **Token overhead** | **Overhead ratio:** Masterwork's own tokens (shaping, screening, orchestration) as a share of each package's total tokens, plus the author's "worth it" rating (1–5) per package | Claude Code's local usage data from the author's own sessions only, after the token-tracking privacy review | Ratio 25% or less, and "worth it" 4 or higher on 80% of packages | Ratio over 40%, or "worth it" 2 or lower on most packages | |

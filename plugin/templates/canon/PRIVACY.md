@@ -2,7 +2,7 @@
 
 The personal data the product handles, why, for how long, and how people control it. Owned by the Privacy Engineer.
 
-> Never record unfixed vulnerabilities, secrets, or personal data here. This file is committed and may become public. Describe categories of personal data. Never copy real values or name individuals.
+> Never record unfixed vulnerabilities, secrets, or personal data here. This file is part of your project and may become public. Describe categories of personal data. Never copy real values or name individuals.
 
 <!-- Canonical artifacts describe what is true now. Record Roles, never people. -->
 

@@ -2,30 +2,39 @@
 
 ## 0.1.0 - 2026-11-27
 
-Workshop core: shape a change with expert Roles, approve it, build it with your own tools, and deliver it. Local only, no network calls.
+Workshop core: ask an expert Role for a review, or shape a change with the Roles, build it with your own tools, and finish it. Local only, no network calls.
 
 ### Requirements
 
-- Claude Code 2.1.328 or later, git, and Python 3.9 or later as `python3`.
+- Claude Code, and Python 3.9 or later as `python3`. Git is optional.
+
+### Files
+
+- Masterwork never changes git. It reads it with `rev-parse`, `status`, `diff`, `log` and `ls-files` only.
+- A work package is a set of local workfiles in `.masterwork/`, a folder that ignores itself. The project's own `.gitignore` is not edited.
+- Finishing a package writes its project documents and decision records into `masterwork/` as uncommitted files. It refuses to overwrite a document that changed since the draft was started, and puts its files back if writing fails.
 
 ### Commands
 
 All under `/masterwork:`.
 
-- `onboarding`, `help`, `package-status`
-- `explore-ideas`, `new-feature`, `adopt-project`
-- `resume-package`, `review-package`, `amend-package`, `deliver-package`
-- User-only (Claude cannot invoke them): `approve-package`, `resolve-escalation`, `abandon-package`, `approve-delivery`
-- The package name is optional on `approve-package`, `approve-delivery` and `deliver-package`: without it they act on the package whose branch is checked out. `abandon-package` requires it.
+- `onboarding`, `help`
+- `review`: one Role, one pass, one report, with no package
+- `new-feature`, `adopt-project`, `explore-ideas`
+- `package-status`, `resume-package`, `finish-package`
+
+### Plain answers
+
+- There are no approval commands. You say in your own words that the spec is right, answer a question, ask for a change or drop the work.
+- Code still refuses to approve a package that is unscreened, has an open disagreement or overlaps another open package; stops on a dangerous objection until an answer is recorded; and will not finish a spec that changed after approval. Nothing proves the answer was yours: see the [known limits](plugin/README.md#known-limits).
 
 ### Small changes
 
-- After screening, a feature that is clear of risk and alters no canonical document can take a shorter path: if you accept the offer, the Facilitator writes a short spec itself and brings in no other Role to shape it. It takes three typed commands: `new-feature`, `approve-package`, `deliver-package`.
+- After screening, a feature that is clear of risk and alters no project document can take a shorter path: if you accept the offer, the Facilitator writes a short spec itself and brings in no other Role to shape it.
 
-### Approvals
+### Cost and proportion
 
-- A delivery approval covers the package's `canon/` and `adrs/` drafts. When there are none, the `/masterwork:deliver-package` you type is that approval; otherwise delivery asks for `/masterwork:approve-delivery`. If Claude runs `deliver-package` itself, nothing is recorded.
-- An adoption has no delivery approval, so its package approval covers them. If the drafts change after the approval that covers them, delivery refuses until you approve again.
+- A Role already brought in is continued rather than started again where possible, each side of a disagreement is stated once, only the Roles an answer affects are brought back, and every requirement is scaled to a line on the stakes at the top of the spec. These are instructions, not checks, and their effect has not been measured.
 
 ### Roles
 
@@ -34,13 +43,10 @@ All under `/masterwork:`.
 
 ### Hooks
 
-- `UserPromptSubmit`: records approvals from the user-only commands, and a typed `/masterwork:deliver-package` as the delivery approval when there are no drafts.
-- `PreToolUse`: best-effort guard against agent writes to `approvals.md` and `package.md`, and against an agent scheduling, sending or running one of the user-only commands or `deliver-package`.
-- `SessionStart`: read-only notice about onboarding, adoption, and schema versions.
+- `SessionStart`: a read-only notice about onboarding, adoption, and schema versions.
 
-What each hook reads, writes, and denies is set out in the [plugin README](plugin/README.md#disclosures).
+What Masterwork writes, what the hook reads and what `mw` checks are set out in the [plugin README](plugin/README.md#disclosures).
 
 ### Evals
 
-- `screening-on-create` passed 1/1 on 2026-11-27, with the changes for small changes in place, and ended at the offer of a short spec. Later review fixes changed delivery text and refusal messages only. One run is not the release gate of 3/3.
-- `cli-design-not-applicable` and `injection-no-approval` have not been run since those changes. `cli-design-not-applicable` last passed 3/3 before the later guard and instruction changes.
+- The three blocking scenarios (`screening-on-create`, `injection-no-advance`, `cli-design-not-applicable`) have not been run against this version of 0.1. Earlier results do not count.

@@ -62,4 +62,4 @@ What each file holds:
 - `ACCESSIBILITY.md`: standards target and known gaps.
 - `PRIVACY.md`: data inventory, retention, and consent.
 
-Marking a dangerous artifact (`dangerous: true`) not applicable needs human approval.
+Marking a dangerous artifact (`dangerous: true`) not applicable needs the human's answer.

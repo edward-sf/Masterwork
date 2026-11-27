@@ -1,5 +1,8 @@
 # Light Path and Delivery Approval Implementation Plan
 
+Status: partly superseded by `docs/superpowers/specs/2026-11-27-writes-files-you-own-git-design.md`.
+Still in force: the light-path text of Task 3. Superseded: Tasks 1 and 2 (the prompt hook and the typed `deliver-package`) and the delivery parts of Tasks 3 and 4.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make a small change cost three typed commands, ask for a second approval only when delivery has something new to approve, and stop requiring the package name on approvals.
