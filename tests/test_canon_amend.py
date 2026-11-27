@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -232,3 +233,78 @@ def test_set_state_starts_from_the_template_in_a_new_project(git_repo):
     drafted = package.dir_for(git_repo, "x") / "canon" / "index.md"
     assert canon.entry(canon.load_index(drafted), "DESIGN.md").state == "present"
     assert not project.paths(git_repo).index.exists()
+
+
+# --- starting points: what each document held when the package's draft of it was started ---
+
+DOCUMENTS = {"index.md", "PRODUCT.md", "ARCHITECTURE.md", "SECURITY.md", "EXPERIENCE.md", "DESIGN.md",
+             "ACCESSIBILITY.md", "PRIVACY.md"}
+
+
+def _sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_adoption_records_every_document_at_create(initialized):
+    canon_dir = project.paths(initialized).canon
+    (canon_dir / "PRODUCT.md").write_text("# Product\n", encoding="utf-8")
+    assert run_mw(initialized, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")[0] == 0
+    baselines = package.load(initialized, "adopt").baselines
+    assert set(baselines) == DOCUMENTS
+    assert baselines["PRODUCT.md"] == _sha(canon_dir / "PRODUCT.md")
+    assert baselines["index.md"] == _sha(canon_dir / "index.md")
+    assert {baselines[f] for f in DOCUMENTS - {"PRODUCT.md", "index.md"}} == {None}
+
+
+def test_a_feature_records_nothing_at_create(feature_pkg):
+    assert package.load(feature_pkg, "export-csv").baselines == {}
+
+
+def test_declaring_twice_keeps_the_first_starting_point(feature_pkg):
+    doc = project.paths(feature_pkg).canon / "PRODUCT.md"
+    doc.write_text("# First\n", encoding="utf-8")
+    first = _sha(doc)
+    canonedit.declare_amendment(feature_pkg, "export-csv", "canon:PRODUCT.md#goals")
+    doc.write_text("# Second\n", encoding="utf-8")
+    for ref in ("canon:PRODUCT.md#success", "canon:PRODUCT.md#goals"):
+        canonedit.declare_amendment(feature_pkg, "export-csv", ref)
+    canonedit.declare_amendment(feature_pkg, "export-csv", "canon:DESIGN.md")
+    assert package.load(feature_pkg, "export-csv").baselines == {"PRODUCT.md": first, "DESIGN.md": None}
+
+
+@pytest.mark.parametrize("stage", ["draft", "shaping", "approved"])
+def test_baseline_is_recorded_in_any_open_state(feature_pkg, stage):
+    m = package.load(feature_pkg, "export-csv")
+    m.state, m.baselines = stage, {"index.md": "0" * 64}
+    package.save(feature_pkg, m)
+    canonedit.record_baseline(feature_pkg, "export-csv", "index.md")
+    assert package.load(feature_pkg, "export-csv").baselines == {
+        "index.md": _sha(project.paths(feature_pkg).index)}
+
+
+@pytest.mark.parametrize("file", ["NOPE.md", "../config.yaml", "canon:PRODUCT.md", "product.md"])
+def test_baseline_is_refused_for_an_unknown_file(feature_pkg, file):
+    code, out = run_mw(feature_pkg, "canon", "baseline", file)
+    assert code == 2 and "is not a project document" in out and "PRODUCT.md" in out, out
+    assert package.load(feature_pkg, "export-csv").baselines == {}
+
+
+def test_baseline_is_refused_once_finished(feature_pkg):
+    m = package.load(feature_pkg, "export-csv")
+    m.state = "finished"
+    package.save(feature_pkg, m)
+    with pytest.raises(GuardError, match="is finished"):
+        canonedit.record_baseline(feature_pkg, "export-csv", "PRODUCT.md")
+    m.state = "draft"
+    package.save(feature_pkg, m)
+    assert run_mw(feature_pkg, "package", "abandon", "export-csv")[0] == 0
+    code, out = run_mw(feature_pkg, "canon", "baseline", "export-csv", "PRODUCT.md")
+    assert code == 2 and "no open package named export-csv" in out, out
+
+
+@pytest.mark.parametrize("value", ["baselines: nope", "baselines:\n  PRODUCT.md: 12"])
+def test_unreadable_starting_points_are_a_clear_error(feature_pkg, value):
+    f = package.dir_for(feature_pkg, "export-csv") / "package.md"
+    f.write_text(f.read_text(encoding="utf-8").replace("baselines: {}", value), encoding="utf-8")
+    code, out = run_mw(feature_pkg, "package", "status")
+    assert code == 1 and "package.md" in out and "baselines" in out, out

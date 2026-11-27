@@ -1,4 +1,4 @@
-"""Canonical amendments and artifact states, recorded in the package."""
+"""Canonical amendments, artifact states and document starting points, recorded in the package."""
 from __future__ import annotations
 
 import shutil
@@ -27,6 +27,21 @@ def declare_amendment(root: Path, slug: str, ref: str) -> None:
     if text in m.amends:
         return
     m.amends.append(text)
+    if parsed.path not in m.baselines:  # a later section of the same file keeps the first starting point
+        m.baselines[parsed.path] = package.document_sha256(root, parsed.path)
+    package.save(root, m)
+
+
+def record_baseline(root: Path, slug: str, file: str) -> None:
+    """Take the document as it is now for the starting point of this package's draft of it."""
+    if file not in package.document_names():
+        raise GuardError("%s is not a project document: name one of %s exactly"
+                         % (file, ", ".join(package.document_names())))
+    m = package.load(root, slug)
+    if m.state not in ("draft", "shaping", "approved"):
+        raise GuardError("package %s is %s: a starting point is recorded only for an open package"
+                         % (slug, m.state))
+    m.baselines[file] = package.document_sha256(root, file)
     package.save(root, m)
 
 
@@ -66,6 +81,8 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
         # A later package that changes an artifact's state amends the index: start from the project's.
         drafted.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(str(project.index_or_template(root)), str(drafted))
+        m.baselines["index.md"] = package.document_sha256(root, "index.md")
+        package.save(root, m)
     entries = canon.load_index(drafted)
     target = canon.entry(entries, file)
     target.state = state

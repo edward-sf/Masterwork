@@ -52,6 +52,7 @@ CASES = {
                            "recorded security-engineer: reviewed"),
     "canon-set-state": (("canon", "set-state"), ("DESIGN.md", "present"), (), None, "DESIGN.md: present"),
     "canon-amend": (("canon", "amend"), (SECTION,), (), None, "amends %s" % SECTION),
+    "canon-baseline": (("canon", "baseline"), ("DESIGN.md",), (), None, "DESIGN.md: starting point recorded"),
     "escalation-open": (("escalation", "open"), (),
                         ("--roles", "visual-designer", "--artifacts", "canon:DESIGN.md", "--question", "q"),
                         None, "E-001"),

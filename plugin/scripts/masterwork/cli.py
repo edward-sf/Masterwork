@@ -91,6 +91,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sset.add_argument("--escalation")
     amend = cn_sub.add_parser("amend", help="declare a canonical section this package amends")
     _named(amend, "ref")
+    base = cn_sub.add_parser("baseline", help="record a document as it is now as the draft's starting point")
+    _named(base, "file")
     return parser
 
 
@@ -209,6 +211,10 @@ def _canon(args: argparse.Namespace, root: Path) -> int:
         file, new_state = words
         canonedit.set_state(root, slug, file, new_state, reason=args.reason, escalation_id=args.escalation)
         print("%s: %s" % (file, new_state))
+    elif args.action == "baseline":
+        (file,) = words
+        canonedit.record_baseline(root, slug, file)
+        print("%s: starting point recorded" % file)
     else:
         (ref,) = words
         canonedit.declare_amendment(root, slug, ref)

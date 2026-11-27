@@ -6,7 +6,7 @@ import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from . import GuardError, MasterworkError, briefs, canon, frontmatter, project
 
@@ -15,7 +15,7 @@ SCHEMA_VERSION = 2
 SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,48}$"
 TEMPLATES = project.TEMPLATES / "package"
 SCREENERS = ("security-engineer", "privacy-engineer")
-KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends",
+KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends", "baselines",
              "screening", "escalations", "approved_spec_sha256", "tracker")
 
 
@@ -41,6 +41,8 @@ class Manifest:
     owner: Optional[str] = None
     brief: Optional[str] = None
     amends: List[str] = field(default_factory=list)
+    # What each project document held when this package's draft of it was started: its hash, or None if absent.
+    baselines: Dict[str, Optional[str]] = field(default_factory=dict)
     screening: dict = field(default_factory=dict)
     escalations: List[Escalation] = field(default_factory=list)
     approved_spec_sha256: Optional[str] = None
@@ -73,10 +75,13 @@ def _parse(text: str, slug: str) -> Manifest:
     for key in ("slug", "title", "kind", "state"):
         if not isinstance(meta.get(key), str):
             raise MasterworkError("package.md: missing or invalid '%s' (package %s)" % (key, slug))
+    baselines = meta.get("baselines") or {}
+    if not isinstance(baselines, dict) or any(v is not None and not isinstance(v, str) for v in baselines.values()):
+        raise MasterworkError("package.md: baselines must map each document to its hash or null (package %s)" % slug)
     return Manifest(
         schema_version=meta.get("schema_version", 1), slug=meta["slug"], title=meta["title"],
         kind=meta["kind"], state=meta["state"], owner=meta.get("owner"),
-        brief=meta.get("brief"), amends=list(meta.get("amends") or []),
+        brief=meta.get("brief"), amends=list(meta.get("amends") or []), baselines=dict(baselines),
         screening=dict(meta.get("screening") or {}), escalations=esc,
         approved_spec_sha256=meta.get("approved_spec_sha256"),
         tracker=dict(meta.get("tracker") or {}), body=body)
@@ -154,7 +159,7 @@ def save(root: Path, m: Manifest) -> None:
     values = {
         "schema_version": m.schema_version, "slug": m.slug, "title": m.title, "kind": m.kind,
         "state": m.state, "owner": m.owner, "brief": m.brief, "amends": list(m.amends),
-        "screening": dict(m.screening),
+        "baselines": dict(m.baselines), "screening": dict(m.screening),
         "escalations": [{"id": e.id, "class": e.klass, "roles": list(e.roles),
                          "artifacts": list(e.artifacts), "question": e.question,
                          "positions": list(e.positions), "status": e.status,
@@ -179,6 +184,17 @@ def spec_sha256(root: Path, slug: str) -> str:
     if not spec.is_file():
         raise MasterworkError("package %s has no spec.md" % slug)
     return hashlib.sha256(spec.read_bytes()).hexdigest()
+
+
+def document_names() -> List[str]:
+    """The project documents a package can draft: the index and each file the plugin's own index lists."""
+    return ["index.md"] + [e.file for e in canon.load_index(project.TEMPLATES / "canon" / "index.md")]
+
+
+def document_sha256(root: Path, file: str) -> Optional[str]:
+    """The hash of the project's masterwork/canon/<file> as it is now, or None if there is no such file."""
+    document = project.paths(root).canon / file
+    return hashlib.sha256(document.read_bytes()).hexdigest() if document.is_file() else None
 
 
 def _privacy_not_applicable(index: Path) -> bool:
@@ -215,11 +231,13 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
                                     "templates/package/package.md")
         for name in ("spec.md", "decision-log.md"):
             (pdir / name).write_text((TEMPLATES / name).read_text(encoding="utf-8"), encoding="utf-8")
-        if kind == "adoption":
+        baselines: Dict[str, Optional[str]] = {}
+        if kind == "adoption":  # an adoption drafts every document, so each starting point is now
+            baselines = {name: document_sha256(root, name) for name in document_names()}
             (pdir / "canon").mkdir()
             (pdir / "canon" / "index.md").write_text(index.read_text(encoding="utf-8"), encoding="utf-8")
         m = Manifest(schema_version=SCHEMA_VERSION, slug=slug, title=title, kind=kind, state="draft",
-                     owner=owner, brief=brief, screening=screening, body=body)
+                     owner=owner, brief=brief, baselines=baselines, screening=screening, body=body)
         save(root, m)
         if brief is not None:
             briefs.set_status(root, brief, "taken", package=slug)  # last: nothing in here can fail after it

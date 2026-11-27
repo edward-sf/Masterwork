@@ -33,6 +33,27 @@ def _refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
                                  % current.relative_to(root))
 
 
+def _refuse_changed(root: Path, m: package.Manifest, drafts: Iterable[Path]) -> None:
+    """Refuse to replace a document that no longer is what this package's draft of it started from.
+
+    A draft with no recorded starting point may only create a document.
+    """
+    known, problems = package.document_names(), []
+    for name in (f.name for f in drafts):
+        if package.document_sha256(root, name) == m.baselines.get(name):  # unrecorded means absent
+            continue
+        if name in known:
+            problems.append("masterwork/canon/%s changed since this package's draft of it was started. Have its "
+                            "owning Role redo the draft on top of the current document, show the human, then run "
+                            "mw canon baseline %s %s" % (name, m.slug, name))
+        else:
+            problems.append("masterwork/canon/%s is not a project document, so a draft cannot replace it: remove "
+                            "%s, then ask to finish again"
+                            % (name, (package.dir_for(root, m.slug) / "canon" / name).relative_to(root).as_posix()))
+    if problems:
+        raise GuardError("; ".join(problems))
+
+
 def _kebab(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
 
@@ -173,6 +194,7 @@ def finish(root: Path, slug: str) -> Result:
     first = bool(canon_drafts or adr_texts) and not project.is_initialized(root)
     setup = [p.config, p.index, p.decisions] if first else []
     _refuse_symlinks(root, [*setup, *(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
+    _refuse_changed(root, m, canon_drafts)  # after the link check, so no link is read through
 
     before: Dict[Path, Optional[bytes]] = {}  # every file about to be written, in order, with its old bytes
 

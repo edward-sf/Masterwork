@@ -203,6 +203,7 @@ def _failing_write(monkeypatch, destination):
 def test_a_failed_write_puts_every_file_back_and_keeps_the_package_open(approved_feature, monkeypatch):
     root = approved_feature
     (paths(root).canon / "PRODUCT.md").write_bytes(b"old product\r\n")
+    canonedit.record_baseline(root, SLUG, "PRODUCT.md")
     write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
     write_drafted_canon(root, SLUG, "SECURITY.md", "# Security\n")
     before = files_under_masterwork(root)
@@ -258,6 +259,7 @@ def test_a_failed_state_change_in_the_archive_leaves_the_package_readable(approv
 def test_a_file_that_cannot_be_put_back_is_named(approved_feature, monkeypatch):
     root = approved_feature
     (paths(root).canon / "PRODUCT.md").write_bytes(b"old product\n")
+    canonedit.record_baseline(root, SLUG, "PRODUCT.md")
     write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
     _failing_write(monkeypatch, paths(root).canon / "PRODUCT.md")
 
@@ -391,6 +393,140 @@ def test_finish_refuses_a_drafted_removal_of_a_dangerous_artifact(approved_featu
     with pytest.raises(GuardError, match="SECURITY.md not applicable.*mw package amend"):
         finish.finish(root, SLUG)
     assert files_under_masterwork(root) == before
+    assert_still_open(root)
+
+
+# --- finishing never silently overwrites a change it did not make ---
+
+CHANGED = ("masterwork/canon/%s changed since this package's draft of it was started. Have its owning Role redo "
+           "the draft on top of the current document, show the human, then run mw canon baseline %s %s")
+
+
+def _document(root, name, text="# As it was\n"):
+    doc = paths(root).canon / name
+    doc.write_text(text, encoding="utf-8")
+    return doc
+
+
+def _declared_draft(root, name="PRODUCT.md", slug=SLUG, section="goals"):
+    canonedit.declare_amendment(root, slug, "canon:%s#%s" % (name, section))
+    write_drafted_canon(root, slug, name, "# Drafted by %s\n" % slug)
+
+
+def _refused_as_changed(root, *names, slug=SLUG):
+    before = files_under_masterwork(root)
+    expected = "; ".join(CHANGED % (n, slug, n) for n in names)
+    assert run_mw(root, "package", "finish", slug) == (2, "refused: %s\n" % expected)
+    assert files_under_masterwork(root) == before
+    assert_still_open(root, slug)
+
+
+def test_finish_refuses_a_document_changed_since_the_draft_started(feature_pkg):
+    root = feature_pkg
+    doc = _document(root, "PRODUCT.md")
+    _declared_draft(root)
+    write_adr(root, SLUG)
+    _approve_to_approved(root)
+    doc.write_text(doc.read_text(encoding="utf-8") + "the user's own line\n", encoding="utf-8")
+    _refused_as_changed(root, "PRODUCT.md")
+    assert not any(paths(root).decisions.iterdir())
+
+
+@pytest.mark.parametrize("since", ["created", "deleted"])
+def test_finish_refuses_a_document_created_or_deleted_since(feature_pkg, since):
+    root = feature_pkg
+    if since == "deleted":
+        _document(root, "PRODUCT.md")
+    _declared_draft(root)
+    _approve_to_approved(root)
+    if since == "created":
+        _document(root, "PRODUCT.md", "# Made meanwhile\n")
+    else:
+        (paths(root).canon / "PRODUCT.md").unlink()
+    _refused_as_changed(root, "PRODUCT.md")
+
+
+def test_finish_names_every_changed_document_in_one_refusal(feature_pkg):
+    root = feature_pkg
+    for name in ("ARCHITECTURE.md", "PRODUCT.md"):
+        _declared_draft(root, name)
+    _approve_to_approved(root)
+    for name in ("ARCHITECTURE.md", "PRODUCT.md"):
+        _document(root, name)
+    _refused_as_changed(root, "ARCHITECTURE.md", "PRODUCT.md")
+
+
+def test_second_package_to_finish_is_stopped_by_the_first(initialized):
+    root = initialized
+    _document(root, "PRODUCT.md")
+    for slug, section in (("one", "goals"), ("two", "success")):
+        _create(root, slug)
+        _declared_draft(root, slug=slug, section=section)
+        _approve_to_approved(root, slug)
+    finish.finish(root, "one")
+    _refused_as_changed(root, "PRODUCT.md", slug="two")
+    assert (paths(root).canon / "PRODUCT.md").read_text(encoding="utf-8") == "# Drafted by one\n"
+
+
+def test_recording_the_new_starting_point_lets_finish_go_on(feature_pkg):
+    root = feature_pkg
+    doc = _document(root, "PRODUCT.md")
+    _declared_draft(root)
+    _approve_to_approved(root)
+    doc.write_text("# Changed by the user\n", encoding="utf-8")
+    _refused_as_changed(root, "PRODUCT.md")
+    write_drafted_canon(root, SLUG, "PRODUCT.md", "# Changed by the user\nAnd by the package\n")
+    assert run_mw(root, "canon", "baseline", SLUG, "PRODUCT.md") == (0, "PRODUCT.md: starting point recorded\n")
+    code, out = run_mw(root, "package", "finish", SLUG)
+    assert code == 0, out
+    assert doc.read_text(encoding="utf-8") == "# Changed by the user\nAnd by the package\n"
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_a_draft_with_no_starting_point_is_refused_when_its_document_exists(feature_pkg, exists):
+    root = feature_pkg
+    if exists:
+        _document(root, "ARCHITECTURE.md")
+    write_drafted_canon(root, SLUG, "ARCHITECTURE.md", "# Never declared\n")
+    _approve_to_approved(root)
+    if exists:
+        _refused_as_changed(root, "ARCHITECTURE.md")
+    else:
+        finish.finish(root, SLUG)
+        assert (paths(root).canon / "ARCHITECTURE.md").read_text(encoding="utf-8") == "# Never declared\n"
+
+
+def test_the_drafted_index_is_protected_too(feature_pkg):
+    root = feature_pkg
+    canonedit.set_state(root, SLUG, "DESIGN.md", "present")
+    assert package.load(root, SLUG).baselines == {"index.md": package.document_sha256(root, "index.md")}
+    _approve_to_approved(root)
+    index = paths(root).index
+    index.write_text(index.read_text(encoding="utf-8") + "\nA note of the user's.\n", encoding="utf-8")
+    _refused_as_changed(root, "index.md")
+
+
+def test_a_redrafted_index_starts_from_the_current_one(feature_pkg):
+    root = feature_pkg
+    canonedit.set_state(root, SLUG, "DESIGN.md", "present")
+    index = paths(root).index
+    index.write_text(index.read_text(encoding="utf-8") + "\nA note of the user's.\n", encoding="utf-8")
+    (package.dir_for(root, SLUG) / "canon" / "index.md").unlink()
+    canonedit.set_state(root, SLUG, "DESIGN.md", "present")
+    _approve_to_approved(root)
+    finish.finish(root, SLUG)
+    assert "A note of the user's." in index.read_text(encoding="utf-8")
+
+
+def test_a_stray_draft_over_a_file_of_the_users_says_to_remove_the_draft(feature_pkg):
+    root = feature_pkg
+    mine = _document(root, "NOTES.md", "mine\n")
+    write_drafted_canon(root, SLUG, "NOTES.md", "theirs\n")
+    _approve_to_approved(root)
+    code, out = run_mw(root, "package", "finish", SLUG)
+    assert code == 2 and "masterwork/canon/NOTES.md is not a project document" in out, out
+    assert "remove .masterwork/packages/export-csv/canon/NOTES.md" in out and "mw canon baseline" not in out
+    assert mine.read_text(encoding="utf-8") == "mine\n"
     assert_still_open(root)
 
 
