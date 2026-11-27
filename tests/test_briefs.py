@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import GuardError, briefs, deliver, gitops, hooks, package
+from masterwork import GuardError, briefs, deliver, gitops, package
 from masterwork import escalation
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
@@ -14,10 +14,6 @@ FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 @pytest.fixture(autouse=True)
 def _roster(monkeypatch):
     monkeypatch.setattr(escalation, "ROSTER_PATH", FIXTURE)
-
-
-def prompt(root, text):
-    hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": str(root)})
 
 
 def test_create_and_list(initialized):
@@ -95,7 +91,6 @@ def test_abandon_returns_brief_to_proposed(initialized):
     code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
                        "--title", "Export", "--brief", b.id)
     assert code == 0, out
-    prompt(initialized, "/masterwork:abandon-package export-csv")
     deliver.abandon(initialized, "export-csv")
     got = briefs.list_all(initialized)[0]
     assert (got.status, got.package) == ("proposed", None)
@@ -169,7 +164,6 @@ def test_abandon_with_missing_brief_completes_and_warns(initialized):
                        "--title", "Export", "--brief", b.id)
     assert code == 0, out
     b.path.unlink()
-    prompt(initialized, "/masterwork:abandon-package export-csv")
     code, out = run_mw(initialized, "package", "abandon", "export-csv")
     assert code == 0, out
     assert "warning: brief B-0001 not found; its status was not updated" in out

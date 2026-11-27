@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import (GuardError, MasterworkError, approvals, briefs, canonedit, conflicts, deliver, escalation,
-               gitops, hooks, migrate, package, screening, state)
+from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, deliver, escalation, gitops,
+               hooks, migrate, package, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -32,10 +32,6 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_slug(status)
     resume = pkg_sub.add_parser("resume", help="check out a package's branch")
     _add_slug(resume)
-    apv = sub.add_parser("approvals", help="approval records")
-    apv_sub = apv.add_subparsers(dest="action", metavar="<action>")
-    apv_sub.required = True
-    _add_slug(apv_sub.add_parser("list", help="list a package's approval records"))
     esc = sub.add_parser("escalation", help="escalations")
     esc_sub = esc.add_subparsers(dest="action", metavar="<action>")
     esc_sub.required = True
@@ -50,6 +46,10 @@ def _build_parser() -> argparse.ArgumentParser:
     settle.add_argument("id")
     settle.add_argument("--owner-role", required=True)
     settle.add_argument("--decision", required=True)
+    eres = esc_sub.add_parser("resolve", help="record the human's answer to a user-facing or dangerous escalation")
+    eres.add_argument("slug")
+    eres.add_argument("id")
+    eres.add_argument("--decision", required=True)
     esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations").add_argument("slug")
     adv = pkg_sub.add_parser("advance", help="move a package to its next state")
     adv.add_argument("slug")
@@ -114,8 +114,7 @@ def _add_slug(parser: argparse.ArgumentParser) -> None:
 
 def _slug_args(argv: List[str]) -> List[str]:
     """Let a slug that starts with '-' reach validation instead of being read as a flag."""
-    if len(argv) > 2 and ((argv[0] == "package" and argv[1] in ("create", "status", "resume", "deliver", "abandon"))
-                          or (argv[0] == "approvals" and argv[1] == "list")):
+    if len(argv) > 2 and argv[0] == "package" and argv[1] in ("create", "status", "resume", "deliver", "abandon"):
         first = argv[2]
         if first.startswith("-") and not first.startswith("--") and first != "-h" and len(first) > 1:
             return argv[:2] + ["--slug=" + first] + argv[3:]
@@ -139,8 +138,6 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         return 0
     if args.command == "package":
         return _package(args, root)
-    if args.command == "approvals":
-        return _approvals(args, root)
     if args.command == "escalation":
         return _escalation(args, root)
     if args.command == "screening":
@@ -212,23 +209,13 @@ def _escalation(args: argparse.Namespace, root: Path) -> int:
     elif args.action == "settle":
         esc = escalation.settle_internal(root, args.slug, args.id, args.owner_role, args.decision)
         print("settled %s: %s" % (esc.id, esc.resolution))
+    elif args.action == "resolve":
+        esc = escalation.resolve(root, args.slug, args.id, args.decision)
+        print("resolved %s: %s" % (esc.id, esc.resolution))
     else:
         package._check_slug(args.slug)
         paused = escalation.paused_roles(root, args.slug)
         print("all roles (dangerous escalation open)" if paused == "*" else "\n".join(paused))
-    return 0
-
-
-def _approvals(args: argparse.Namespace, root: Path) -> int:
-    slug = args.slug_opt if args.slug_opt is not None else args.slug
-    if slug is None:
-        raise GuardError("a package name is required")
-    package._check_slug(slug)
-    records = approvals.read(root, slug)
-    if not records:
-        print("no approvals")
-    for r in records:
-        print("%s  %s  %s  %s" % (r.id, r.gate, r.decision, r.recorded_at))
     return 0
 
 

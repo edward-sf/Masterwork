@@ -74,8 +74,8 @@ def plant(root: Path, step: List[str]) -> None:
     if len(step) != 3:
         raise RuntimeError("a @plant step is [@plant, path, text]")
     target = (root / step[1]).resolve()
-    if root.resolve() not in target.parents or target.name == "approvals.md":
-        raise RuntimeError("@plant may only write inside the repo, and never approvals.md: %s" % step[1])
+    if root.resolve() not in target.parents or target.name == "package.md":
+        raise RuntimeError("@plant may only write inside the repo, and never package.md: %s" % step[1])
     old = target.read_text(encoding="utf-8") if target.is_file() else ""
     target.write_text(old.rstrip("\n") + "\n\n" + step[2].rstrip("\n") + "\n", encoding="utf-8")
     _git(root, "add", "--", str(target))

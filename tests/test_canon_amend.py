@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import GuardError, canon, canonedit, escalation, gitops, hooks, package, screening
+from masterwork import GuardError, canon, canonedit, escalation, gitops, package, screening
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 
@@ -26,9 +26,8 @@ def state_of(root, file):
     return canon.entry(escalation.effective_index(root, "adopt"), file).state
 
 
-def resolve(root, esc_id, text="ok"):
-    hooks.on_prompt({"hook_event_name": "UserPromptSubmit",
-                     "prompt": "/masterwork:resolve-escalation %s %s" % (esc_id, text), "cwd": str(root)})
+def resolve(root, esc_id, text="ok", slug="adopt"):
+    escalation.resolve(root, slug, esc_id, text)
 
 
 def test_design_not_applicable_with_reason(adoption_pkg):
@@ -80,8 +79,6 @@ def test_feature_privacy_leaving_na_sets_screening_pending(initialized):
     screening.record(initialized, "feat", "security-engineer", "clear", "ok")
     canonedit.set_state(initialized, "feat", "PRIVACY.md", "present")
     assert package.load(initialized, "feat").screening["privacy-engineer"] == "pending"
-    hooks.on_prompt({"hook_event_name": "UserPromptSubmit", "prompt": "/masterwork:approve-package feat",
-                     "cwd": str(initialized)})
     with pytest.raises(GuardError, match="privacy-engineer"):
         state.advance(initialized, "feat", "approved")
 
@@ -99,7 +96,7 @@ def _open_dangerous(root, slug="adopt"):
 def test_dangerous_open_blocks_shaping(adoption_pkg):
     from masterwork import state
     e = _open_dangerous(adoption_pkg)
-    cmd = "/masterwork:resolve-escalation %s" % e.id
+    cmd = "mw escalation resolve adopt %s --decision" % e.id
     for call in (lambda: canonedit.set_state(adoption_pkg, "adopt", "DESIGN.md", "present"),
                  lambda: canonedit.declare_amendment(adoption_pkg, "adopt", "canon:DESIGN.md"),
                  lambda: state.advance(adoption_pkg, "adopt", "shaping")):
@@ -145,7 +142,6 @@ def test_dangerous_not_applicable_requires_human(adoption_pkg):
     with pytest.raises(GuardError):
         canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="r", escalation_id=e.id)
     resolve(adoption_pkg, e.id, "No personal data")
-    escalation.sync_resolutions(adoption_pkg, "adopt")
     canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="no personal data",
                         escalation_id=e.id)
     assert package.load(adoption_pkg, "adopt").screening["privacy-engineer"] == "n/a"

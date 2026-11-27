@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, List, Optional, Set
 
 from . import GitError, GuardError, MasterworkError, briefs, frontmatter, gitops, project
 
@@ -17,7 +16,7 @@ DELIVERY_PREFIX = "masterwork: prepare delivery of"
 TEMPLATES = project.TEMPLATES / "package"
 SCREENERS = ("security-engineer", "privacy-engineer")
 KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "base", "owner", "brief", "amends",
-             "screening", "escalations", "approved_spec_sha256", "amended_after", "tracker")
+             "screening", "escalations", "approved_spec_sha256", "tracker")
 
 
 @dataclass
@@ -30,7 +29,6 @@ class Escalation:
     status: str = "open"
     resolution: Optional[str] = None
     positions: List[str] = field(default_factory=list)
-    opened_after: Optional[str] = None
 
 
 @dataclass
@@ -47,7 +45,6 @@ class Manifest:
     screening: dict = field(default_factory=dict)
     escalations: List[Escalation] = field(default_factory=list)
     approved_spec_sha256: Optional[str] = None
-    amended_after: Optional[str] = None
     tracker: dict = field(default_factory=dict)
     body: str = ""
 
@@ -73,7 +70,7 @@ def _parse(text: str, slug: str) -> Manifest:
             id=e.get("id"), klass=e.get("class"), roles=list(e.get("roles") or []),
             artifacts=list(e.get("artifacts") or []), question=e.get("question"),
             status=e.get("status", "open"), resolution=e.get("resolution"),
-            positions=[str(x) for x in e.get("positions") or []], opened_after=e.get("opened_after")))
+            positions=[str(x) for x in e.get("positions") or []]))
     for key in ("slug", "title", "kind", "state", "base"):
         if not isinstance(meta.get(key), str):
             raise MasterworkError("package.md: missing or invalid '%s' (package %s)" % (key, slug))
@@ -82,7 +79,7 @@ def _parse(text: str, slug: str) -> Manifest:
         kind=meta["kind"], state=meta["state"], base=meta["base"], owner=meta.get("owner"),
         brief=meta.get("brief"), amends=list(meta.get("amends") or []),
         screening=dict(meta.get("screening") or {}), escalations=esc,
-        approved_spec_sha256=meta.get("approved_spec_sha256"), amended_after=meta.get("amended_after"),
+        approved_spec_sha256=meta.get("approved_spec_sha256"),
         tracker=dict(meta.get("tracker") or {}), body=body)
 
 
@@ -102,10 +99,9 @@ def save(root: Path, m: Manifest) -> None:
         "escalations": [{"id": e.id, "class": e.klass, "roles": list(e.roles),
                          "artifacts": list(e.artifacts), "question": e.question,
                          "positions": list(e.positions), "status": e.status,
-                         "resolution": e.resolution, "opened_after": e.opened_after}
+                         "resolution": e.resolution}
                         for e in m.escalations],
-        "approved_spec_sha256": m.approved_spec_sha256,
-        "amended_after": m.amended_after, "tracker": dict(m.tracker)}
+        "approved_spec_sha256": m.approved_spec_sha256, "tracker": dict(m.tracker)}
     meta = {k: values[k] for k in KEY_ORDER}
     f = dir_for(root, m.slug) / "package.md"
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -115,36 +111,8 @@ def save(root: Path, m: Manifest) -> None:
 def require_shaping(m: Manifest) -> None:
     """Shaping changes (screening, artifact states, amendments, escalations) need draft or shaping."""
     if m.state not in ("draft", "shaping"):
-        raise GuardError("package %s is %s, so shaping changes are closed; raise an amendment with "
-                         "/masterwork:amend-package %s" % (m.slug, m.state, m.slug))
-
-
-def human_resolutions(root: Path, m: Manifest) -> Dict[str, str]:
-    """Open escalations that a valid human `escalation:<id>` approval has settled, as {id: decision}.
-
-    Valid means the approval comes after the escalation was opened (`opened_after`). This is the only
-    place that rule lives; callers decide whether to apply it in memory or to save it.
-    """
-    from . import approvals  # approvals imports this module
-    records = approvals.read(root, m.slug)
-    found = {}
-    for esc in m.escalations:
-        if esc.status != "open":
-            continue
-        floor = int(esc.opened_after[2:]) if esc.opened_after else 0
-        rec = approvals.latest([r for r in records if int(r.id[2:]) > floor], "escalation:%s" % esc.id)
-        if rec is not None:
-            found[esc.id] = rec.decision
-    return found
-
-
-def with_resolutions(root: Path, m: Manifest) -> Manifest:
-    """Apply human resolutions to `m` in memory only: nothing is saved or committed."""
-    found = human_resolutions(root, m)
-    for esc in m.escalations:
-        if esc.id in found:
-            esc.status, esc.resolution = "resolved", found[esc.id]
-    return m
+        raise GuardError("package %s is %s, so shaping changes are closed; amend the package with "
+                         "mw package amend %s --reason '<why>'" % (m.slug, m.state, m.slug))
 
 
 def spec_sha256(root: Path, slug: str) -> str:
@@ -152,64 +120,6 @@ def spec_sha256(root: Path, slug: str) -> str:
     if not spec.is_file():
         raise MasterworkError("package %s has no spec.md" % slug)
     return hashlib.sha256(spec.read_bytes()).hexdigest()
-
-
-PUBLISHED_DIRS = ("adrs", "canon")  # the package folders whose drafts delivery publishes
-
-
-def has_drafts(root: Path, slug: str) -> bool:
-    """Whether the package's canon/ or adrs/ holds anything at all: a file, folder, link or hidden file.
-
-    A missing or empty folder holds nothing. Symbolic links are never followed, so a link or a file
-    standing in for either folder counts too.
-    """
-    for name in PUBLISHED_DIRS:
-        path = dir_for(root, slug) / name
-        try:
-            if path.is_symlink():
-                return True
-            if path.is_dir():
-                if next(path.iterdir(), None) is not None:
-                    return True
-            elif path.exists():
-                return True
-        except OSError as exc:
-            raise MasterworkError("cannot read %s: %s" % (path.relative_to(root), exc))
-    return False
-
-
-def delivery_sha256(root: Path, slug: str) -> str:
-    """SHA-256 over the relative paths and bytes of the package's canon/ and adrs/, in path order.
-
-    A missing folder counts as empty. Symbolic links are never followed: a link contributes its
-    target path. Each field is length-prefixed, so different trees cannot produce the same input.
-    """
-    pdir = dir_for(root, slug)
-    entries = []
-    pending = [pdir / name for name in PUBLISHED_DIRS]
-    while pending:
-        path = pending.pop()
-        try:
-            if path.is_symlink():
-                kind, data = b"link", os.fsencode(os.readlink(str(path)))
-            elif path.is_dir():
-                pending.extend(path.iterdir())
-                continue
-            elif path.is_file():
-                kind, data = b"file", path.read_bytes()
-            elif path.exists():
-                kind, data = b"other", b""
-            else:
-                continue
-        except OSError as exc:
-            raise MasterworkError("cannot read %s: %s" % (path.relative_to(root), exc))
-        entries.append((os.fsencode(path.relative_to(pdir).as_posix()), kind, data))
-    digest = hashlib.sha256()
-    for entry in sorted(entries):
-        for part in entry:
-            digest.update(b"%d:" % len(part))
-            digest.update(part)
-    return digest.hexdigest()
 
 
 def _privacy_state(root: Path, base: str) -> Optional[str]:
@@ -359,13 +269,6 @@ def resume(root: Path, slug: str) -> Manifest:
     return load(root, slug)
 
 
-def _approvals_count(root: Path, slug: str) -> int:
-    f = dir_for(root, slug) / "approvals.md"
-    if not f.is_file():
-        return 0
-    return len(re.findall(r"^## ", f.read_text(encoding="utf-8"), re.M))
-
-
 def _list_line(slug: str, state: str, kind: str, title: str) -> str:
     return "%s  %s  %s  %s" % (slug, state, kind, title)
 
@@ -393,7 +296,7 @@ def describe(root: Path, slug: Optional[str]) -> str:
         if not branches:
             return "no packages"
         return "\n".join(_describe_branch(root, b) for b in branches)
-    m = with_resolutions(root, load(root, slug))
+    m = load(root, slug)
     open_esc = [e for e in m.escalations if e.status == "open"]
     lines = [
         "%s: %s" % (m.slug, m.title),
@@ -405,5 +308,4 @@ def describe(root: Path, slug: Optional[str]) -> str:
     ]
     lines.extend("  %s [%s] %s" % (e.id, e.klass, e.question) for e in open_esc)
     lines.append("amends: %s" % (", ".join(m.amends) or "none"))
-    lines.append("approvals: %d" % _approvals_count(root, slug))
     return "\n".join(lines)

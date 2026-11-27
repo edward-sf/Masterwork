@@ -12,4 +12,4 @@ except Exception:  # a hook must never crash Claude Code
     hooks = None
 
 if __name__ == "__main__":
-    sys.exit(0 if hooks is None else hooks.run_entry(hooks.on_session_start, None, "SessionStart"))
+    sys.exit(0 if hooks is None else hooks.run_entry(hooks.on_session_start))

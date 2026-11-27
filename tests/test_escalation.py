@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import GuardError, MasterworkError, canon, escalation, gitops, hooks, package
+from masterwork import GuardError, MasterworkError, canon, escalation, gitops, package
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 TEMPLATE_INDEX = Path(__file__).parent.parent / "plugin" / "templates" / "canon" / "index.md"
@@ -142,14 +142,46 @@ def test_settle_unknown_or_resolved(feature_pkg):
         escalation.settle_internal(feature_pkg, "export-csv", e.id, "technical-architect", "y")
 
 
-def test_human_resolution_via_approval(feature_pkg):
-    e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", [])
-    hooks.on_prompt({"hook_event_name": "UserPromptSubmit",
-                     "prompt": f"/masterwork:resolve-escalation {e.id} Accessible palette", "cwd": str(feature_pkg)})
-    assert escalation.sync_resolutions(feature_pkg, "export-csv") == ["E-001"]
-    assert package.load(feature_pkg, "export-csv").escalations[0].resolution == "Accessible palette"
-    assert gitops.is_clean(feature_pkg)
-    assert escalation.sync_resolutions(feature_pkg, "export-csv") == []
+def _user_facing_card(root):
+    return escalation.open(root, "export-csv", ["visual-designer", "accessibility-specialist"],
+                           ["canon:DESIGN.md#palette"], "Keep the flag?",
+                           ["visual-designer: keep it", "accessibility-specialist: drop it"])
+
+
+def test_resolve_records_the_humans_answer(feature_pkg):
+    e = _user_facing_card(feature_pkg)
+    done = escalation.resolve(feature_pkg, "export-csv", e.id, "  keep   the flag ")
+    assert (done.status, done.resolution) == ("resolved", "keep the flag")
+    card = package.load(feature_pkg, "export-csv").escalations[0]
+    assert (card.status, card.resolution) == ("resolved", "keep the flag")
+    log = (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text()
+    block = log[log.index("## E-001 resolved"):]
+    assert "- Decided by: human\n" in block and "- Decision: keep the flag\n" in block
+    assert block.split("- Dissent:\n")[1].splitlines() == [
+        "  - visual-designer: keep it", "  - accessibility-specialist: drop it"]
+
+
+def test_resolve_refuses_an_internal_card(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:ARCHITECTURE.md"], "q", [])
+    with pytest.raises(GuardError, match="mw escalation settle"):
+        escalation.resolve(feature_pkg, "export-csv", e.id, "yes")
+    assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
+
+
+def test_resolve_refuses_an_empty_answer_and_a_closed_card(feature_pkg):
+    e = _user_facing_card(feature_pkg)
+    with pytest.raises(GuardError, match="a decision is required"):
+        escalation.resolve(feature_pkg, "export-csv", e.id, "")
+    escalation.resolve(feature_pkg, "export-csv", e.id, "yes")
+    with pytest.raises(GuardError, match="already resolved"):
+        escalation.resolve(feature_pkg, "export-csv", e.id, "no")
+    assert package.load(feature_pkg, "export-csv").escalations[0].resolution == "yes"
+
+
+def test_cli_escalation_resolve(feature_pkg):
+    _user_facing_card(feature_pkg)
+    assert run_mw(feature_pkg, "escalation", "resolve", "export-csv", "E-001",
+                  "--decision", "yes") == (0, "resolved E-001: yes\n")
 
 
 def test_paused_roles(feature_pkg):
@@ -202,37 +234,15 @@ def test_settle_refuses_dangerous(feature_pkg):
         escalation.settle_internal(feature_pkg, "export-csv", e.id, "security-engineer", "x")
 
 
-def test_sync_without_approval_returns_empty(feature_pkg):
-    escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
-    assert escalation.sync_resolutions(feature_pkg, "export-csv") == []
-    assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
-
-
-def _resolve(root, esc_id, text="ok"):
-    hooks.on_prompt({"hook_event_name": "UserPromptSubmit",
-                     "prompt": f"/masterwork:resolve-escalation {esc_id} {text}", "cwd": str(root)})
-
-
 def test_resolved_escalation_unpauses(feature_pkg):
     e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
-    _resolve(feature_pkg, e.id)
-    escalation.sync_resolutions(feature_pkg, "export-csv")
+    escalation.resolve(feature_pkg, "export-csv", e.id, "ok")
     assert escalation.paused_roles(feature_pkg, "export-csv") == []
 
 
 def test_internal_escalation_pauses_nobody(feature_pkg):
     escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:ARCHITECTURE.md"], "q", [])
     assert escalation.paused_roles(feature_pkg, "export-csv") == []
-
-
-def test_prerecorded_approval_does_not_resolve_new_escalation(feature_pkg):
-    _resolve(feature_pkg, "E-001", "sneaky")
-    e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
-    assert e.opened_after == "A-001"
-    assert escalation.sync_resolutions(feature_pkg, "export-csv") == []
-    _resolve(feature_pkg, "E-001", "real")
-    assert escalation.sync_resolutions(feature_pkg, "export-csv") == ["E-001"]
-    assert package.load(feature_pkg, "export-csv").escalations[0].resolution == "real"
 
 
 def test_positions_stored_single_line(feature_pkg):
@@ -254,29 +264,6 @@ def test_cli_paused_lists_roles(feature_pkg):
            "--artifacts", "canon:DESIGN.md#palette", "--question", "q")
     code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
     assert code == 0 and out.split() == ["accessibility-specialist", "visual-designer"]
-
-
-def test_resolution_visible_before_sync(feature_pkg):
-    e = escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", [])
-    assert "visual-designer" in escalation.paused_roles(feature_pkg, "export-csv")
-    _resolve(feature_pkg, e.id, "Accessible palette")
-    assert escalation.paused_roles(feature_pkg, "export-csv") == []
-    assert "open escalations: 0" in package.describe(feature_pkg, "export-csv")
-    assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
-
-
-def test_dangerous_resolution_visible_before_sync(feature_pkg):
-    e = escalation.open(feature_pkg, "export-csv", ["security-engineer"], ["canon:SECURITY.md"], "q", [])
-    assert escalation.paused_roles(feature_pkg, "export-csv") == "*"
-    _resolve(feature_pkg, e.id)
-    assert escalation.paused_roles(feature_pkg, "export-csv") == []
-
-
-def test_prerecorded_approval_not_visible_as_resolution(feature_pkg):
-    _resolve(feature_pkg, "E-001", "sneaky")
-    escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
-    assert "visual-designer" in escalation.paused_roles(feature_pkg, "export-csv")
-    assert "open escalations: 1" in package.describe(feature_pkg, "export-csv")
 
 
 @pytest.mark.parametrize("ref", ["package:spec.md", "package:ghost/x.md", "package:technical-architect"])

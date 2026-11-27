@@ -124,6 +124,12 @@ def test_session_start_reports_schema_problems(initialized, monkeypatch, tmp_pat
     assert "schema_version 99" in _ctx(_start(initialized))
 
 
+def test_session_hook_exits_zero_on_garbage(tmp_path):
+    p = subprocess.run([sys.executable, str(PLUGIN / "scripts" / "hook_session.py")], input="not json",
+                       capture_output=True, text=True, cwd=str(tmp_path))
+    assert (p.returncode, p.stdout) == (0, "")
+
+
 def test_session_start_outside_repo(tmp_path):
     assert hooks.on_session_start({"hook_event_name": "SessionStart", "cwd": str(tmp_path)}) is None
 

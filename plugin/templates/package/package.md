@@ -7,4 +7,3 @@ This is the work package manifest. The frontmatter above is maintained by `mw`; 
 
 - `spec.md`: what this package proposes.
 - `decision-log.md`: decisions made along the way, and why.
-- `approvals.md`: written only by Masterwork's approval hook.

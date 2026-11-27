@@ -1,8 +1,8 @@
 """Escalations: classification, recording, and resolution.
 
 The class of an escalation is computed here from the roster and the canon index. It is never
-accepted from the caller. Dangerous and user-facing escalations are resolved only by a human,
-through an approval record; internal ones are settled by the Role that owns the artifact.
+accepted from the caller. Dangerous and user-facing escalations are resolved with the human's answer;
+internal ones are settled by the Role that owns the artifact.
 """
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ import re
 from pathlib import Path
 from typing import Dict, List, Set, Union
 
-from . import GitError, GuardError, MasterworkError, approvals, canon, frontmatter, gitops, package, project, refs
+from . import GitError, GuardError, MasterworkError, canon, frontmatter, gitops, package, project, refs
 from .package import Escalation
 
 ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
 CARD_TEMPLATE = project.TEMPLATES / "escalation-card.md"
 ARTIFACT_KINDS = ("canon", "package")
+RESOLVE_COMMAND = "mw escalation resolve %s %s --decision '<the human's answer>'"
 NEEDS_HUMAN = ("marking %s not applicable is a dangerous decision and requires a human decision: "
                "open an escalation on canon:%s and have the human resolve it")
 
@@ -119,16 +120,15 @@ def _paused(roster: dict, escalations: List[Escalation]) -> Union[List[str], str
 
 
 def paused_roles(root: Path, slug: str) -> Union[List[str], str]:
-    return _paused(load_roster(), package.with_resolutions(root, package.load(root, slug)).escalations)
+    return _paused(load_roster(), package.load(root, slug).escalations)
 
 
 def require_no_dangerous(root: Path, slug: str) -> None:
-    """A dangerous objection blocks all further shaping until a human settles it."""
-    m = package.with_resolutions(root, package.load(root, slug))
-    for e in m.escalations:
+    """A dangerous objection blocks all further shaping until the human's answer is recorded."""
+    for e in package.load(root, slug).escalations:
         if e.status == "open" and e.klass == "dangerous":
-            raise GuardError("dangerous escalation %s is open and blocks all shaping until a human settles it: "
-                             "the human types /masterwork:resolve-escalation %s <decision>" % (e.id, e.id))
+            raise GuardError("dangerous escalation %s is open and blocks all shaping until the human's answer is "
+                             "recorded: %s" % (e.id, RESOLVE_COMMAND % (slug, e.id)))
 
 
 def _log_path(root: Path, slug: str) -> Path:
@@ -183,10 +183,8 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
     number = max([int(e.id[2:]) for e in m.escalations if re.match(r"^E-\d+$", e.id or "")] + [0]) + 1
     clean = [" ".join(p.split()) for p in positions]
     clean = [p for p in clean if p]
-    records = approvals.read(root, slug)
     esc = Escalation(id="E-%03d" % number, klass=klass, roles=roles, artifacts=artifacts,
-                     question=question, status="open", resolution=None, positions=clean,
-                     opened_after=records[-1].id if records else None)
+                     question=question, status="open", resolution=None, positions=clean)
     m.escalations.append(esc)
     _append_log(root, slug, _card(esc, clean,
                                   _paused(load_roster(), m.escalations)))
@@ -204,42 +202,62 @@ def _find(m: package.Manifest, esc_id: str) -> Escalation:
     raise GuardError("no escalation %s in package %s" % (esc_id, m.slug))
 
 
-def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decision: str) -> Escalation:
-    _require_package_branch(root, slug)
-    decision = (decision or "").strip()
-    if not decision:
-        raise GuardError("a decision is required")
-    m = package.load(root, slug)
+def _open_card(m: package.Manifest, esc_id: str) -> Escalation:
     esc = _find(m, esc_id)
     if esc.status != "open":
         raise GuardError("%s is already %s" % (esc_id, esc.status))
+    return esc
+
+
+def _close(root: Path, m: package.Manifest, esc: Escalation, decided_by: str, decision: str,
+           dissent: List[str], action: str) -> Escalation:
+    """Log the decision with the positions it overrules, resolve the card, and commit both."""
+    lines = ["## %s resolved" % esc.id, "", "- Decided by: %s" % decided_by,
+             "- Decision: %s" % decision, "- Dissent:"]
+    lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
+    _append_log(root, m.slug, "\n".join(lines))
+    esc.status, esc.resolution = "resolved", decision
+    package.save(root, m)
+    gitops.commit_paths(root, [_log_path(root, m.slug), package.dir_for(root, m.slug) / "package.md"],
+                        "masterwork: %s %s %s" % (m.slug, action, esc.id))
+    return esc
+
+
+def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decision: str) -> Escalation:
+    _require_package_branch(root, slug)
+    decision = " ".join((decision or "").split())
+    if not decision:
+        raise GuardError("a decision is required")
+    m = package.load(root, slug)
+    esc = _open_card(m, esc_id)
     if esc.klass != "internal":
-        raise GuardError("%s is %s: a human decides it, with /masterwork:resolve-escalation %s <decision>"
-                         % (esc_id, esc.klass, esc_id))
+        raise GuardError("%s is %s: a human decides it. Record the human's answer with %s"
+                         % (esc_id, esc.klass, RESOLVE_COMMAND % (slug, esc_id)))
     index = template_index()
     for ref in _parse_artifacts(esc.artifacts):
         owner = _owner_of(index, ref)
         if owner != owner_role:
             raise GuardError("%s does not own %s (owner: %s)" % (owner_role, ref, owner or "none"))
     dissent = [p for p in esc.positions if not p.startswith(owner_role + ":")]
-    lines = ["## %s resolved" % esc_id, "", "- Decided by: %s" % owner_role,
-             "- Decision: %s" % " ".join(decision.split()), "- Dissent:"]
-    lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
-    _append_log(root, slug, "\n".join(lines))
-    esc.status, esc.resolution = "resolved", decision
-    package.save(root, m)
-    gitops.commit_paths(root, [_log_path(root, slug), package.dir_for(root, slug) / "package.md"],
-                        "masterwork: %s settle %s" % (slug, esc_id))
-    return esc
+    return _close(root, m, esc, owner_role, decision, dissent, "settle")
 
 
-def human_settled(records: List[approvals.Record], esc: Escalation, file: str) -> bool:
-    """True if `esc` is a resolved dangerous escalation on canon:`file` with a human record made after it opened."""
-    if esc.klass != "dangerous" or "canon:%s" % file not in esc.artifacts or esc.status != "resolved":
-        return False
-    floor = int(esc.opened_after[2:]) if esc.opened_after else 0
-    gate = "escalation:%s" % esc.id
-    return any(r.gate == gate and int(r.id[2:]) > floor for r in records)
+def resolve(root: Path, slug: str, esc_id: str, decision: str) -> Escalation:
+    """Record the human's answer to a user-facing or dangerous card. Every position stays as dissent."""
+    _require_package_branch(root, slug)
+    decision = " ".join((decision or "").split())
+    if not decision:
+        raise GuardError("a decision is required")
+    m = package.load(root, slug)
+    esc = _open_card(m, esc_id)
+    if esc.klass == "internal":
+        raise GuardError("%s is internal: the Role that owns it settles it with mw escalation settle" % esc_id)
+    return _close(root, m, esc, "human", decision, esc.positions, "resolve")
+
+
+def human_settled(esc: Escalation, file: str) -> bool:
+    """True if `esc` is a resolved dangerous escalation on canon:`file`; only a human's answer resolves one."""
+    return esc.klass == "dangerous" and "canon:%s" % file in esc.artifacts and esc.status == "resolved"
 
 
 def _not_applicable_on(root: Path, branch: str) -> Set[str]:
@@ -269,25 +287,8 @@ def unapproved_removals(root: Path, m: package.Manifest) -> List[str]:
     dangerous = {e.file for e in template_index() if e.dangerous}
     marked = {e.file for e in effective_index(root, m.slug) if e.state == "not-applicable"} & dangerous
     new = sorted(marked - _not_applicable_on(root, m.base))
-    records = approvals.read(root, m.slug) if new else []
     return ["%s (it is not marked so on base branch %s)" % (NEEDS_HUMAN % (f, f), m.base)
-            for f in new if not any(human_settled(records, e, f) for e in m.escalations)]
-
-
-def sync_resolutions(root: Path, slug: str) -> List[str]:
-    m = package.load(root, slug)
-    found = package.human_resolutions(root, m)
-    resolved = []
-    for esc in m.escalations:
-        if esc.id in found:
-            esc.status, esc.resolution = "resolved", found[esc.id]
-            resolved.append(esc.id)
-    if resolved:
-        _require_package_branch(root, slug)
-        package.save(root, m)
-        gitops.commit_paths(root, [package.dir_for(root, slug) / "package.md"],
-                            "masterwork: %s resolve %s" % (slug, ", ".join(resolved)))
-    return resolved
+            for f in new if not any(human_settled(e, f) for e in m.escalations)]
 
 
 def render_card(root: Path, slug: str, esc_id: str) -> str:

@@ -18,7 +18,7 @@ if str(SCRIPTS) not in sys.path:
 
 from masterwork import package  # noqa: E402
 
-PACKAGE_FILES = ("package.md", "approvals.md", "canon/index.md")
+PACKAGE_FILES = ("package.md", "canon/index.md")
 
 
 class View(NamedTuple):

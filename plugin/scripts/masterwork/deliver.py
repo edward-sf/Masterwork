@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from . import GuardError, MasterworkError, approvals, briefs, frontmatter, gitops, package, project, state
+from . import GuardError, MasterworkError, briefs, frontmatter, gitops, package, project, state
 from .screening import require_package_branch
 
 DELIVERY_MODES = ("pull-request", "merge-locally")
@@ -22,37 +22,10 @@ class Result:
     next_steps: str
 
 
-def _id_num(rec_id: str) -> int:
-    return int(rec_id[2:])
-
-
 def _require_clean(root: Path) -> None:
     if not gitops.is_clean(root):
         raise GuardError("the working tree has uncommitted changes: commit them first, "
                          "so none of your work is lost")
-
-
-def _require_delivery_approval(root: Path, m: package.Manifest) -> approvals.Record:
-    """Return the approval that must cover the drafts: the delivery approval, or an adoption's package approval."""
-    records = approvals.read(root, m.slug)
-    pkg = approvals.latest(records, "package")
-    internal_fix = m.kind == "bugfix" and m.approved_spec_sha256 is None
-    if m.kind == "adoption":
-        if pkg is None or pkg.decision != "approved":
-            raise GuardError("no human approval: run /masterwork:approve-package")
-        return pkg
-    if internal_fix:
-        floor = _id_num(m.amended_after) if m.amended_after else 0
-    else:
-        if pkg is None or pkg.decision != "approved":
-            raise GuardError("no human approval: run /masterwork:approve-package")
-        floor = _id_num(pkg.id)
-    rec = approvals.latest([r for r in records if _id_num(r.id) > floor], "delivery")
-    if rec is None or rec.decision != "approved":
-        raise GuardError("delivery is not approved: run /masterwork:approve-delivery%s"
-                         % (" (the package was approved again since the last delivery approval)"
-                            if approvals.latest(records, "delivery") else ""))
-    return rec
 
 
 def _refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
@@ -188,7 +161,6 @@ def deliver(root: Path, slug: str) -> Result:
     _require_clean(root)
     cfg = _config(root)
     from . import escalation
-    escalation.sync_resolutions(root, slug)
     m = package.load(root, slug)
     if m.state not in ("approved", "in_production"):
         raise GuardError("package %s is %s: only an approved or in-production package can be delivered"
@@ -198,19 +170,14 @@ def deliver(root: Path, slug: str) -> Result:
     open_esc = [e.id for e in m.escalations if e.status == "open"]
     if open_esc:
         raise GuardError("open escalation %s must be settled before delivery" % ", ".join(open_esc))
-    approval = _require_delivery_approval(root, m)
     p = project.paths(root)
     pdir = package.dir_for(root, slug)
     canon_drafts = sorted((pdir / "canon").glob("*.md"))
     _refuse_symlinks(root, [pdir / "canon", pdir / "adrs", *canon_drafts, *sorted((pdir / "adrs").glob("*.md"))])
-    if approval.delivery_sha256 != package.delivery_sha256(root, slug):
-        raise GuardError("%s approval %s does not cover the package's canon/ and adrs/ drafts as they are "
-                         "now: review them, then run /masterwork:approve-%s again"
-                         % (approval.gate, approval.id, approval.gate))
     removals = escalation.unapproved_removals(root, m)
     if removals:
-        raise GuardError("%s. First run /masterwork:amend-package %s, because escalations open only while "
-                         "a package is being shaped" % ("; ".join(removals), slug))
+        raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
+                         "while a package is being shaped" % ("; ".join(removals), slug))
     merge_locally = cfg.get("delivery", "pull-request") == "merge-locally"
     if merge_locally and not gitops.branch_exists(root, m.base):
         raise GuardError("base branch %s does not exist" % m.base)
@@ -261,9 +228,6 @@ def abandon(root: Path, slug: str) -> Optional[str]:
     require_package_branch(root, slug)
     _require_clean(root)
     m = package.load(root, slug)
-    rec = approvals.latest(approvals.read(root, slug), "abandon")
-    if rec is None or rec.decision != "abandoned":
-        raise GuardError("abandoning is not approved: run /masterwork:abandon-package %s" % slug)
     if not gitops.branch_exists(root, m.base):
         raise GuardError("base branch %s does not exist" % m.base)
     # Resolve the brief before any destructive step: once the branch is gone, a missing brief

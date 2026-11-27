@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from . import GuardError, approvals, canon, escalation, gitops, package, project, refs
+from . import GuardError, canon, escalation, gitops, package, project, refs
 from .screening import append_log, require_package_branch
 
 VALID_STATES = ("present", "not-applicable", "undecided")
@@ -37,11 +37,10 @@ def _check_human_decision(root: Path, slug: str, file: str, esc_id: Optional[str
     msg = escalation.NEEDS_HUMAN % (file, file)
     if not esc_id:
         raise GuardError(msg)
-    escalation.sync_resolutions(root, slug)
     esc = next((e for e in package.load(root, slug).escalations if e.id == esc_id), None)
     if esc is None:
         raise GuardError("no escalation %s in package %s" % (esc_id, slug))
-    if not escalation.human_settled(approvals.read(root, slug), esc, file):
+    if not escalation.human_settled(esc, file):
         raise GuardError(msg)
 
 
