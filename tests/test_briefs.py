@@ -27,6 +27,15 @@ def test_create_and_list(initialized):
     assert briefs.list_all(initialized) == [b]
 
 
+def test_brief_create_makes_the_local_folder_ignore_itself(git_repo):
+    ignore = git_repo / ".masterwork" / ".gitignore"
+    briefs.create(git_repo, "Export to CSV")
+    assert ignore.read_text() == "*\n"
+    ignore.unlink()
+    briefs.record_exploration(git_repo, [("A", "dropped: x")])
+    assert ignore.read_text() == "*\n"
+
+
 def test_ids_increment_and_list_is_sorted(initialized):
     briefs.create(initialized, "First")
     second = briefs.create(initialized, "Second")

@@ -4,10 +4,10 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
-from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, gitops, hooks,
-               migrate, package, screening, state)
+from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, hooks,
+               migrate, package, project, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -22,43 +22,39 @@ def _build_parser() -> argparse.ArgumentParser:
     pkg_sub = pkg.add_subparsers(dest="action", metavar="<action>")
     pkg_sub.required = True
     create = pkg_sub.add_parser("create", help="create a package")
-    _add_slug(create)
+    create.add_argument("slug", nargs="?")
+    create.add_argument("--slug", dest="slug_opt", help=argparse.SUPPRESS)
     create.add_argument("--kind", required=True, help="one of: %s" % ", ".join(package.KINDS))
     create.add_argument("--title", required=True)
     create.add_argument("--owner")
     create.add_argument("--brief")
-    status = pkg_sub.add_parser("status", help="list packages, or describe one")
-    _add_slug(status)
-    resume = pkg_sub.add_parser("resume", help="pick a package up again")
-    _add_slug(resume)
+    _named(pkg_sub.add_parser("status", help="describe a package, or list them all"))
+    pkg_sub.add_parser("list", help="list the open packages, marking the current one")
+    _named(pkg_sub.add_parser("resume", help="make a package the current one"))
     esc = sub.add_parser("escalation", help="escalations")
     esc_sub = esc.add_subparsers(dest="action", metavar="<action>")
     esc_sub.required = True
     eopen = esc_sub.add_parser("open", help="open an escalation and print its card")
-    eopen.add_argument("slug")
+    _named(eopen)
     eopen.add_argument("--roles", required=True, help="comma-separated Role ids")
     eopen.add_argument("--artifacts", required=True, help="comma-separated canon:/package: references")
     eopen.add_argument("--question", required=True)
     eopen.add_argument("--position", action="append", default=[], help='"role: text" (repeatable)')
     settle = esc_sub.add_parser("settle", help="settle an internal escalation as the owning Role")
-    settle.add_argument("slug")
-    settle.add_argument("id")
+    _named(settle, "E-id")
     settle.add_argument("--owner-role", required=True)
     settle.add_argument("--decision", required=True)
     eres = esc_sub.add_parser("resolve", help="record the human's answer to a user-facing or dangerous escalation")
-    eres.add_argument("slug")
-    eres.add_argument("id")
+    _named(eres, "E-id")
     eres.add_argument("--decision", required=True)
-    esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations").add_argument("slug")
-    adv = pkg_sub.add_parser("advance", help="move a package to its next state")
-    adv.add_argument("slug")
-    adv.add_argument("state")
+    _named(esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations"))
+    _named(pkg_sub.add_parser("advance", help="move a package to its next state"), "state")
     amd = pkg_sub.add_parser("amend", help="return an approved package to shaping")
-    amd.add_argument("slug")
+    _named(amd)
     amd.add_argument("--reason", required=True)
-    _add_slug(pkg_sub.add_parser("finish", help="write an approved package's drafts into the project"))
-    _add_slug(pkg_sub.add_parser("abandon", help="archive an abandoned package"))
-    pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages").add_argument("slug")
+    _named(pkg_sub.add_parser("finish", help="write an approved package's drafts into the project"))
+    _named(pkg_sub.add_parser("abandon", help="archive an abandoned package"))
+    _named(pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages"))
     brf = sub.add_parser("brief", help="feature briefs")
     brf_sub = brf.add_subparsers(dest="action", metavar="<action>")
     brf_sub.required = True
@@ -79,14 +75,9 @@ def _build_parser() -> argparse.ArgumentParser:
     scr_sub = scr.add_subparsers(dest="action", metavar="<action>")
     scr_sub.required = True
     srec = scr_sub.add_parser("record", help="record a screening outcome")
-    srec.add_argument("slug")
-    srec.add_argument("role")
-    srec.add_argument("outcome", help="clear or flagged")
-    srec.add_argument("note")
+    _named(srec, "role", "clear|flagged", "note")
     srev = scr_sub.add_parser("reviewed", help="mark a flagged screen as fully reviewed")
-    srev.add_argument("slug")
-    srev.add_argument("role")
-    srev.add_argument("note")
+    _named(srev, "role", "note")
     onb = sub.add_parser("onboarding", help="the user's onboarding marker")
     onb_sub = onb.add_subparsers(dest="action", metavar="<action>")
     onb_sub.required = True
@@ -95,25 +86,46 @@ def _build_parser() -> argparse.ArgumentParser:
     cn_sub = cn.add_subparsers(dest="action", metavar="<action>")
     cn_sub.required = True
     sset = cn_sub.add_parser("set-state", help="set an artifact state in the package's drafted index")
-    sset.add_argument("slug")
-    sset.add_argument("file")
-    sset.add_argument("state")
+    _named(sset, "file", "state")
     sset.add_argument("--reason")
     sset.add_argument("--escalation")
     amend = cn_sub.add_parser("amend", help="declare a canonical section this package amends")
-    amend.add_argument("slug")
-    amend.add_argument("ref")
+    _named(amend, "ref")
     return parser
 
 
-def _add_slug(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("slug", nargs="?")
-    parser.add_argument("--slug", dest="slug_opt", help=argparse.SUPPRESS)
+def _named(parser: argparse.ArgumentParser, *rest: str) -> None:
+    """Give a command an optional package name, followed by the words `rest`."""
+    shape = " ".join(["[<package>]", *("<%s>" % word for word in rest)])
+    parser.add_argument("words", nargs="*", default=[], metavar="word", help=shape)
+    parser.set_defaults(arity=len(rest), usage_line="%s %s" % (parser.prog, shape))
+
+
+def _name_and(words: List[str], arity: int) -> Tuple[Optional[str], List[str]]:
+    """Split a command's words into the package name, if given, and the `arity` words after it."""
+    if len(words) == arity:
+        return None, list(words)
+    if len(words) == arity + 1:
+        return words[0], list(words[1:])
+    raise ValueError("expected %d or %d words, got %d" % (arity, arity + 1, len(words)))
+
+
+def _words(args: argparse.Namespace) -> Tuple[Optional[str], List[str]]:
+    try:
+        return _name_and(args.words, args.arity)
+    except ValueError:
+        raise MasterworkError("usage: %s (with that command's options)" % args.usage_line)
+
+
+def _target(args: argparse.Namespace, root: Path) -> Tuple[str, List[str]]:
+    """The open package a command is about, and the words after its name."""
+    name, rest = _words(args)
+    return package.resolve(root, name), rest
 
 
 def _slug_args(argv: List[str]) -> List[str]:
-    """Let a slug that starts with '-' reach validation instead of being read as a flag."""
-    if len(argv) > 2 and argv[0] == "package" and argv[1] in ("create", "status", "resume", "finish", "abandon"):
+    """Let a new package's name that starts with '-' reach validation instead of being read as a flag."""
+    if len(argv) > 2 and argv[:2] == ["package", "create"]:
         first = argv[2]
         if first.startswith("-") and not first.startswith("--") and first != "-h" and len(first) > 1:
             return argv[:2] + ["--slug=" + first] + argv[3:]
@@ -127,7 +139,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         marker.write_text("", encoding="utf-8")
         print("marked this user as toured")
         return 0
-    root = gitops.toplevel(cwd) or cwd
+    root = project.find_root(cwd)
     if args.command == "migrate" and args.action == "check":
         problems = migrate.check(root)
         if problems:
@@ -179,41 +191,46 @@ def _exploration(args: argparse.Namespace, root: Path) -> int:
 
 
 def _screening(args: argparse.Namespace, root: Path) -> int:
+    slug, words = _target(args, root)
     if args.action == "record":
-        screening.record(root, args.slug, args.role, args.outcome, args.note)
-        print("recorded %s: %s" % (args.role, args.outcome))
+        role, outcome, note = words
+        screening.record(root, slug, role, outcome, note)
+        print("recorded %s: %s" % (role, outcome))
     else:
-        screening.reviewed(root, args.slug, args.role, args.note)
-        print("recorded %s: reviewed" % args.role)
+        role, note = words
+        screening.reviewed(root, slug, role, note)
+        print("recorded %s: reviewed" % role)
     return 0
 
 
 def _canon(args: argparse.Namespace, root: Path) -> int:
+    slug, words = _target(args, root)
     if args.action == "set-state":
-        canonedit.set_state(root, args.slug, args.file, args.state, reason=args.reason,
-                            escalation_id=args.escalation)
-        print("%s: %s" % (args.file, args.state))
+        file, new_state = words
+        canonedit.set_state(root, slug, file, new_state, reason=args.reason, escalation_id=args.escalation)
+        print("%s: %s" % (file, new_state))
     else:
-        canonedit.declare_amendment(root, args.slug, args.ref)
-        print("amends %s" % args.ref)
+        (ref,) = words
+        canonedit.declare_amendment(root, slug, ref)
+        print("amends %s" % ref)
     return 0
 
 
 def _escalation(args: argparse.Namespace, root: Path) -> int:
     split = lambda text: [x.strip() for x in text.split(",") if x.strip()]  # noqa: E731
+    slug, words = _target(args, root)
     if args.action == "open":
-        esc = escalation.open(root, args.slug, split(args.roles), split(args.artifacts),
+        esc = escalation.open(root, slug, split(args.roles), split(args.artifacts),
                               args.question, args.position)
-        print(escalation.render_card(root, args.slug, esc.id))
+        print(escalation.render_card(root, slug, esc.id))
     elif args.action == "settle":
-        esc = escalation.settle_internal(root, args.slug, args.id, args.owner_role, args.decision)
+        esc = escalation.settle_internal(root, slug, words[0], args.owner_role, args.decision)
         print("settled %s: %s" % (esc.id, esc.resolution))
     elif args.action == "resolve":
-        esc = escalation.resolve(root, args.slug, args.id, args.decision)
+        esc = escalation.resolve(root, slug, words[0], args.decision)
         print("resolved %s: %s" % (esc.id, esc.resolution))
     else:
-        package._check_slug(args.slug)
-        paused = escalation.paused_roles(root, args.slug)
+        paused = escalation.paused_roles(root, slug)
         print("all roles (dangerous escalation open)" if paused == "*" else "\n".join(paused))
     return 0
 
@@ -229,18 +246,26 @@ def _print_finished(root: Path, slug: str, result: finish.Result) -> None:
 
 
 def _package(args: argparse.Namespace, root: Path) -> int:
-    opt = getattr(args, "slug_opt", None)
-    slug = opt if opt is not None else args.slug
     if args.action == "create":
+        slug = args.slug_opt if args.slug_opt is not None else args.slug
         if slug is None:
             raise GuardError("a package name is required")
         m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief)
         print("created package %s" % m.slug)
-    elif args.action == "advance":
-        m = state.advance(root, args.slug, args.state)
+        return 0
+    if args.action == "list":
+        print(package.listing(root))
+        return 0
+    if args.action == "status":
+        name, _ = _words(args)  # with no name and no current package, list them all
+        print(package.describe(root, package.current(root) if name is None else package.resolve(root, name)))
+        return 0
+    slug, words = _target(args, root)
+    if args.action == "advance":
+        m = state.advance(root, slug, words[0])
         print("package %s is now %s" % (m.slug, m.state))
     elif args.action == "amend":
-        m = state.amend(root, args.slug, args.reason)
+        m = state.amend(root, slug, args.reason)
         print("package %s returned to shaping" % m.slug)
     elif args.action == "conflicts":
         found = conflicts.find(root, slug)
@@ -249,21 +274,13 @@ def _package(args: argparse.Namespace, root: Path) -> int:
         if not found:
             print("no conflicts")
     elif args.action == "finish":
-        if slug is None:
-            raise GuardError("a package name is required")
         _print_finished(root, slug, finish.finish(root, slug))
     elif args.action == "abandon":
-        if slug is None:
-            raise GuardError("a package name is required")
         warning = finish.abandon(root, slug)
         if warning:
             print(warning)
         print("abandoned package %s" % slug)
-    elif args.action == "status":
-        print(package.describe(root, slug))
     else:
-        if slug is None:
-            raise GuardError("a package name is required")
         m = package.resume(root, slug)
         print("resumed package %s (%s)" % (m.slug, m.state))
     return 0

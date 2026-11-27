@@ -22,19 +22,19 @@ def test_create_with_uncommitted_changes_on_any_branch(initialized):
     git(initialized, "checkout", "-q", "-b", "other")
     (initialized / "README.md").write_text("edited\n")
     (initialized / "wip.txt").write_text("x")
-    before = git_state(initialized), _status_outside(initialized, "masterwork/packages/x/")
+    before = git_state(initialized), _status_outside(initialized, ".masterwork/")
     code, out = run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
     assert (code, out) == (0, "created package x\n")
-    assert (git_state(initialized), _status_outside(initialized, "masterwork/packages/x/")) == before
+    assert (git_state(initialized), _status_outside(initialized, ".masterwork/")) == before
     assert (initialized / "README.md").read_text() == "edited\n" and (initialized / "wip.txt").read_text() == "x"
 
 
 @pytest.mark.parametrize("kind", ["feature", "adoption"])
 def test_create_writes_only_the_package_folder(git_repo, kind):
     assert run_mw(git_repo, "package", "create", "x", "--kind", kind, "--title", "t")[0] == 0
-    written = [f.relative_to(git_repo).as_posix() for f in (git_repo / "masterwork").rglob("*") if f.is_file()]
-    assert written and all(name.startswith("masterwork/packages/x/") for name in written), written
-    assert not (git_repo / "masterwork/config.yaml").exists() and not (git_repo / ".gitignore").exists()
+    assert (package.dir_for(git_repo, "x") / "package.md").is_file()
+    assert package.dir_for(git_repo, "x") == git_repo / ".masterwork" / "packages" / "x"
+    assert not (git_repo / "masterwork").exists() and not (git_repo / ".gitignore").exists()
 
 
 @pytest.mark.parametrize("broken", ["write_text", "brief"])
@@ -52,6 +52,7 @@ def test_a_failed_create_removes_only_its_own_folder(initialized, monkeypatch, b
     assert code == 1 and "disk is full" in out
     assert sorted(p.name for p in project.paths(initialized).packages.iterdir()) == ["kept"]
     assert briefs.get(initialized, b.id).status == "proposed"
+    assert package.current(initialized) == "kept"
 
 
 def test_adoption_gets_drafted_index(initialized):
@@ -86,7 +87,7 @@ def test_every_command_refuses_an_unsafe_package_name(initialized, command):
     args = ["../escape" if a == "SLUG" else a for a in command]
     code, out = run_mw(initialized, *args)
     assert code == 2 and "unsafe package name" in out, out
-    assert not (initialized / "masterwork" / "escape").exists()
+    assert not (initialized / ".masterwork" / "escape").exists()
 
 
 def test_duplicate_package_refused(initialized):
@@ -157,13 +158,18 @@ def test_malformed_manifest_clear_error(initialized):
 def test_missing_package_names_it(initialized):
     with pytest.raises(MasterworkError, match="ghost"):
         package.load(initialized, "ghost")
-    assert run_mw(initialized, "package", "status", "ghost") == (2, "refused: no open package named ghost\n")
+    assert run_mw(initialized, "package", "status", "ghost") == (
+        2, "refused: no open package named ghost. There are no open packages.\n")
 
 
 def test_resume_refuses_an_unknown_package(initialized):
-    assert run_mw(initialized, "package", "resume", "nope") == (2, "refused: no open package named nope\n")
+    assert run_mw(initialized, "package", "resume", "nope") == (
+        2, "refused: no open package named nope. There are no open packages.\n")
     run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    assert run_mw(initialized, "package", "resume", "nope") == (
+        2, "refused: no open package named nope. Open packages: x.\n")
     assert run_mw(initialized, "package", "resume", "x") == (0, "resumed package x (draft)\n")
+    assert run_mw(initialized, "package", "resume") == (0, "resumed package x (draft)\n")
 
 
 def test_status_lists_packages(initialized):
@@ -173,6 +179,9 @@ def test_status_lists_packages(initialized):
     broken = project.paths(initialized).packages / "c"
     broken.mkdir()
     (broken / "package.md").write_text("not a manifest", encoding="utf-8")
+    code, out = run_mw(initialized, "package", "status")
+    assert code == 0 and out.startswith("b: Adopt\n"), out  # no name: the current package
+    package.clear_current(initialized, "b")
     assert run_mw(initialized, "package", "status") == (
         0, "b  draft  adoption  Adopt\nc  unreadable  -  -\nx  draft  feature  Thing\n")
 
@@ -183,6 +192,70 @@ def test_status_one_package(initialized):
     assert code == 0 and "state: draft" in out and "base:" not in out and "security-engineer=pending" in out
 
 
+
+
+# --- where packages live, and which one is current ---
+
+def test_create_outside_a_git_repository(tmp_path):
+    assert run_mw(tmp_path, "migrate", "check") == (0, "schema ok\n")
+    code, out = run_mw(tmp_path, "package", "create", "demo", "--kind", "feature", "--title", "Demo")
+    assert (code, out) == (0, "created package demo\n")
+    assert (tmp_path / ".masterwork/packages/demo/package.md").is_file() and not (tmp_path / ".git").exists()
+
+
+def _two_packages(root):
+    for slug in ("first", "second"):
+        code, out = run_mw(root, "package", "create", slug, "--kind", "feature", "--title", slug.title())
+        assert code == 0, out
+    return root
+
+
+def test_create_and_resume_set_the_current_package(initialized):
+    _two_packages(initialized)
+    pointer = project.paths(initialized).current
+    assert pointer == initialized / ".masterwork" / "current"
+    assert package.current(initialized) == "second" and pointer.read_text() == "second\n"
+    assert run_mw(initialized, "package", "resume", "first") == (0, "resumed package first (draft)\n")
+    assert package.current(initialized) == "first"
+
+
+@pytest.mark.parametrize("pointer", ["", "../x\n", "gone\n", "first\nsecond\n", b"\xff\xfe", None],
+                         ids=["empty", "junk", "abandoned", "two-names", "not-text", "a-folder"])
+def test_a_stale_or_broken_current_pointer_means_no_current_package(initialized, pointer):
+    _two_packages(initialized)
+    run_mw(initialized, "package", "create", "gone", "--kind", "feature", "--title", "t")
+    assert run_mw(initialized, "package", "abandon", "gone")[0] == 0
+    current = project.paths(initialized).current
+    if current.exists():
+        current.unlink()
+    if pointer is None:
+        current.mkdir()
+    elif isinstance(pointer, bytes):
+        current.write_bytes(pointer)
+    else:
+        current.write_text(pointer, encoding="utf-8")
+    assert package.current(initialized) is None
+    assert run_mw(initialized, "package", "advance", "shaping") == (
+        2, "refused: no package is in progress right now. Open packages: first, second. "
+           "Name one, or ask to resume one.\n")
+    assert package.load(initialized, "first").state == package.load(initialized, "second").state == "draft"
+
+
+def test_with_no_open_packages_the_refusal_says_so(initialized):
+    assert run_mw(initialized, "package", "advance", "shaping") == (
+        2, "refused: no package is in progress right now. There are no open packages.\n")
+
+
+def test_list_marks_the_current_package(initialized):
+    assert run_mw(initialized, "package", "list") == (0, "no open packages\n")
+    _two_packages(initialized)
+    (project.paths(initialized).packages / "empty").mkdir()  # holds no package, so it is not open
+    assert run_mw(initialized, "package", "list") == (
+        0, "  first  draft  feature  First\n* second  draft  feature  Second\n")
+    assert package.open_names(initialized) == ["first", "second"]
+    package.clear_current(initialized, "second")
+    assert run_mw(initialized, "package", "list") == (
+        0, "  first  draft  feature  First\n  second  draft  feature  Second\n")
 
 
 def test_brief_then_first_package_on_a_fresh_repo(git_repo):

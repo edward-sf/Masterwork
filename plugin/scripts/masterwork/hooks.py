@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import gitops, migrate, project
+from . import GitError, gitops, migrate, package, project
 
 
 def _context(event_name: str, message: str) -> dict:
@@ -21,23 +22,34 @@ def user_state_dir() -> Path:
     return Path.home() / ".masterwork"
 
 
+def _established(root: Path) -> bool:
+    """Whether the project has more than a few files: tracked ones in git, else those outside dot folders."""
+    try:
+        return len(gitops.run(root, "ls-files").splitlines()) > ESTABLISHED_FILE_COUNT
+    except GitError:
+        pass
+    count = 0
+    for _, folders, files in os.walk(str(root)):
+        folders[:] = [f for f in folders if not f.startswith(".")]
+        count += len(files)
+        if count > ESTABLISHED_FILE_COUNT:  # enough to know; a large folder is not walked to the end
+            return True
+    return False
+
+
 def on_session_start(event: dict) -> Optional[dict]:
     """Read-only: suggest onboarding or adoption, and report schema problems. Never writes."""
-    root = gitops.toplevel(Path(event.get("cwd") or "."))
-    if root is None:
-        return None
+    root = project.find_root(Path(event.get("cwd") or "."))
     notes = []
-    packages = project.paths(root).packages
-    set_up = project.is_initialized(root) or (packages.is_dir() and any(d.is_dir() for d in packages.iterdir()))
+    set_up = project.is_initialized(root) or bool(package.open_names(root))
     toured = (user_state_dir() / "onboarded").exists()
     if not set_up:
-        tracked = len([f for f in gitops.run(root, "ls-files").splitlines() if f.strip()])
-        note = ("Masterwork is installed but this repository has no Masterwork setup yet. "
+        note = ("Masterwork is installed but this project has no Masterwork setup yet. "
                 "Suggest /masterwork:onboarding to the user")
-        if tracked > ESTABLISHED_FILE_COUNT:
+        if _established(root):
             note += (" and, because this looks like an established codebase, /masterwork:adopt-project "
                      "to bring its documentation into Masterwork")
-        notes.append(note + ". Setup happens with the first package.")
+        notes.append(note + ". Nothing is added to the project until the first package is finished.")
     elif not toured:
         notes.append("This user has not taken the Masterwork tour yet. Suggest /masterwork:onboarding.")
     if project.is_initialized(root):

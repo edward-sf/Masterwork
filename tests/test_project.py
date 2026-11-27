@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-import pytest
-from conftest import git_state, run_mw
+from pathlib import Path
 
-from masterwork import GuardError, project
+import pytest
+from conftest import git, git_state, run_mw
+
+from masterwork import GuardError, package, project
 from masterwork.canon import load_index
 from masterwork.project import load_config
 
@@ -36,11 +38,81 @@ def test_index_or_template_prefers_the_projects_index(git_repo):
     assert project.index_or_template(git_repo) == project.paths(git_repo).index
 
 
-def test_commands_work_outside_a_git_repository(tmp_path):
-    assert run_mw(tmp_path, "migrate", "check") == (0, "schema ok\n")
-    code, out = run_mw(tmp_path, "package", "create", "x", "--kind", "feature", "--title", "t")
-    assert (code, out) == (0, "created package x\n")
-    assert (tmp_path / "masterwork/packages/x/package.md").is_file() and not (tmp_path / ".git").exists()
+@pytest.mark.parametrize("ignore", [None, "node_modules/\n"])
+def test_local_folder_ignores_itself(git_repo, ignore):
+    if ignore is not None:
+        (git_repo / ".gitignore").write_text(ignore)
+        git(git_repo, "add", "-A")
+        git(git_repo, "commit", "-m", "ignore")
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    assert (git_repo / ".masterwork" / ".gitignore").read_text() == "*\n"
+    assert git(git_repo, "status", "--porcelain", "--untracked-files=all") == ""
+    own = git_repo / ".gitignore"
+    assert (own.read_text() if own.exists() else None) == ignore
+
+
+def test_an_existing_local_gitignore_is_left_alone(git_repo):
+    local = git_repo / ".masterwork"
+    local.mkdir()
+    (local / ".gitignore").write_text("notes/\n")
+    assert project.ensure_local(git_repo) == local
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    assert (local / ".gitignore").read_text() == "notes/\n"
+
+
+def test_a_local_gitignore_that_is_a_dangling_link_is_not_written_through(tmp_path):
+    local = tmp_path / ".masterwork"
+    local.mkdir()
+    (local / ".gitignore").symlink_to(tmp_path / "elsewhere")
+    project.ensure_local(tmp_path)
+    assert not (tmp_path / "elsewhere").exists()
+
+
+def test_root_is_found_from_a_subfolder_and_outside_git(git_repo, tmp_path_factory):
+    deep = git_repo / "src" / "deep"
+    deep.mkdir(parents=True)
+    assert project.find_root(deep) == git_repo
+    for marker in (".masterwork", "masterwork/config.yaml"):
+        plain = tmp_path_factory.mktemp("plain")
+        if marker.endswith(".yaml"):
+            (plain / "masterwork").mkdir()
+            (plain / marker).write_text("schema_version: 1\n")
+        else:
+            (plain / marker).mkdir()
+        (plain / "a").mkdir()
+        assert project.find_root(plain / "a") == plain, marker
+    bare = tmp_path_factory.mktemp("bare") / "x"
+    bare.mkdir()
+    assert project.find_root(bare) == bare
+
+
+def test_commands_from_a_subfolder_use_the_projects_workfiles(git_repo):
+    (git_repo / "src").mkdir()
+    assert run_mw(git_repo / "src", "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    assert package.dir_for(git_repo, "x").is_dir() and not (git_repo / "src" / ".masterwork").exists()
+
+
+def test_the_per_user_state_folder_does_not_make_home_a_project(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".masterwork").mkdir(parents=True)
+    (home / ".masterwork" / "onboarded").write_text("")
+    (home / "notes").mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    assert project.find_root(home / "notes") == home / "notes"
+    assert project.find_root(home) == home
+
+
+def test_nothing_under_masterwork_before_finish(git_repo):
+    for args in (("package", "create", "x", "--kind", "feature", "--title", "t"),
+                 ("package", "advance", "shaping"),
+                 ("screening", "record", "security-engineer", "clear", "ok"),
+                 ("screening", "record", "privacy-engineer", "clear", "ok"),
+                 ("canon", "set-state", "DESIGN.md", "present"),
+                 ("canon", "amend", "canon:DESIGN.md#colour"),
+                 ("package", "advance", "approved")):
+        code, out = run_mw(git_repo, *args)
+        assert code == 0, out
+    assert not (git_repo / "masterwork").exists()
 
 
 def test_scaffold_twice_refused(git_repo):

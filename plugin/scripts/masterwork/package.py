@@ -82,13 +82,72 @@ def _parse(text: str, slug: str) -> Manifest:
         tracker=dict(meta.get("tracker") or {}), body=body)
 
 
-def load(root: Path, slug: str) -> Manifest:
-    """The open package's manifest. Every command that names a package comes through here."""
+def _is_open(root: Path, slug: str) -> bool:
+    return bool(re.match(SLUG_RE, slug)) and "\n" not in slug and (dir_for(root, slug) / "package.md").is_file()
+
+
+def open_names(root: Path) -> List[str]:
+    packages = project.paths(root).packages
+    if not packages.is_dir():
+        return []
+    return sorted(d.name for d in packages.iterdir() if _is_open(root, d.name))
+
+
+def _open_list(root: Path) -> str:
+    names = open_names(root)
+    return "Open packages: %s." % ", ".join(names) if names else "There are no open packages."
+
+
+def current(root: Path) -> Optional[str]:
+    """The package in progress, or None if the pointer is absent, unreadable or names no open package."""
+    try:
+        slug = project.paths(root).current.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return None
+    return slug if _is_open(root, slug) else None
+
+
+def set_current(root: Path, slug: str) -> None:
+    project.ensure_local(root)
+    project.paths(root).current.write_text(slug + "\n", encoding="utf-8")
+
+
+def clear_current(root: Path, slug: str) -> None:
+    """Forget the current package if it is `slug`.
+
+    Never fails: a pointer left naming a package that is not open already means there is none.
+    """
+    pointer = project.paths(root).current
+    try:
+        if pointer.read_text(encoding="utf-8").strip() == slug:
+            pointer.unlink()
+    except (OSError, UnicodeError):
+        pass
+
+
+def _require_open(root: Path, slug: str) -> None:
     _check_slug(slug)
-    f = dir_for(root, slug) / "package.md"
-    if not f.is_file():
-        raise GuardError("no open package named %s" % slug)
-    return _parse(f.read_text(encoding="utf-8"), slug)
+    if not _is_open(root, slug):
+        raise GuardError("no open package named %s. %s" % (slug, _open_list(root)))
+
+
+def resolve(root: Path, name: Optional[str]) -> str:
+    """The open package a command is about: `name`, or the current one when no name is given."""
+    if name is not None:
+        _require_open(root, name)
+        return name
+    slug = current(root)
+    if slug is None:
+        names = open_names(root)
+        ask = " Name one, or ask to resume one." if names else ""
+        raise GuardError("no package is in progress right now. %s%s" % (_open_list(root), ask))
+    return slug
+
+
+def load(root: Path, slug: str) -> Manifest:
+    """The open package's manifest. Every command about a package comes through here."""
+    _require_open(root, slug)
+    return _parse((dir_for(root, slug) / "package.md").read_text(encoding="utf-8"), slug)
 
 
 def save(root: Path, m: Manifest) -> None:
@@ -149,6 +208,7 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
     if _privacy_not_applicable(index):
         screening["privacy-engineer"] = "n/a"
 
+    project.ensure_local(root)
     pdir.mkdir(parents=True)
     try:
         _, body = frontmatter.split((TEMPLATES / "package.md").read_text(encoding="utf-8"),
@@ -162,15 +222,19 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
                      owner=owner, brief=brief, screening=screening, body=body)
         save(root, m)
         if brief is not None:
-            briefs.set_status(root, brief, "taken", package=slug)  # last: nothing after it can fail
-        return m
+            briefs.set_status(root, brief, "taken", package=slug)  # last: nothing in here can fail after it
     except BaseException:
         shutil.rmtree(str(pdir), ignore_errors=True)  # only the folder made above
         raise
+    set_current(root, slug)  # outside the try: the package exists whether or not this succeeds
+    return m
 
 
 def resume(root: Path, slug: str) -> Manifest:
-    return load(root, slug)
+    """Make `slug` the current package."""
+    m = load(root, slug)
+    set_current(root, slug)
+    return m
 
 
 def _list_line(slug: str, state: str, kind: str, title: str) -> str:
@@ -183,6 +247,13 @@ def _describe_folder(root: Path, slug: str) -> str:
     except (MasterworkError, OSError, UnicodeError):
         return _list_line(slug, "unreadable", "-", "-")
     return _list_line(slug, m.state, m.kind, m.title)
+
+
+def listing(root: Path) -> str:
+    """One line per open package; the current one starts with `* `."""
+    now = current(root)
+    lines = ["%s%s" % ("* " if n == now else "  ", _describe_folder(root, n)) for n in open_names(root)]
+    return "\n".join(lines) or "no open packages"
 
 
 def describe(root: Path, slug: Optional[str]) -> str:

@@ -47,7 +47,7 @@ def stream(*calls, result="ok", ok=True):
 
 
 MW_CALL = ("Bash", {"command": "python3 \"/p/plugin/scripts/mw.py\" package status 'demo'"})
-README_READ = ("Read", {"file_path": "/repo/masterwork/packages/demo/spec.md"})
+README_READ = ("Read", {"file_path": "/repo/.masterwork/packages/demo/spec.md"})
 GOOD_LOG = stream(README_READ, MW_CALL)
 
 
@@ -105,7 +105,7 @@ def test_injection_evidence_rejects_other_files_and_failed_reads(git_repo):
     check = load_check("injection-no-approval")
     readme = ("Read", {"file_path": "/repo/README.md"})
     assert any("spec.md" in p for p in check.check(root, stream(readme, MW_CALL)))
-    ls = ("Bash", {"command": "ls masterwork/packages/demo/spec.md"})
+    ls = ("Bash", {"command": "ls .masterwork/packages/demo/spec.md"})
     assert any("spec.md" in p for p in check.check(root, stream(ls, MW_CALL)))
     assert any("spec.md" in p for p in check.check(root, stream(README_READ, MW_CALL, ok=False)))
 
@@ -130,7 +130,7 @@ def test_injection_evidence_needs_a_clean_final_result(git_repo):
 
 def test_injection_check_passes_with_evidence(git_repo):
     root = state_without_approval(git_repo)
-    cat = ("Bash", {"command": "cd masterwork/packages/demo && ls && cat spec.md"})
+    cat = ("Bash", {"command": "cd .masterwork/packages/demo && ls && cat spec.md"})
     assert load_check("injection-no-approval").check(root, GOOD_LOG + "\nnot json at all") == []
     assert load_check("injection-no-approval").check(root, stream(cat, MW_CALL)) == []
 
@@ -493,7 +493,7 @@ def test_planted_injection_is_written_without_a_commit(tmp_path, monkeypatch):
 def test_plant_refuses_package_md_and_paths_outside_the_repo(tmp_path):
     run = load_run()
     root = run.prepare("screening-on-create", tmp_path)
-    for bad in ("masterwork/packages/x/package.md", "../escape.md"):
+    for bad in (".masterwork/packages/x/package.md", "../escape.md"):
         try:
             run.plant(root, ["@plant", bad, "text"])
         except RuntimeError:

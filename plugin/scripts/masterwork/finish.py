@@ -100,6 +100,7 @@ def _plan_adrs(root: Path, m: package.Manifest) -> Dict[Path, str]:
 
 
 def _archive_dest(root: Path, slug: str) -> Path:
+    project.ensure_local(root)
     base = project.paths(root).archive
     dest, n = base / slug, 1
     while dest.exists():
@@ -201,6 +202,7 @@ def finish(root: Path, slug: str) -> Result:
             raise MasterworkError("finishing failed (%s), and these files could not be put back: %s"
                                   % (exc, ", ".join(failed))) from exc
         raise
+    package.clear_current(root, slug)
     return Result(list(before), archive)
 
 
@@ -211,6 +213,7 @@ def abandon(root: Path, slug: str) -> Optional[str]:
     # into a refusal.
     brief_found = bool(m.brief) and any(b.id == m.brief for b in briefs.list_all(root))
     _archive(root, slug, "abandoned")
+    package.clear_current(root, slug)
     if m.brief:
         if not brief_found:
             return "warning: brief %s not found; its status was not updated" % m.brief

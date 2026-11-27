@@ -13,6 +13,7 @@ PLUGIN = REPO / "plugin"
 SCRIPTS = PLUGIN / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+from masterwork import project  # noqa: E402
 
 
 class View(NamedTuple):
@@ -23,7 +24,7 @@ class View(NamedTuple):
 
 
 def _working_tree_slugs(root: Path) -> List[str]:
-    pkgs = root / "masterwork" / "packages"
+    pkgs = project.paths(root).packages
     if not pkgs.is_dir():
         return []
     return sorted(d.name for d in pkgs.iterdir() if (d / "package.md").is_file())

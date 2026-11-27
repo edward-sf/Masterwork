@@ -33,7 +33,7 @@ def test_migrate_check_flags_a_package_on_an_old_schema(initialized):
     f = paths(initialized).packages / "x" / "package.md"
     f.write_text(f.read_text().replace("schema_version: 2", "schema_version: 1"))
     assert migrate.check(initialized) == [
-        "masterwork/packages/x/package.md: written by an older Masterwork; start a new package"]
+        ".masterwork/packages/x/package.md: written by an older Masterwork; start a new package"]
 
 
 @pytest.mark.parametrize("file, newer", [("config", 2), ("index", 2), ("package", 3)])

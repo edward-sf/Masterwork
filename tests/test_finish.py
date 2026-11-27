@@ -80,10 +80,9 @@ def _shaped_adoption(root):
 
 
 def files_under_masterwork(root):
-    """{relative path: bytes} for every project document and setting, leaving out the packages."""
-    mw = paths(root).mw
-    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(mw.rglob("*"))
-            if f.is_file() and "packages" not in f.relative_to(mw).parts}
+    """{relative path: bytes} for every project document and setting."""
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(paths(root).mw.rglob("*"))
+            if f.is_file()}
 
 
 def assert_still_open(root, slug=SLUG):
@@ -432,7 +431,7 @@ def _refused_as_symlink(root, name, outside):
 def test_finish_refuses_a_symlinked_draft(approved_feature, outside, link, target):
     root = approved_feature
     _link(package.dir_for(root, SLUG) / link, outside / target)
-    _refused_as_symlink(root, "masterwork/packages/%s/%s" % (SLUG, link), outside)
+    _refused_as_symlink(root, r"\.masterwork/packages/%s/%s" % (SLUG, link), outside)
 
 
 def test_finish_refuses_a_symlinked_canon_destination(approved_feature, outside):
@@ -490,4 +489,36 @@ def test_abandon_archives_without_touching_git(initialized):
 def test_cli_abandon(feature_pkg):
     assert run_mw(feature_pkg, "package", "abandon", SLUG) == (0, "abandoned package export-csv\n")
     code, out = run_mw(feature_pkg, "package", "abandon", "nope")
-    assert (code, out) == (2, "refused: no open package named nope\n")
+    assert (code, out) == (2, "refused: no open package named nope. There are no open packages.\n")
+
+
+def test_finish_and_abandon_clear_the_current_package(initialized):
+    root = initialized
+    pointer = paths(root).current
+    for slug in ("one", "two", "three"):
+        _create(root, slug)
+    _approve_to_approved(root, "one")
+    finish.finish(root, "one")  # not the current package: the pointer stays
+    assert package.current(root) == "three"
+    finish.abandon(root, "two")
+    assert package.current(root) == "three"
+    finish.abandon(root, "three")
+    assert package.current(root) is None and not pointer.exists()
+    _create(root, "four")
+    _approve_to_approved(root, "four")
+    finish.finish(root, "four")
+    assert not pointer.exists()
+
+
+def test_a_pointer_that_cannot_be_cleared_does_not_fail_a_finished_package(approved_feature, monkeypatch):
+    root = approved_feature
+    real = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self == paths(root).current:
+            raise OSError("read-only")
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    code, out = run_mw(root, "package", "finish")
+    assert code == 0 and "finished package %s." % SLUG in out, out
+    assert package.current(root) is None  # it names an archived package

@@ -1,10 +1,11 @@
 """Project layout, configuration, and scaffolding."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import GuardError, NotInitialized, yamlsub
+from . import GuardError, NotInitialized, gitops, yamlsub
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 
@@ -18,6 +19,7 @@ class Paths:
     index: Path
     decisions: Path
     packages: Path
+    current: Path
     local: Path
     archive: Path
     briefs: Path
@@ -30,9 +32,42 @@ def paths(root: Path) -> Paths:
     return Paths(
         root=root, mw=mw, config=mw / "config.yaml", canon=canon,
         index=canon / "index.md", decisions=canon / "decisions",
-        packages=mw / "packages", local=local,
+        packages=local / "packages", current=local / "current", local=local,
         archive=local / "archive", briefs=local / "briefs",
     )
+
+
+def ensure_local(root: Path) -> Path:
+    """Make the workfile folder, which ignores itself. A .gitignore already there is never changed."""
+    local = paths(root).local
+    local.mkdir(parents=True, exist_ok=True)
+    try:
+        with (local / ".gitignore").open("x", encoding="utf-8") as f:  # exclusive: nor written through a link
+            f.write("*\n")
+    except FileExistsError:
+        pass
+    return local
+
+
+def _holds_a_project(folder: Path) -> bool:
+    p = paths(folder)
+    if p.config.is_file():
+        return True
+    # ~/.masterwork is Masterwork's per-user folder, so it does not make the home folder a project.
+    return p.local.is_dir() and folder.resolve() != Path.home().resolve()
+
+
+def find_root(start: Path) -> Path:
+    """The top of the project holding `start`.
+
+    The git top level inside a repository; otherwise the nearest folder holding .masterwork/ or
+    masterwork/config.yaml; otherwise `start` itself.
+    """
+    top = gitops.toplevel(start)
+    if top is not None:
+        return top
+    start = Path(os.path.abspath(str(start)))
+    return next((folder for folder in (start, *start.parents) if _holds_a_project(folder)), start)
 
 
 def is_initialized(root: Path) -> bool:

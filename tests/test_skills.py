@@ -110,7 +110,7 @@ def test_session_start_an_open_package_counts_as_set_up(git_repo, monkeypatch, t
     monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
     (tmp_path / "onboarded").write_text("")
     assert _start(git_repo) is not None
-    (git_repo / "masterwork" / "packages").mkdir(parents=True)
+    (git_repo / ".masterwork" / "packages").mkdir(parents=True)
     assert _start(git_repo) is not None  # an empty folder holds no package
     assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
     assert _start(git_repo) is None
@@ -131,8 +131,34 @@ def test_session_hook_exits_zero_on_garbage(tmp_path):
     assert (p.returncode, p.stdout) == (0, "")
 
 
-def test_session_start_outside_repo(tmp_path):
-    assert hooks.on_session_start({"hook_event_name": "SessionStart", "cwd": str(tmp_path)}) is None
+@pytest.mark.parametrize("files, hidden, adopt", [(6, 0, True), (2, 0, False), (2, 9, False)])
+def test_session_start_works_outside_git(tmp_path, monkeypatch, files, hidden, adopt):
+    monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path / "state")
+    folder = tmp_path / "plain"
+    (folder / "sub").mkdir(parents=True)
+    (folder / ".cache").mkdir()
+    for i in range(files):
+        ((folder / "sub" if i % 2 else folder) / ("f%d.txt" % i)).write_text("x\n")
+    for i in range(hidden):
+        (folder / ".cache" / ("c%d" % i)).write_text("x\n")
+    ctx = _ctx(_start(folder))
+    assert "/masterwork:onboarding" in ctx and ("/masterwork:adopt-project" in ctx) is adopt
+    assert "repository" not in ctx
+    assert not (folder / ".masterwork").exists()  # read-only
+
+
+def test_session_start_from_a_subfolder_sees_the_projects_packages(git_repo, monkeypatch, tmp_path):
+    monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
+    (tmp_path / "onboarded").write_text("")
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    (git_repo / "src").mkdir()
+    assert _start(git_repo / "src") is None
+
+
+def test_session_start_says_setup_happens_at_the_first_finish(git_repo):
+    ctx = _ctx(_start(git_repo))
+    assert "Nothing is added to the project until the first package is finished." in ctx
+    assert "with the first package" not in ctx
 
 
 def test_user_state_dir_is_under_home(monkeypatch, tmp_path):

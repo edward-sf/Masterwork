@@ -62,6 +62,7 @@ def create(root: Path, title: str) -> Brief:
     if not kebab:
         raise GuardError("the brief title needs letters or digits")
     d = _dir(root)
+    project.ensure_local(root)
     d.mkdir(parents=True, exist_ok=True)
     numbers = [int(_BRIEF_FILE.match(f.name).group(1)[2:]) for f in d.iterdir() if _BRIEF_FILE.match(f.name)]
     brief_id = "B-%04d" % (max(numbers, default=0) + 1)
@@ -97,6 +98,7 @@ def record_exploration(root: Path, ideas: List[Tuple[str, str]]) -> Path:
         if not title.strip() or not verdict.strip():
             raise GuardError("each idea needs a title and a verdict")
     d = _dir(root) / "explorations"
+    project.ensure_local(root)
     d.mkdir(parents=True, exist_ok=True)
     today = datetime.date.today().isoformat()
     lines = ["# Exploration %s" % today, ""]
