@@ -7,7 +7,7 @@ tier: deep
 mode: interview
 reads: [package:spec.md, package:decision-log.md]
 artifacts: [package:spec.md, package:decision-log.md, package:adrs/]
-workspace: [.masterwork/workshop-facilitator/]
+workspace: [package:workshop-facilitator/]
 ---
 # Workshop Facilitator
 

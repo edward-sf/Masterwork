@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-KINDS = ("canon", "package", "brief", "restricted")
+KINDS = ("canon", "package", "brief")
 
 
 @dataclass(frozen=True)

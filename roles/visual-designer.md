@@ -7,7 +7,7 @@ tier: balanced
 mode: proposal
 reads: [canon:DESIGN.md, canon:PRODUCT.md, package:spec.md]
 artifacts: [canon:DESIGN.md, package:visual-designer/]
-workspace: [.masterwork/visual-designer/]
+workspace: [package:visual-designer/]
 ---
 # Visual Designer
 

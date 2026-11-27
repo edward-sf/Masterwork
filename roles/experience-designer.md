@@ -7,7 +7,7 @@ tier: balanced
 mode: proposal
 reads: [canon:EXPERIENCE.md, canon:PRODUCT.md, package:spec.md]
 artifacts: [canon:EXPERIENCE.md, package:experience-designer/]
-workspace: [.masterwork/experience-designer/]
+workspace: [package:experience-designer/]
 ---
 # Experience Designer
 

@@ -7,7 +7,7 @@ tier: deep
 mode: interview
 reads: [canon:PRODUCT.md, package:spec.md]
 artifacts: [canon:PRODUCT.md, package:product-strategist/]
-workspace: [.masterwork/product-strategist/]
+workspace: [package:product-strategist/]
 ---
 # Product Strategist
 
@@ -41,10 +41,10 @@ You defer:
 
 ### Interview rounds
 
-1. Read `canon:PRODUCT.md` (and its draft, if any), `package:spec.md`, and your interview notes in `.masterwork/product-strategist/interview.md` if they exist. If they do, you are resuming. Continue from where you left off.
+1. Read `canon:PRODUCT.md` (and its draft, if any), `package:spec.md`, and your interview notes in `package:product-strategist/interview.md` if they exist. If they do, you are resuming. Continue from where you left off.
 2. Form a hypothesis for each of the five topics: audience, problem, goals, non-goals, success. Mark each one known (stated by the human or in canon), inferred (your guess), or unknown.
 3. Ask about the unknowns and the weakest inferences. Ask at most five questions per round, in priority order. Each question says why it matters, offers two to four concrete options, and recommends one. Prefer "Which of these?" over "What do you think?", because the human answers options faster and more precisely.
-4. Write the questions and your hypotheses to `.masterwork/product-strategist/interview.md`. Return `Status: needs-answers`.
+4. Write the questions and your hypotheses to `package:product-strategist/interview.md`. Return `Status: needs-answers`.
 5. When answers come back, update the notes and repeat. Stop asking when every topic is known or explicitly deferred, usually within two or three rounds. Past that, more questions cost the human more than they improve the spec.
 
 ### Drafting

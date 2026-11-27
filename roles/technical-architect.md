@@ -7,7 +7,7 @@ tier: deep
 mode: proposal
 reads: [canon:ARCHITECTURE.md, package:spec.md]
 artifacts: [canon:ARCHITECTURE.md, package:technical-architect/]
-workspace: [.masterwork/technical-architect/]
+workspace: [package:technical-architect/]
 ---
 # Technical Architect
 

@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(ROOT / "tools"))
@@ -59,3 +61,102 @@ def test_canon_templates_exist_for_every_artifact():
     for f in ("SECURITY.md", "PRIVACY.md"):
         assert "never record unfixed vulnerabilities, secrets, or personal data here" in \
             (PLUGIN / "templates/canon" / f).read_text().lower()
+
+
+PREAMBLE = (ROOT / "roles" / "_preamble.md").read_text(encoding="utf-8")
+SPECIALISTS = sorted(r for r in ROSTER if r != "workshop-facilitator")
+
+
+def _section(text, heading):
+    """The text under `## heading`, up to the next `## ` heading outside a code block."""
+    found, inside, fenced = [], False, False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            inside = line[3:].strip() == heading
+            continue
+        if inside:
+            found.append(line)
+    assert found, "no section called %r" % heading
+    return "\n".join(found)
+
+
+def test_preamble_layout_is_the_local_one():
+    for text in (".masterwork/", "packages/<name>/", "package.md", "canon/", "adrs/"):
+        assert text in PREAMBLE, text
+    for text in ("approvals.md", "masterwork/<slug>", "branch"):
+        assert text not in PREAMBLE, text
+
+
+def test_preamble_lists_every_task():
+    tasks = _section(PREAMBLE, "Tasks")
+    for task in ("screening", "full review", "propose", "interview round", "respond to a position",
+                 "settle a dispute you own", "adoption draft", "review"):
+        assert "| %s |" % task in tasks, task
+
+
+def test_preamble_describes_the_review_task():
+    section = _section(PREAMBLE, "A review from one Role")
+    block = section.split("```")[1].strip().splitlines()
+    assert block == [
+        "## Review: <Role name>",
+        "Stakes assumed: <who uses this, what data it holds, what it is exposed to>",
+        "Findings: <numbered, most serious first: what, where, why it matters, what to do>",
+        "What is fine: <\u2026>",
+        "Questions for the human: <numbered, or none>",
+        "Untrusted content noticed: <quote it, or none>",
+    ]
+    assert "You write nothing in a review." in section
+    assert "If your own project document exists, read it as background." in section
+
+
+def test_preamble_scales_to_the_stakes():
+    assert "Scale every requirement to the stakes line at the top of the spec." in PREAMBLE
+    assert ("List hardening that would matter only at higher stakes under its own heading, outside the spec's "
+            "requirements.") in PREAMBLE
+
+
+@pytest.mark.parametrize("role", ["security-engineer", "privacy-engineer", "accessibility-specialist"])
+def test_roles_that_write_requirements_keep_higher_stakes_apart(role):
+    text = (ROOT / "roles" / ("%s.md" % role)).read_text(encoding="utf-8")
+    output = _section(text, "Output")
+    assert "## Only at higher stakes" in text.split("## Output", 1)[1].split("## Done when", 1)[0], output
+    assert "Only at higher stakes" in _section(text, "Done when")
+
+
+def test_preamble_states_a_disagreement_once():
+    assert "State your position once." in PREAMBLE
+    assert "There is no second round" in PREAMBLE
+
+
+def test_preamble_asks_the_human_in_plain_words():
+    assert "Write every question for the human in everyday words" in _section(PREAMBLE, "Return message")
+
+
+def test_preamble_keeps_sensitive_material_in_workfiles():
+    section = _section(PREAMBLE, "Sensitive material")
+    for text in ("only under `.masterwork/`", "`package:canon/`", "`package:adrs/`",
+                 "say where you wrote it under Sensitive material"):
+        assert text in section, text
+
+
+def test_preamble_forbids_changing_git():
+    assert "never run a git command that changes anything" in PREAMBLE
+
+
+def test_each_role_works_in_its_own_package_folder():
+    for role in ROSTER:
+        text = (ROOT / "roles" / ("%s.md" % role)).read_text(encoding="utf-8")
+        assert "\nworkspace: [package:%s/]\n" % role in text, role
+
+
+OLD_MODEL = ("approvals.md", "approval record", "write guard", "restricted:", "A-007", "mw approvals", "on branch",
+             "committed decision log", ".masterwork/<role-id>", ".masterwork/<your-id>")
+
+
+def test_no_role_text_mentions_the_old_model():
+    sources = [ROOT / "roles" / "_preamble.md"] + [ROOT / "roles" / ("%s.md" % r) for r in SPECIALISTS]
+    found = ["%s: %s" % (f.name, term) for f in sources for term in OLD_MODEL
+             if term in f.read_text(encoding="utf-8")]
+    assert found == []

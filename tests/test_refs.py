@@ -26,6 +26,11 @@ def test_ref_malformed(text):
         refs.parse(text)
 
 
+def test_restricted_references_are_gone():
+    with pytest.raises(ValueError):
+        refs.parse("restricted:x")
+
+
 def test_ref_frozen():
     with pytest.raises(dataclasses.FrozenInstanceError):
         refs.parse("brief:BRIEF.md").kind = "canon"
