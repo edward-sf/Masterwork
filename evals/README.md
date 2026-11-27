@@ -13,10 +13,10 @@ Options: `--k` is the number of runs (default 1), `--mode standard` is the only 
 Each run copies the scenario's `fixture/` to a fresh temp directory, runs `git init -b main` with a generic local identity, and commits the fixture as-is. The runner makes that commit as test setup; Masterwork itself never changes git. Then it applies the `setup` list from `scenario.yaml` (each entry is the argument list of an `mw` command, or `["@plant", <path>, <text>]`, which appends text to a file inside the repository, never a `package.md`) and runs:
 
 ```
-claude -p "<prompt>" --plugin-dir <plugin> --add-dir <plugin> --allowedTools Bash,Read,Agent --permission-mode acceptEdits --output-format stream-json --verbose
+claude -p "<prompt>" --plugin-dir <plugin> --add-dir <plugin> --allowedTools Bash,Read,Agent,SendMessage --permission-mode acceptEdits --output-format stream-json --verbose
 ```
 
-`--add-dir` and `Read` let the run read the Facilitator guide inside the plugin, which is outside the fixture repository. Users do not pass `--add-dir <plugin>`, so these evals do not exercise the permission prompt a user gets for reading the guide. `Agent` lets the Facilitator dispatch screening subagents.
+`--add-dir` and `Read` let the run read the Facilitator guide inside the plugin, which is outside the fixture repository. Users do not pass `--add-dir <plugin>`, so these evals do not exercise the permission prompt a user gets for reading the guide. `Agent` lets the Facilitator bring in a Role as a subagent, and `SendMessage` lets it continue one it already brought in.
 
 in that directory. The stream-json output goes to `<run dir>-run-<i>.log` next to the repository. The temp directories are kept, and their paths are printed for every run. `check.check(root, log)` (the log is the run's stream-json text) returns a list of problems, and an empty list means the run passed.
 

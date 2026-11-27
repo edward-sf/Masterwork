@@ -394,7 +394,8 @@ def test_headless_command_is_an_argument_list_with_the_r19_flags(monkeypatch, tm
     plugin = str(EVALS.parent / "plugin")
     assert cmd[:3] == ["claude", "-p", "/masterwork:onboarding hi there"]
     assert cmd[cmd.index("--plugin-dir") + 1] == plugin and cmd[cmd.index("--add-dir") + 1] == plugin
-    assert cmd[cmd.index("--allowedTools") + 1] == "Bash,Read,Agent"
+    # SendMessage is how a Role already brought in is continued; without it that call is a permission denial
+    assert cmd[cmd.index("--allowedTools") + 1] == "Bash,Read,Agent,SendMessage"
     assert cmd[cmd.index("--permission-mode") + 1] == "acceptEdits"
     assert cmd[cmd.index("--output-format") + 1] == "stream-json" and "--verbose" in cmd
     assert seen["kwargs"]["cwd"] == str(tmp_path) and seen["kwargs"]["timeout"] == 5

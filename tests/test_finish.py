@@ -608,6 +608,25 @@ def test_first_finish_writes_no_setup_through_a_symlink(fresh_feature, outside, 
     assert not (outside / "new").exists()
 
 
+def test_finish_refuses_a_workfile_folder_that_is_a_symlink(tmp_path, outside):
+    """The README's known limit: a linked .masterwork is followed while shaping, and refused at finish."""
+    (tmp_path / ".masterwork").symlink_to(outside, target_is_directory=True)
+    _create(tmp_path)
+    _approve_to_approved(tmp_path)
+    assert (outside / "packages" / SLUG / "package.md").is_file()
+    with pytest.raises(GuardError, match=r"^\.masterwork is a symbolic link.*replace it with a real file or folder"):
+        finish.finish(tmp_path, SLUG)
+    assert package.load(tmp_path, SLUG).state == "approved" and not (tmp_path / "masterwork").exists()
+
+
+def test_a_draft_changed_after_approval_is_what_finish_writes(approved_feature):
+    """The README's known limit: approval fixes spec.md only, so the Facilitator shows drafts before finishing."""
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\nWritten after approval.\n")
+    finish.finish(root, SLUG)
+    assert "Written after approval." in (paths(root).canon / "PRODUCT.md").read_text(encoding="utf-8")
+
+
 # --- abandoning ---
 
 def test_abandon_archives_without_touching_git(initialized):

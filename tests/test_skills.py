@@ -472,6 +472,8 @@ def test_guide_declares_a_change_before_its_role_drafts(path):
     text = path.read_text(encoding="utf-8")
     start = _section(text, "### Starting a feature package")
     assert "`mw canon amend <name> canon:<FILE>#<section>` before its Role drafts" in start
+    # a feature in a project with no documents yet: the index finishing writes must not call a new document undecided
+    assert "does not yet mark present, also run `mw canon set-state <name> <FILE> present`" in start
     assert "Change only drafts of documents this package declared" in _section(text, "### Building and finishing")
 
 
@@ -616,7 +618,9 @@ def test_plugin_readme_states_the_known_limits():
     for text in ("Nothing proves the human approved", "`git clean -x`", "not shared between worktrees",
                  "that an answer was recorded, not what it says", "Editing `masterwork/canon/index.md` directly",
                  "`.masterwork/.gitignore` that already exists", "show in `git status`", "your request",
-                 "`mw canon baseline`", "instructions"):
+                 "`mw canon baseline`", "instructions", "acts on what the Facilitator records",
+                 "`package.md` is an ordinary file", "Approval fixes the spec, not the drafts",
+                 "finishing refuses it until it is a real folder"):
         assert text in limits, text
 
 

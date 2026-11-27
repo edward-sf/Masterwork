@@ -80,11 +80,13 @@ Everything else, including when to ask you and what to ask, rests on instruction
 ### Known limits
 
 - Nothing proves the human approved or answered. The Facilitator records it, by running `mw`.
+- `mw` acts on what the Facilitator records. A disagreement stops nothing until the Facilitator records it, and its class is computed from the Roles and documents the Facilitator names. `package.md` is an ordinary file: Claude is told never to edit it, and no code stops an edit.
+- Approval fixes the spec, not the drafts. A draft of a project document or decision record can change between approval and finishing. Claude is told to show you what will be written and ask first; no code checks that.
 - Before SECURITY.md or PRIVACY.md is left out, `mw` checks that an answer was recorded, not what it says.
 - Editing `masterwork/canon/index.md` directly to leave one of them out is not caught: `mw` checks the changes a package drafts against that file. A privacy document left out that way also switches privacy screening off for later packages.
 - After finishing refuses over a changed document, `mw canon baseline` accepts whatever the file holds now. Claude is told to run it only after the draft was redone and you saw it; no code checks that.
 - Workfiles are lost if the folder or its worktree is removed, or with `git clean -x`. They are not shared between worktrees, clones or machines. Keeping and sharing them is up to you.
-- A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. A `.masterwork` that is a symbolic link is followed.
+- A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. A `.masterwork` that is a symbolic link is followed while you work, but finishing refuses it until it is a real folder.
 - The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. If you ask Claude to commit, that is your request.
 - Keeping sensitive material under `.masterwork/`, and the rules that keep sessions short (continuing a Role instead of starting it again, one round of disagreement, matching rigor to the stakes), are instructions. No code checks them.
 

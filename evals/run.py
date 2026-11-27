@@ -100,9 +100,13 @@ def prepare(name: str, parent: Path) -> Path:
     return root
 
 
+# Agent brings a Role in; SendMessage continues one already brought in, as the Facilitator guide asks.
+ALLOWED_TOOLS = "Bash,Read,Agent,SendMessage"
+
+
 def headless_command(prompt: str) -> List[str]:
     return ["claude", "-p", prompt, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
-            "--allowedTools", "Bash,Read,Agent", "--permission-mode", "acceptEdits",
+            "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "acceptEdits",
             "--output-format", "stream-json", "--verbose"]
 
 

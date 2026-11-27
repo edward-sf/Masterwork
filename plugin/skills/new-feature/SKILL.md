@@ -1,7 +1,7 @@
 ---
 name: new-feature
 description: Shape a feature before it is built, from a description, a document path or a brief id. Screens it for risk, then writes a short spec for a small change or brings in the Workshop Roles, and asks whether the spec is right.
-argument-hint: <description, document path, or brief id such as B-001>
+argument-hint: <description, document path, or brief id such as B-0001>
 ---
 
 Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Starting a feature package", "Screening", "The light path", "Dispatching a Role", "Interviews", "Disagreements and escalations", "Keeping the spec current" and "Approval" sections. If you cannot read the guide, stop and tell the human; do not continue without it.
