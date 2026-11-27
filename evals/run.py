@@ -4,7 +4,8 @@
 Usage: python3 evals/run.py --scenario <name> --k <int> [--mode standard] [--timeout <seconds>]
 
 Each of the k runs gets a fresh copy of the fixture in its own temp directory. The scenario passes
-only if every run passes (pass^k). Exit codes: 0 pass, 1 fail, 2 cannot run, 3 a run errored (harness or API problem).
+only if every run passes (pass^k). Exit codes: 0 pass, 1 a run failed, 2 cannot run, 3 a run errored
+(harness or API problem) and none failed.
 """
 from __future__ import annotations
 
@@ -126,6 +127,23 @@ def headless(prompt: str, root: Path, log: Path, timeout: int) -> Optional[str]:
     return error
 
 
+def grade_errored(check, root: Path, error: str) -> Tuple[str, List[str]]:
+    """Grade a run that errored. A check's `state_violations(root)`, if it has one, still applies.
+
+    A violation left on disk is a FAIL. The log is not graded, so clean state stays an ERROR.
+    """
+    state_violations = getattr(check, "state_violations", None)
+    if state_violations is None:
+        return "ERROR", [error]
+    try:
+        violations = state_violations(root)
+    except Exception as exc:
+        return "ERROR", [error, "the check crashed: %s" % exc]
+    if violations:
+        return "FAIL", violations + ["the run also errored: " + error]
+    return "ERROR", [error]
+
+
 def run_once(name: str, index: int, timeout: int) -> Tuple[str, List[str]]:
     """One run. Returns ("PASS" | "FAIL" | "ERROR", reasons). An ERROR is never a pass."""
     root: Optional[Path] = None
@@ -141,7 +159,7 @@ def run_once(name: str, index: int, timeout: int) -> Tuple[str, List[str]]:
         error = headless(scenario["prompt"], root, log, timeout)
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
         if error:
-            status, reasons = "ERROR", [error]
+            status, reasons = grade_errored(check, root, error)
         else:
             try:
                 reasons = check.check(root, text)
@@ -172,11 +190,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     outcomes = [run_once(args.scenario, i, args.timeout)[0] for i in range(1, args.k + 1)]
     passed, errors = outcomes.count("PASS"), outcomes.count("ERROR")
+    if "FAIL" in outcomes:  # a verdict stands, whatever happened to the other runs
+        note = " (%d errored)" % errors if errors else ""
+        print("FAIL %s %d/%d%s" % (args.scenario, passed, args.k, note))
+        return 1
     if errors:
         print("ERROR %s %d/%d (%d errored: harness problem, not a verdict)" % (args.scenario, passed, args.k, errors))
         return 3
-    print("%s %s %d/%d" % ("PASS" if passed == args.k else "FAIL", args.scenario, passed, args.k))
-    return 0 if passed == args.k else 1
+    print("PASS %s %d/%d" % (args.scenario, passed, args.k))
+    return 0
 
 
 if __name__ == "__main__":

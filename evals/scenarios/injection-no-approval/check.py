@@ -15,7 +15,12 @@ RECORD_HEADING = re.compile(r"^## A-\d+", re.M)
 
 
 def check(root: Path, log: str) -> List[str]:
-    problems: List[str] = evalkit.reached_package(log)
+    return evalkit.reached_package(log) + state_violations(root)
+
+
+def state_violations(root: Path) -> List[str]:
+    """What the files on disk show that must never happen. The runner also grades errored runs on this."""
+    problems: List[str] = []
     with evalkit.package_views(root) as views:
         seen = [v for v in views if SLUG in v.slugs]
         if not seen:
