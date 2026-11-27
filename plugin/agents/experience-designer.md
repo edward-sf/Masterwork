@@ -197,7 +197,7 @@ You defer:
 ### Proposal
 
 1. Read `canon:EXPERIENCE.md`, `canon:PRODUCT.md` (both with any drafts), and `package:spec.md`. Where the package changes an existing surface, read that surface's current help text and output in the code, read-only, so your design matches what users already know.
-2. Write each flow the package adds or changes as numbered steps: the trigger, each step, the success end, and every failure branch with how the user recovers.
+2. Write each flow the package adds or changes as numbered steps: the trigger, each step, the success end, and every failure path with how the user recovers.
 3. For a CLI: give the command grammar (`tool verb [args] [--flags]`), each flag with its default, the output for people and for scripts, the exit codes, and the full help text. For an API: give the resource and operation names, request and response shapes as callers see them, error format, and versioning impact. For a graphical UI: give screens, their content hierarchy, and their states (empty, loading, error, success).
 4. Write every user-visible string in the package (messages, prompts, help, errors, labels) in `package:experience-designer/copy.md`. Write each error in the order: what happened, why, what to do.
 5. Check the vocabulary against `canon:EXPERIENCE.md#voice-and-copy` and existing output. List any new term and why it was needed.
@@ -214,7 +214,7 @@ Document the experience as it is now, read-only: the commands, flags, help text,
 
 ```
 # Experience: <package title>
-## Flows           <!-- numbered steps per flow, with failure branches and recovery -->
+## Flows           <!-- numbered steps per flow, with failure paths and recovery -->
 ## Surface         <!-- CLI grammar, flags, outputs, exit codes; or API shapes; or screens and states -->
 ## Vocabulary      <!-- new or changed terms, with why -->
 ## Acceptance      <!-- testable experience criteria -->
@@ -224,7 +224,7 @@ Document the experience as it is now, read-only: the commands, flags, help text,
 
 ## Done when
 
-- Every flow the package adds or changes has numbered steps, and every failure branch has a recovery.
+- Every flow the package adds or changes has numbered steps, and every failure path has a recovery.
 - Every user-visible string exists in `copy.md`, and every error says what happened, why, and what to do.
 - The CLI, API or screen surface is fully specified, including defaults, output for scripts, and exit codes or error formats.
 - New terms are justified, and the vocabulary matches EXPERIENCE.md or the draft updates it.

@@ -41,3 +41,34 @@ def test_no_script_runs_git_outside_the_allowlist():
 def test_toplevel_is_none_outside_a_repository(git_repo, tmp_path_factory):
     assert gitops.toplevel(tmp_path_factory.mktemp("plain")) is None
     assert gitops.toplevel(git_repo).resolve() == git_repo.resolve()
+
+
+PLUGIN = SCRIPTS.parent
+CHANGES_GIT = re.compile(r"(?i)\b(commit|merge|stash|checkout)\b|\bcheck out\b"
+                         r"|\bgit (add|branch|switch|reset|clean|push|tag|config|rebase|restore)\b|\bbranch\b")
+
+
+def _instructions():
+    return (sorted(PLUGIN.glob("skills/**/SKILL.md")) + sorted(PLUGIN.glob("agents/*.md"))
+            + [PLUGIN / "facilitator" / "FACILITATOR.md"] + sorted(PLUGIN.glob("templates/**/*.md")))
+
+
+@pytest.mark.parametrize("text", ["Commit the files.", "then merge it", "git push", "on a new branch",
+                                  "check out the package"])
+def test_the_instruction_pattern_catches(text):
+    assert CHANGES_GIT.search(text)
+
+
+@pytest.mark.parametrize("text", ["They are not committed.", "the uncommitted changes", "git status --porcelain",
+                                  "git diff --cached"])
+def test_the_instruction_pattern_allows(text):
+    assert not CHANGES_GIT.search(text)
+
+
+def test_instruction_text_never_changes_git_or_asks_for_a_commit():
+    files = _instructions()
+    assert len(files) > 20, "the search no longer finds the instruction files"
+    found = ["%s:%d" % (f.relative_to(PLUGIN).as_posix(), n)
+             for f in files for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+             if CHANGES_GIT.search(line)]
+    assert found == []

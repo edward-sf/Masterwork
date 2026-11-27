@@ -10,9 +10,9 @@ Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `m
 
 The theme or ideas to start from: $ARGUMENTS
 
-If that is empty, read the canonical index and existing briefs (`mw brief list`) and propose a few candidate ideas for the human to react to.
+If that is empty, read the project's documents index, if there is one, and the existing briefs (`mw brief list`), and propose a few candidate ideas for the human to react to.
 
 - Ruling every idea out is a fine result.
 - Write a brief for each survivor with `mw brief create --title '<title>'`, then fill in the sections of the file it names.
 - Finish by recording every idea considered, with its verdict and why: `mw exploration record --idea '<title>::<verdict and why>'`, repeating `--idea` for each.
-- Tell the human they can start a survivor with `/masterwork:new-feature <brief id>`.
+- Tell the human the one thing to do next, such as saying which idea to start (`/masterwork:new-feature <brief id>`).

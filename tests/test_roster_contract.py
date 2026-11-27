@@ -64,7 +64,6 @@ def test_canon_templates_exist_for_every_artifact():
 
 
 PREAMBLE = (ROOT / "roles" / "_preamble.md").read_text(encoding="utf-8")
-SPECIALISTS = sorted(r for r in ROSTER if r != "workshop-facilitator")
 
 
 def _section(text, heading):
@@ -156,7 +155,7 @@ OLD_MODEL = ("approvals.md", "approval record", "write guard", "restricted:", "A
 
 
 def test_no_role_text_mentions_the_old_model():
-    sources = [ROOT / "roles" / "_preamble.md"] + [ROOT / "roles" / ("%s.md" % r) for r in SPECIALISTS]
+    sources = [ROOT / "roles" / "_preamble.md"] + [ROOT / "roles" / ("%s.md" % r) for r in sorted(ROSTER)]
     found = ["%s: %s" % (f.name, term) for f in sources for term in OLD_MODEL
              if term in f.read_text(encoding="utf-8")]
     assert found == []
