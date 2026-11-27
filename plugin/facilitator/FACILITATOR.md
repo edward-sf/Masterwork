@@ -213,11 +213,13 @@ Keep `spec.md` in its template's sections (Intent, Who it's for, Scope, Out of s
 
 ### Approval
 
-When the Roles are done, check `mw package conflicts <slug>` and `mw package status <slug>`. Then present the review: the spec in brief, the declared amendments, each Role's key decisions and dissent, screening outcomes, and every open card. Settle the cards first, because the package cannot advance while any is open. Then tell the human: "To approve, type `/masterwork:approve-package <slug>`." Once `mw approvals list <slug>` shows the package record, run `mw package advance <slug> approved`. In 0.1 the human then builds with their own tooling on this branch and returns with `/masterwork:deliver-package <slug>`.
+When the Roles are done, check `mw package conflicts <slug>` and `mw package status <slug>`. Then present the review: the spec in brief, the declared amendments, each Role's key decisions and dissent, screening outcomes, and every open card. Settle the cards first, because the package cannot advance while any is open. Then tell the human: "To approve, type `/masterwork:approve-package <slug>`." Once `mw approvals list <slug>` shows the package record, run `mw package advance <slug> approved`. In 0.1 the human then builds with their own tooling on this branch and returns with `/masterwork:deliver-package <slug>`. An adoption has nothing to build: after the `advance`, run `mw package deliver <slug>` (see Adoption). When the human approves an adoption again because its drafts changed, `mw` refuses that `advance` because the package is already approved. That is expected, and `mw package deliver <slug>` is still the next command.
 
 To change an approved package, the human uses `/masterwork:amend-package <slug>`. Run `mw package amend <slug> --reason '<reason>'`, screen again, re-shape what changed, and ask for a fresh approval. The old approval no longer counts.
 
 ### Delivery (0.1)
+
+An adoption is not delivered through this section: its package approval covers its drafts and it needs no delivery approval, so draft nothing here and follow Adoption step 11.
 
 Ask the human to confirm that what they built matches the approved spec. Record any deviation as an amendment first. Distill the decisions worth keeping (structure, security, privacy, conventions users rely on) into `package:adrs/NN-<title>.md` drafts (see Output). Make sure each `package:canon/` draft matches what was built, then commit. Show the human the distillation, then ask them to type `/masterwork:approve-delivery <slug>`. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so change none of them after it; if one must change, commit it and ask for the approval again. Once `mw approvals list` shows it, run `mw package deliver <slug>` and relay the next steps it prints. Abandoning needs the human to type `/masterwork:abandon-package <slug>`, after which you run `mw package abandon <slug>`.
 
@@ -231,9 +233,9 @@ Ask the human to confirm that what they built matches the approved spec. Record 
 6. If PRIVACY.md moves from not-applicable to present or undecided, its screening returns from `n/a` to `pending`. Check `mw package status <slug>`, and screen privacy again before going on.
 7. Turn problems found into briefs, never into canonical aspirations. Run `mw brief create --title '<title>'`, then fill in the sections of the file it names.
 8. Distill the Technical Architect's initial decisions (the existing choices a newcomer most needs the reasons for) into `package:adrs/NN-<title>.md` drafts (see Output). Commit.
-9. Present the package for approval (see Approval), including every artifact state and its reason. Tell the human: "To approve, type `/masterwork:approve-package <slug>`."
-10. Once `mw approvals list <slug>` shows the package record, run `mw package advance <slug> approved`.
-11. Then run `mw package deliver <slug>` and relay the next steps it prints. Adoption needs no separate delivery approval.
+9. Commit everything in `canon/` and `adrs/`, then present the package for approval (see Approval), including every artifact state and its reason. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so change nothing in them after it. Tell the human: "To approve, type `/masterwork:approve-package <slug>`."
+10. Once `mw approvals list <slug>` shows the package record, run `mw package advance <slug> approved`. If it refuses because the package is already approved, go on to step 11.
+11. Then run `mw package deliver <slug>` and relay the next steps it prints. Adoption needs no separate delivery approval. If it refuses because the package approval does not cover the drafts as they are now, or a draft must change before delivery, commit the change, ask the human to review the drafts and type `/masterwork:approve-package <slug>` again, then repeat steps 10 and 11.
 
 ### Exploring ideas
 

@@ -88,8 +88,8 @@ def approved_feature_with_adr_0001(git_repo):
     return _init(git_repo, adr=old)
 
 
-@pytest.fixture
-def approved_first_adoption(git_repo):
+def _shaped_adoption(git_repo):
+    """An adoption package `adopt`, shaped and screened, ready for the package approval."""
     code, out = run_mw(git_repo, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")
     assert code == 0, out
     state.advance(git_repo, "adopt", "shaping")
@@ -105,9 +105,35 @@ def approved_first_adoption(git_repo):
         else:
             canonedit.set_state(git_repo, "adopt", e.file, "present")
     screening.record(git_repo, "adopt", "security-engineer", "clear", "ok")
-    prompt(git_repo, "/masterwork:approve-package adopt")
-    state.advance(git_repo, "adopt", "approved")
     return git_repo
+
+
+def _approve_adoption(root):
+    prompt(root, "/masterwork:approve-package adopt")
+    state.advance(root, "adopt", "approved")
+
+
+@pytest.fixture
+def approved_first_adoption(git_repo):
+    root = _shaped_adoption(git_repo)
+    _approve_adoption(root)
+    return root
+
+
+def _drafted_adoption(git_repo):
+    """A shaped adoption with a committed canon draft and decision draft, not yet approved."""
+    root = _shaped_adoption(git_repo)
+    write_drafted_canon(root, "adopt", "PRODUCT.md", "# Product\nAs it is.\n")
+    write_adr(root, "adopt", name="01-csv.md")
+    commit_all(root, "drafts")
+    return root
+
+
+@pytest.fixture
+def approved_adoption(git_repo):
+    root = _drafted_adoption(git_repo)
+    _approve_adoption(root)
+    return root
 
 
 def tree(root):
@@ -701,3 +727,105 @@ def test_delivery_hash_never_follows_symlinks(feature_pkg, outside):
     (pdir / "canon" / "PRODUCT.md").unlink()
     (pdir / "canon" / "PRODUCT.md").symlink_to(outside / "new.md")
     assert package.delivery_sha256(feature_pkg, SLUG) != first
+
+
+# --- an adoption's package approval covers exactly the drafts it was given for ---
+
+def _adoption_refused(root):
+    head = gitops.rev(root, "HEAD")
+    expected = (r"package approval A-\d{3} does not cover the package's canon/ and adrs/ drafts.*review them"
+                r".*/masterwork:approve-package adopt again")
+    with pytest.raises(GuardError, match=expected):
+        deliver.deliver(root, "adopt")
+    _assert_nothing_delivered(root, "adopt", head)
+    assert not (paths(root).canon / "PRODUCT.md").exists()
+    assert not list(paths(root).decisions.glob("*.md"))
+
+
+def test_adoption_with_unchanged_drafts_delivers(approved_adoption):
+    root = approved_adoption
+    deliver.deliver(root, "adopt")
+    assert "As it is." in (paths(root).canon / "PRODUCT.md").read_text(encoding="utf-8")
+    assert (paths(root).decisions / "0001-use-csv-for-export.md").is_file()
+
+
+def _append(path, text):
+    path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: _append(d / "canon" / "PRODUCT.md", "Changed.\n"),
+    lambda d: (d / "canon" / "EXPERIENCE.md").write_text("# Added later\n", encoding="utf-8"),
+    lambda d: (d / "canon" / "PRODUCT.md").unlink(),
+    lambda d: _append(d / "adrs" / "01-csv.md", "More.\n"),
+    lambda d: (d / "adrs" / "02-tsv.md").write_text(
+        frontmatter.join({"title": "Use TSV", "status": "accepted", "supersedes": []}, "Added later.\n"),
+        encoding="utf-8"),
+], ids=["edited-canon", "added-canon", "removed-canon", "edited-adr", "added-adr"])
+def test_adoption_refuses_drafts_changed_after_the_package_approval(approved_adoption, change):
+    root = approved_adoption
+    change(package.dir_for(root, "adopt"))
+    commit_all(root, "changed after approval")
+    _adoption_refused(root)
+
+
+def test_adoption_package_approval_without_a_drafts_hash_is_refused(approved_adoption):
+    root = approved_adoption
+    rec = approvals.append(root, "adopt", "package", "approved", "/masterwork:approve-package adopt",
+                           spec_sha256=package.spec_sha256(root, "adopt"))
+    assert rec.delivery_sha256 is None
+    gitops.commit_paths(root, [package.dir_for(root, "adopt") / "approvals.md"], "test: old record")
+    _adoption_refused(root)
+
+
+def test_a_delivery_approval_does_not_stand_in_for_an_adoptions_package_approval(approved_adoption):
+    root = approved_adoption
+    _append(package.dir_for(root, "adopt") / "canon" / "PRODUCT.md", "Changed.\n")
+    commit_all(root, "changed after approval")
+    approve_delivery(root, "adopt")
+    _adoption_refused(root)
+
+
+def test_merge_locally_keeps_changed_adoption_drafts_off_the_base_branch(git_repo):
+    root = _drafted_adoption(git_repo)
+    cfg = paths(root).config
+    data = yamlsub.load(cfg.read_text(), "config")
+    data["delivery"] = "merge-locally"
+    cfg.write_text(yamlsub.dump(data))
+    gitops.commit_paths(root, [cfg], "test: merge locally")
+    _approve_adoption(root)
+    _append(package.dir_for(root, "adopt") / "canon" / "PRODUCT.md", "Changed.\n")
+    commit_all(root, "changed after approval")
+    base = gitops.rev(root, "main")
+    _adoption_refused(root)
+    assert gitops.rev(root, "main") == base
+    assert gitops.current_branch(root) == "masterwork/adopt"
+
+
+@pytest.mark.parametrize("reached", ["approved", "in_production"])
+def test_an_adoption_approved_again_delivers_the_changed_drafts(approved_adoption, reached):
+    root = approved_adoption
+    if reached == "in_production":
+        state.advance(root, "adopt", reached)
+    _append(package.dir_for(root, "adopt") / "canon" / "PRODUCT.md", "Changed.\n")
+    commit_all(root, "changed after approval")
+    code, out = run_mw(root, "package", "deliver", "adopt")
+    assert code == 2 and "/masterwork:approve-package adopt again" in out
+    prompt(root, "/masterwork:approve-package adopt")
+    code, out = run_mw(root, "package", "advance", "adopt", "approved")
+    assert code == 2 and "cannot move package adopt from %s to approved" % reached in out
+    assert "mw package deliver adopt" in out  # the refusal leads on instead of dead-ending
+    code, out = run_mw(root, "package", "deliver", "adopt")
+    assert code == 0 and "open a pull request into main" in out, out
+    assert "Changed." in (paths(root).canon / "PRODUCT.md").read_text(encoding="utf-8")
+
+
+def test_other_kinds_get_no_delivery_hint_when_already_approved(approved_feature):
+    assert run_mw(approved_feature, "package", "advance", SLUG, "approved") == (
+        2, "refused: cannot move package export-csv from approved to approved; allowed next: in_production\n")
+
+
+def test_an_unapproved_adoption_gets_no_delivery_hint(initialized):
+    assert run_mw(initialized, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")[0] == 0
+    code, out = run_mw(initialized, "package", "advance", "adopt", "approved")
+    assert code == 2 and "package deliver" not in out

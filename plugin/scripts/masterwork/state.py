@@ -68,8 +68,12 @@ def advance(root: Path, slug: str, to: str) -> package.Manifest:
     m = package.load(root, slug)
     allowed = _allowed(m)
     if to not in allowed:
-        raise GuardError("cannot move package %s from %s to %s; allowed next: %s"
-                         % (slug, m.state, to, ", ".join(allowed) or "none (use Masterwork's delivery commands)"))
+        problem = ("cannot move package %s from %s to %s; allowed next: %s"
+                   % (slug, m.state, to, ", ".join(allowed) or "none (use Masterwork's delivery commands)"))
+        if m.kind == "adoption" and to == "approved" and m.state in ("approved", "in_production"):
+            # An adoption approved again, after its drafts changed, has nothing to advance.
+            problem += ". An adoption that is already approved goes on to delivery: mw package deliver %s" % slug
+        raise GuardError(problem)
     before = m.state
     if to == "approved":
         _refuse(_check_approval(root, m))

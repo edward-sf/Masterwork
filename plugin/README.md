@@ -6,7 +6,7 @@ Version 0.1 provides the Workshop core: the plugin manifest, the Workshop Roles,
 
 ## Quick start
 
-You need Claude Code, git, and Python 3.9 or later on your path as `python3`.
+You need Claude Code 2.1.328 or later, git, and Python 3.9 or later on your path as `python3`. Masterwork does not check the Claude Code version itself; `claude --version` shows yours.
 
 Install from this repository's marketplace, inside Claude Code:
 
@@ -22,7 +22,7 @@ Open a git repository that has at least one commit and no uncommitted changes, t
 1. Type `/masterwork:onboarding` for a short tour.
 2. For an established codebase, run `/masterwork:adopt-project`. Otherwise run `/masterwork:new-feature <what you want to build>`.
 3. Answer the Roles' questions. When the review is ready, read it and type `/masterwork:approve-package <package-name>`.
-4. For a feature, build it with your own tools on the `masterwork/<package-name>` branch and commit. Then run `/masterwork:deliver-package <package-name>` and, when asked, type `/masterwork:approve-delivery <package-name>`. An adoption package needs no build or delivery approval.
+4. For a feature, build it with your own tools on the `masterwork/<package-name>` branch and commit. Then run `/masterwork:deliver-package <package-name>` and, when asked, type `/masterwork:approve-delivery <package-name>`. An adoption package needs no build or delivery approval: your package approval also covers the drafts in its `canon/` and `adrs/` folders as they are then, and delivery follows it. If they change before delivery, delivery refuses until you approve again.
 5. Push the branch, open a pull request, and merge it as you normally would.
 
 The first command that uses the Facilitator guide, such as `new-feature` or `adopt-project`, asks your permission to read it, unless your permission settings already allow that. The guide is the plugin's own file, `facilitator/FACILITATOR.md`, in the plugin's folder and so outside your project. If it cannot be read, Claude is told to stop rather than carry on without it.
@@ -43,7 +43,7 @@ All commands live under `masterwork:`. Commands marked (user-only) are for you t
 | `/masterwork:review-package <package-name>` | Presents the approval review for a package. |
 | `/masterwork:amend-package <package-name> <reason>` | Returns an approved package to shaping. |
 | `/masterwork:deliver-package <package-name>` | Distills decisions into ADRs and canon, then prepares the branch for merge. |
-| `/masterwork:approve-package <package-name>` (user-only) | Approves the spec so building can begin. |
+| `/masterwork:approve-package <package-name>` (user-only) | Approves the spec so building can begin. For an adoption, it also covers the `canon/` and `adrs/` drafts. |
 | `/masterwork:resolve-escalation <E-id> <decision>` (user-only) | Settles an open escalation card. |
 | `/masterwork:abandon-package <package-name>` (user-only) | Abandons a package and archives it. |
 | `/masterwork:approve-delivery <package-name>` (user-only) | Approves delivery of a built package. |
@@ -76,20 +76,22 @@ Masterwork makes no network calls in 0.1. It handles no credentials. The command
 
 - A package approval records a SHA-256 of `spec.md`. A changed spec needs a new approval.
 - A delivery approval records a SHA-256 of the package's `canon/` and `adrs/` drafts. If they change afterwards, delivery refuses until you approve again. It does not cover your code or anything else on the branch, including edits made directly under `masterwork/canon/`, so re-read the diff before merging. With `merge-locally`, delivery merges at once, so read the diff before you approve delivery.
-- An adoption package has no delivery approval, and its package approval does not cover the drafts, so they can change after you approve. Re-read its diff before merging too. With `merge-locally`, delivery follows your approval and merges at once.
+- An adoption package has no delivery approval. Instead, its package approval also records a SHA-256 of the package's `canon/` and `adrs/` drafts. If they change afterwards, delivery refuses until you run `/masterwork:approve-package` again. Apart from `spec.md` and those drafts, it covers nothing on the branch: not your code, and not edits made directly under `masterwork/canon/`, so re-read the diff before merging. With `merge-locally`, delivery follows your approval and merges at once, so read the diff before you approve.
 - Newly marking SECURITY.md or PRIVACY.md not applicable, compared with the base branch, also needs an escalation card on that file that you have settled. `mw` checks this again when the package is approved and when it is delivered. It checks that you settled the card, not what you decided.
 
 ### Hooks
 
 Masterwork declares three hooks, and each one is listed here with what it reads and writes. No hook makes a network call. All hook commands have the form `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py"`. The scripts use only the Python standard library and run your local `git`.
 
-1. **Prompt approval recorder** (runs on `UserPromptSubmit`). It receives each prompt submitted to the session, with the working directory. It acts only when the prompt starts with one of the user-only commands (`/masterwork:approve-package`, `/masterwork:approve-delivery`, `/masterwork:abandon-package`, `/masterwork:resolve-escalation`) inside a git repository; otherwise it writes nothing. When it acts, it reads the current git branch, the package's `approvals.md` and that file's git status, and, to store a SHA-256 of what you are approving, the package's `spec.md` (for `approve-package`) or the files in its `canon/` and `adrs/` folders (for `approve-delivery`). It records only on the package's own branch: it appends a record to that package's `approvals.md` and commits that one file (a path-limited commit, so your other staged or unstaged changes are not included). If the commit fails, the record stays uncommitted and Claude is told to ask you to commit it. It then tells Claude which record it wrote (and whether the commit failed), or why it recorded none. The script records nothing when it is started without the environment Claude Code gives plugin hooks.
+1. **Prompt approval recorder** (runs on `UserPromptSubmit`). It receives each prompt submitted to the session, with the working directory. It acts only when the prompt starts with one of the user-only commands (`/masterwork:approve-package`, `/masterwork:approve-delivery`, `/masterwork:abandon-package`, `/masterwork:resolve-escalation`) inside a git repository; otherwise it writes nothing. When it acts, it reads the current git branch, the package's `approvals.md` and that file's git status and, for `approve-package`, the package's `package.md` (to tell whether it is an adoption). To store a SHA-256 of what you are approving, it reads the package's `spec.md` (for `approve-package`) and the files in its `canon/` and `adrs/` folders (for `approve-delivery`, and for `approve-package` on an adoption). It records only on the package's own branch: it appends a record to that package's `approvals.md` and commits that one file (a path-limited commit, so your other staged or unstaged changes are not included). If the commit fails, the record stays uncommitted and Claude is told to ask you to commit it. It then tells Claude which record it wrote (and whether the commit failed), or why it recorded none. The script records nothing when it is started without the environment Claude Code gives plugin hooks.
 
    Like any commit, this one uses your git identity and runs your repository's git hooks, here inside the prompt hook, which Claude Code stops after 30 seconds by default. A slow commit hook can get it stopped after the record is written, and Claude may then say nothing was recorded, so check the package's `approvals.md`.
 
    The recorder cannot check who or what submitted a prompt. According to Anthropic's hooks reference, Claude Code also runs this event for some turns it starts itself, including scheduled tasks and `/loop` iterations, background subagents reporting back, and messages from other sessions, and nothing in the event names the source. An approval command that arrived by one of those routes, or from your own automation, would count as yours.
 
-   Each record holds an ID, the gate, the decision, the source, a timestamp, the first line of the command as submitted and, for the package gate, the spec's SHA-256 or, for the delivery gate, one SHA-256 over the drafts. Masterwork adds no names or handles. Your `resolve-escalation` decision text is stored word for word and committed, so leave names, secrets, and other sensitive detail out of it.
+   Masterwork requires Claude Code 2.1.328 or later because of this event. According to the same reference, before 2.1.328 it could also run on the output of code that Claude runs in a Code Mode session, which the model controls.
+
+   Each record holds an ID, the gate, the decision, the source, a timestamp, the first line of the command as submitted and, for the package gate, the spec's SHA-256. A delivery record, and an adoption's package record, also hold one SHA-256 over the drafts. Masterwork adds no names or handles. Your `resolve-escalation` decision text is stored word for word and committed, so leave names, secrets, and other sensitive detail out of it.
 
 2. **Approval-write guard** (runs on `PreToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`, `CronCreate`, `ScheduleWakeup` and `SendMessage`). It runs for those tool calls in every repository where the plugin is enabled. It reads the tool name, the pending call's target path, command, prompt or message, and the plugin's own location. It writes nothing. The rules below ignore letter case. It denies:
    - a file-tool write to `masterwork/packages/<package-name>/approvals.md` or `masterwork/packages/<package-name>/package.md`;

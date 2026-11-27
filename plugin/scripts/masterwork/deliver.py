@@ -32,15 +32,15 @@ def _require_clean(root: Path) -> None:
                          "so none of your work is lost")
 
 
-def _require_delivery_approval(root: Path, m: package.Manifest) -> Optional[approvals.Record]:
-    """Return the delivery approval relied on, or None for an adoption, which needs only the package's."""
+def _require_delivery_approval(root: Path, m: package.Manifest) -> approvals.Record:
+    """Return the approval that must cover the drafts: the delivery approval, or an adoption's package approval."""
     records = approvals.read(root, m.slug)
     pkg = approvals.latest(records, "package")
     internal_fix = m.kind == "bugfix" and m.approved_spec_sha256 is None
     if m.kind == "adoption":
         if pkg is None or pkg.decision != "approved":
             raise GuardError("no human approval: run /masterwork:approve-package %s" % m.slug)
-        return None
+        return pkg
     if internal_fix:
         floor = _id_num(m.amended_after) if m.amended_after else 0
     else:
@@ -203,9 +203,10 @@ def deliver(root: Path, slug: str) -> Result:
     pdir = package.dir_for(root, slug)
     canon_drafts = sorted((pdir / "canon").glob("*.md"))
     _refuse_symlinks(root, [pdir / "canon", pdir / "adrs", *canon_drafts, *sorted((pdir / "adrs").glob("*.md"))])
-    if approval is not None and approval.delivery_sha256 != package.delivery_sha256(root, slug):
-        raise GuardError("delivery approval %s does not cover the package's canon/ and adrs/ drafts as they are "
-                         "now: review them, then run /masterwork:approve-delivery %s again" % (approval.id, slug))
+    if approval.delivery_sha256 != package.delivery_sha256(root, slug):
+        raise GuardError("%s approval %s does not cover the package's canon/ and adrs/ drafts as they are "
+                         "now: review them, then run /masterwork:approve-%s %s again"
+                         % (approval.gate, approval.id, approval.gate, slug))
     removals = escalation.unapproved_removals(root, m)
     if removals:
         raise GuardError("%s. First run /masterwork:amend-package %s, because escalations open only while "

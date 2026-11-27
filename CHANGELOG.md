@@ -4,6 +4,10 @@
 
 Workshop core: shape a change with expert Roles, approve it, build it with your own tools, and deliver it. Local only, no network calls.
 
+### Requirements
+
+- Claude Code 2.1.328 or later, git, and Python 3.9 or later as `python3`.
+
 ### Commands
 
 All under `/masterwork:`.
@@ -12,6 +16,10 @@ All under `/masterwork:`.
 - `explore-ideas`, `new-feature`, `adopt-project`
 - `resume-package`, `review-package`, `amend-package`, `deliver-package`
 - User-only (Claude cannot invoke them): `approve-package`, `resolve-escalation`, `abandon-package`, `approve-delivery`
+
+### Approvals
+
+- A delivery approval covers the package's `canon/` and `adrs/` drafts. An adoption has no delivery approval, so its package approval covers them. If the drafts change after the approval that covers them, delivery refuses until you approve again.
 
 ### Roles
 

@@ -6,6 +6,8 @@ Release 0.1 is the Workshop core. It runs locally and makes no network calls.
 
 ## Quick start
 
+You need Claude Code 2.1.328 or later, git, and Python 3.9 or later on your path as `python3`.
+
 Inside Claude Code:
 
 ```
@@ -13,7 +15,7 @@ Inside Claude Code:
 /plugin install masterwork@masterwork
 ```
 
-Requirements, first steps, commands, and what the hooks do are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
+First steps, commands, and what the hooks do are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
 
 The full design is in [BRIEF.md](BRIEF.md), and progress against its success criteria is in the [scorecard](docs/scorecard.md). The plugin itself lives in [`plugin/`](plugin/); everything outside that folder (tests, tools, evals, docs) is development support and is not shipped.
 

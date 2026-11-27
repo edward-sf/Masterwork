@@ -12,7 +12,7 @@ Check the argument first. The package name must be exactly one token matching `^
 
 The package is: $ARGUMENTS (if empty, use the package on the current `masterwork/` branch).
 
-1. Make sure the package branch is checked out and its state is approved (`mw package status '<slug>'`). If it is not approved, stop and tell the human what is missing.
+1. Make sure the package branch is checked out and its state is approved (`mw package status '<slug>'`). If it is not approved, stop and tell the human what is missing. If it shows `kind: adoption`, skip steps 2 to 5: its package approval already covers the drafts, so draft nothing, and in step 6 rely on the package record instead of a delivery record.
 2. Ask the human to confirm that what they built matches the approved spec. Record any deviation as an amendment first (`/masterwork:amend-package`) rather than delivering around it.
 3. Draft decision records into `package/adrs/` as `NN-<title>.md`, and current-state canon changes into `package/canon/`. Dispatch the Roles that own each canonical artifact to update their drafts. Never rewrite another Role's draft yourself. Commit the package files.
 4. Show the human the distillation: each ADR, and each canon change in brief.

@@ -318,3 +318,69 @@ def test_skills_fail_closed_when_the_guide_cannot_be_read(name):
 def test_onboarding_names_the_merge_locally_exception():
     (line,) = [x for x in _read("onboarding").splitlines() if "never commits to your default branch" in x]
     assert "unless you opt in to `delivery: merge-locally`" in line
+
+
+# --- an adoption's package approval covers its drafts, and approving it again leads on to delivery ---
+
+UNCHANGED = "The approval covers the drafts in `canon/` and `adrs/` exactly as they are"
+REPO = PLUGIN.parent
+
+
+def _section(text, start, end):
+    return text[text.index(start):text.index(end, text.index(start) + len(start))]
+
+
+@pytest.mark.parametrize("path", [FACILITATOR_MD, GENERATED_MD])
+def test_guide_pins_an_adoptions_drafts_and_leads_a_second_approval_to_delivery(path):
+    text = path.read_text(encoding="utf-8")
+    adoption = _section(text, "### Adoption", "\n### ")
+    assert UNCHANGED in adoption and "change nothing in them after it" in adoption
+    assert "`/masterwork:approve-package <slug>` again" in adoption
+    assert "already approved" in adoption
+    approval = _section(text, "### Approval", "\n### ")
+    assert "already approved" in approval and "`mw package deliver <slug>`" in approval
+    delivery = _section(text, "### Delivery (0.1)", "\n### ")
+    assert "An adoption is not delivered through this section" in delivery
+
+
+def test_adopt_project_says_the_approval_pins_the_drafts():
+    body = _read("adopt-project")
+    assert UNCHANGED in body and "change nothing in them after it" in body
+    assert "`/masterwork:approve-package <slug>` again" in body and "already approved" in body
+
+
+def test_approve_package_leads_an_approved_adoption_on_to_delivery():
+    body = _read("approve-package")
+    assert "`kind: adoption`" in body and "already approved" in body and UNCHANGED in body
+    assert body.index("package advance '<slug>' approved") < body.index("`mw package deliver '<slug>'`")
+    assert "canon/ and adrs/" in frontmatter.split(body, "approve-package")[0]["description"]
+
+
+def test_deliver_package_does_not_redraft_an_adoption():
+    body = _read("deliver-package")
+    (line,) = [x for x in body.splitlines() if "`kind: adoption`" in x]
+    assert "skip steps 2 to 5" in line and "draft nothing" in line
+    assert body.index(line) < body.index("2. Ask the human to confirm")
+
+
+@pytest.mark.parametrize("path", [PLUGIN / "README.md", REPO / "README.md", REPO / "CHANGELOG.md"],
+                         ids=["plugin-readme", "root-readme", "changelog"])
+def test_the_minimum_claude_code_version_is_stated(path):
+    assert "Claude Code 2.1.328 or later" in path.read_text(encoding="utf-8")
+
+
+def test_plugin_readme_states_the_version_in_quick_start_and_gives_the_reason():
+    text = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    assert "Claude Code 2.1.328 or later" in _section(text, "## Quick start", "## Commands")
+    recorder = _section(text, "**Prompt approval recorder**", "**Approval-write guard**")
+    assert "before 2.1.328" in recorder and "Code Mode" in recorder and "model controls" in recorder
+
+
+def test_plugin_readme_says_an_adoption_approval_covers_the_drafts():
+    text = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    assert "does not cover the drafts" not in text
+    quick = _section(text, "## Quick start", "## Commands")
+    assert "covers the drafts in its `canon/` and `adrs/` folders" in quick
+    covers = _section(text, "### What an approval covers", "### Hooks")
+    (line,) = [x for x in covers.splitlines() if x.startswith("- An adoption package")]
+    assert "SHA-256" in line and "/masterwork:approve-package" in line and "masterwork/canon/" in line

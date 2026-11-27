@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import run_mw
 from masterwork import approvals, gitops, hooks, package
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "plugin" / "scripts"
@@ -33,6 +34,26 @@ def test_approve_package_records_spec_hash(feature_pkg):
     assert rec.command == "/masterwork:approve-package export-csv"
     assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     assert ctx(out) == "Masterwork recorded approval A-001 (package) for export-csv."
+
+
+@pytest.mark.parametrize("kind", package.KINDS)
+def test_only_an_adoption_package_record_holds_the_drafts_hash(initialized, kind):
+    assert run_mw(initialized, "package", "create", "pk", "--kind", kind, "--title", "T")[0] == 0
+    drafts = package.dir_for(initialized, "pk") / "canon"
+    drafts.mkdir(exist_ok=True)
+    (drafts / "PRODUCT.md").write_text("# Product\n", encoding="utf-8")
+    prompt(initialized, "/masterwork:approve-package pk")
+    (rec,) = approvals.read(initialized, "pk")
+    assert rec.spec_sha256 == package.spec_sha256(initialized, "pk")
+    expected = package.delivery_sha256(initialized, "pk") if kind == "adoption" else None
+    assert rec.delivery_sha256 == expected
+
+
+def test_package_approval_records_nothing_when_the_kind_cannot_be_read(feature_pkg):
+    (package.dir_for(feature_pkg, "export-csv") / "package.md").unlink()
+    out = prompt(feature_pkg, "/masterwork:approve-package export-csv")
+    assert "NO approval" in ctx(out) and "package.md" in ctx(out)
+    assert approvals.read(feature_pkg, "export-csv") == []
 
 
 def test_command_line_only_is_stored(feature_pkg):

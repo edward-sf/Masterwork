@@ -1,6 +1,6 @@
 ---
 name: approve-package
-description: (user-only) Approve a package's spec so building can begin. Your typed command is recorded by a hook, tied to the exact spec you reviewed. A later change to the spec makes the approval stale.
+description: (user-only) Approve a package's spec so building can begin. Your typed command is recorded by a hook, tied to the exact spec you reviewed and, for an adoption, to its canon/ and adrs/ drafts. A later change to the spec, or to an adoption's drafts, makes the approval stale.
 argument-hint: <package-name>
 disable-model-invocation: true
 ---
@@ -18,6 +18,7 @@ Check the argument first. The package name must be exactly one token matching `^
    - If it says `Masterwork recorded approval A-00N (package) for <slug>` with the same slug, go on. If there is no such line, or it names a different slug or gate, say no approval was recorded for this command, and stop.
 2. Run `mw approvals list '<slug>'` and check that it shows that same id A-00N with gate package. If it does not, say so and stop. Never rely on an older record.
 3. Continue as the Workshop Facilitator per `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` "Approval": run `mw package advance '<slug>' approved`, then show `mw package status '<slug>'`. If you cannot read the guide, stop and tell the human; do not continue without it.
-4. If `mw` refuses (output starting `refused:`), relay what it said and what would satisfy it. Do not work around it.
+4. If that status shows `kind: adoption` and the state approved or in_production, there is nothing to build: run `mw package deliver '<slug>'` and relay the next steps it prints. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so change nothing in them first. Do this too when `advance` refused only because the adoption was already approved, which is expected when it is approved again after its drafts changed.
+5. If `mw` refuses for any other reason (output starting `refused:`), relay what it said and what would satisfy it. Do not work around it.
 
-Next step for the human: build with their own tooling on the package branch, then type `/masterwork:deliver-package <slug>`.
+For any other kind, the next step for the human is to build with their own tooling on the package branch, then type `/masterwork:deliver-package <slug>`.
