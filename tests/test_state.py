@@ -91,7 +91,7 @@ def test_all_failures_reported_together(feature_pkg):
     state.advance(feature_pkg, "export-csv", "shaping")
     msg = refusal(feature_pkg, "export-csv")
     assert "security-engineer" in msg and "privacy-engineer" in msg
-    assert "/masterwork:approve-package export-csv" in msg
+    assert "run /masterwork:approve-package" in msg and "approve-package export-csv" not in msg
 
 
 def test_adoption_undecided_blocks(adoption_pkg):
@@ -201,7 +201,7 @@ def test_old_approval_not_reused_after_amend(feature_pkg):
     for r in ("security-engineer", "privacy-engineer"):
         screening.record(feature_pkg, "export-csv", r, "clear", "ok")
     msg = refusal(feature_pkg, "export-csv")
-    assert "approve-package export-csv" in msg and "after the amendment" in msg
+    assert "/masterwork:approve-package (a new approval is needed after the amendment)" in msg
     approve(feature_pkg, "export-csv")
     assert state.advance(feature_pkg, "export-csv", "approved").state == "approved"
 

@@ -39,18 +39,18 @@ def _require_delivery_approval(root: Path, m: package.Manifest) -> approvals.Rec
     internal_fix = m.kind == "bugfix" and m.approved_spec_sha256 is None
     if m.kind == "adoption":
         if pkg is None or pkg.decision != "approved":
-            raise GuardError("no human approval: run /masterwork:approve-package %s" % m.slug)
+            raise GuardError("no human approval: run /masterwork:approve-package")
         return pkg
     if internal_fix:
         floor = _id_num(m.amended_after) if m.amended_after else 0
     else:
         if pkg is None or pkg.decision != "approved":
-            raise GuardError("no human approval: run /masterwork:approve-package %s" % m.slug)
+            raise GuardError("no human approval: run /masterwork:approve-package")
         floor = _id_num(pkg.id)
     rec = approvals.latest([r for r in records if _id_num(r.id) > floor], "delivery")
     if rec is None or rec.decision != "approved":
-        raise GuardError("delivery is not approved: run /masterwork:approve-delivery %s%s"
-                         % (m.slug, " (the package was approved again since the last delivery approval)"
+        raise GuardError("delivery is not approved: run /masterwork:approve-delivery%s"
+                         % (" (the package was approved again since the last delivery approval)"
                             if approvals.latest(records, "delivery") else ""))
     return rec
 
@@ -205,8 +205,8 @@ def deliver(root: Path, slug: str) -> Result:
     _refuse_symlinks(root, [pdir / "canon", pdir / "adrs", *canon_drafts, *sorted((pdir / "adrs").glob("*.md"))])
     if approval.delivery_sha256 != package.delivery_sha256(root, slug):
         raise GuardError("%s approval %s does not cover the package's canon/ and adrs/ drafts as they are "
-                         "now: review them, then run /masterwork:approve-%s %s again"
-                         % (approval.gate, approval.id, approval.gate, slug))
+                         "now: review them, then run /masterwork:approve-%s again"
+                         % (approval.gate, approval.id, approval.gate))
     removals = escalation.unapproved_removals(root, m)
     if removals:
         raise GuardError("%s. First run /masterwork:amend-package %s, because escalations open only while "

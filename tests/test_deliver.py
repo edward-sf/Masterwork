@@ -623,7 +623,7 @@ def approved_drafts(approved_feature):
 
 def _refused_as_changed(root, slug=SLUG):
     head = gitops.rev(root, "HEAD")
-    with pytest.raises(GuardError, match="/masterwork:approve-delivery %s again" % slug):
+    with pytest.raises(GuardError, match="run /masterwork:approve-delivery again"):
         deliver.deliver(root, slug)
     _assert_nothing_delivered(root, slug, head)
 
@@ -734,7 +734,7 @@ def test_delivery_hash_never_follows_symlinks(feature_pkg, outside):
 def _adoption_refused(root):
     head = gitops.rev(root, "HEAD")
     expected = (r"package approval A-\d{3} does not cover the package's canon/ and adrs/ drafts.*review them"
-                r".*/masterwork:approve-package adopt again")
+                r".*/masterwork:approve-package again")
     with pytest.raises(GuardError, match=expected):
         deliver.deliver(root, "adopt")
     _assert_nothing_delivered(root, "adopt", head)
@@ -810,7 +810,7 @@ def test_an_adoption_approved_again_delivers_the_changed_drafts(approved_adoptio
     _append(package.dir_for(root, "adopt") / "canon" / "PRODUCT.md", "Changed.\n")
     commit_all(root, "changed after approval")
     code, out = run_mw(root, "package", "deliver", "adopt")
-    assert code == 2 and "/masterwork:approve-package adopt again" in out
+    assert code == 2 and "/masterwork:approve-package again" in out
     prompt(root, "/masterwork:approve-package adopt")
     code, out = run_mw(root, "package", "advance", "adopt", "approved")
     assert code == 2 and "cannot move package adopt from %s to approved" % reached in out
@@ -895,3 +895,15 @@ def test_a_delivery_after_a_second_package_approval_needs_a_new_typed_command(ap
     assert code == 2 and "/masterwork:approve-delivery" in out
     typed(root, "/masterwork:deliver-package")
     assert run_mw(root, "package", "deliver", SLUG)[0] == 0
+
+
+@pytest.mark.parametrize("approved_first", [False, True])
+def test_refusals_name_the_approval_commands_without_a_package_name(approved_feature, approved_first):
+    root = approved_feature
+    if approved_first:
+        approve_delivery(root, SLUG)
+        prompt(root, "/masterwork:approve-package")  # a newer package approval: delivery must be approved again
+    code, out = run_mw(root, "package", "deliver", SLUG)
+    assert code == 2 and "run /masterwork:approve-delivery" in out
+    assert "approve-delivery %s" % SLUG not in out
+

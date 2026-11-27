@@ -47,10 +47,10 @@ def _check_approval(root: Path, m: package.Manifest) -> List[str]:
         records = [r for r in records if int(r.id[2:]) > floor]
     rec = approvals.latest(records, "package")
     if rec is None or rec.decision != "approved":
-        problems.append("no human approval: run /masterwork:approve-package %s%s"
-                        % (m.slug, " (a new approval is needed after the amendment)" if m.amended_after else ""))
+        problems.append("no human approval: run /masterwork:approve-package%s"
+                        % (" (a new approval is needed after the amendment)" if m.amended_after else ""))
     elif rec.spec_sha256 != package.spec_sha256(root, m.slug):
-        problems.append("%s: run /masterwork:approve-package %s again" % (_SPEC_CHANGED, m.slug))
+        problems.append("%s: run /masterwork:approve-package again" % _SPEC_CHANGED)
     return problems
 
 
