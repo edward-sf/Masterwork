@@ -5,7 +5,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set
 
 from . import GitError, GuardError, MasterworkError, briefs, frontmatter, gitops, project
 
@@ -200,7 +200,10 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
     original = gitops.current_branch(root)
     base_sha = gitops.rev(root, base)
     gitops.checkout(root, branch, create_from=base)  # nothing is ever committed to the base
+    preexisting: Optional[Set[str]] = None
     try:
+        # Files the old branch ignored may show as untracked here; they are the user's, not create's.
+        preexisting = _untracked(root)
         if not has_setup:
             project.scaffold(root, default)
         pdir = dir_for(root, slug)
@@ -225,31 +228,49 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
             briefs.set_status(root, brief, "taken", package=slug)
         return m
     except BaseException:
-        _undo_create(root, original, branch, base_sha)
+        _undo_create(root, original, branch, base_sha, preexisting)
         raise
 
 
-def _undo_create(root: Path, original: Optional[str], branch: str, base_sha: str) -> None:
+def _untracked(root: Path) -> Set[str]:
+    return set(gitops.run(root, "ls-files", "--others", "--exclude-standard").splitlines())
+
+
+def _attempt(step: Callable[..., object], *args: object) -> None:
+    try:
+        step(*args)
+    except (MasterworkError, OSError):
+        pass  # the original error is what the user needs to see
+
+
+def _undo_create(root: Path, original: Optional[str], branch: str, base_sha: str,
+                 preexisting: Optional[Set[str]]) -> None:
     """Best-effort return to the pre-create state after a failure past the checkout.
 
-    The tree was clean before create, so every untracked, non-ignored file was written by it.
+    Each step is tried on its own: one that cannot run (`checkout -- .` matches nothing when the only
+    commit is empty) must not stop the rest. Only untracked files that appeared during create are
+    deleted, and never anything under .masterwork/, which holds the user's local records.
     """
-    try:
-        gitops.run(root, "reset", "-q")
-        gitops.run(root, "checkout", "--", ".")
-        for rel in gitops.run(root, "ls-files", "--others", "--exclude-standard").splitlines():
-            try:
-                (root / rel).unlink()
-            except OSError:
-                pass
-        for d in (project.paths(root).packages, project.paths(root).canon, project.paths(root).mw):
-            _rmdirs(d)
-        if original:
-            gitops.checkout(root, original)
-        if gitops.rev(root, branch) == base_sha:
-            gitops.run(root, "branch", "-D", branch)
-    except MasterworkError:
-        pass  # the original error is what the user needs to see
+    _attempt(gitops.run, root, "reset", "-q")
+    _attempt(gitops.run, root, "checkout", "--", ".", ":(exclude).masterwork")
+    if preexisting is not None:  # without the earlier listing nothing can safely be deleted
+        _attempt(_remove_new_files, root, preexisting)
+    for d in (project.paths(root).packages, project.paths(root).canon, project.paths(root).mw):
+        _rmdirs(d)
+    if original:
+        _attempt(gitops.checkout, root, original)
+    _attempt(_delete_unmoved_branch, root, branch, base_sha)
+
+
+def _remove_new_files(root: Path, preexisting: Set[str]) -> None:
+    for rel in _untracked(root) - preexisting:
+        if rel.split("/", 1)[0].lower() != ".masterwork":
+            _attempt((root / rel).unlink)
+
+
+def _delete_unmoved_branch(root: Path, branch: str, base_sha: str) -> None:
+    if gitops.rev(root, branch) == base_sha:
+        gitops.run(root, "branch", "-D", branch)
 
 
 def _rmdirs(top: Path) -> None:

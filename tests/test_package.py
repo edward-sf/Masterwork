@@ -170,3 +170,112 @@ def test_failed_create_is_undone_and_retry_works(request, monkeypatch, fixture):
     monkeypatch.setattr(gitops, "commit_paths", real)
     assert run_mw(repo, "package", "create", "x", "--kind", "adoption", "--title", "t")[0] == 0
     assert gitops.current_branch(repo) == "masterwork/x" and gitops.is_clean(repo)
+
+
+# --- failed create must not delete anything create did not write (final review C2) ---
+
+def _failing_commit_hook(repo):
+    hooks_dir = repo / ".git" / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook = hooks_dir / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    gitops.run(repo, "config", "core.hooksPath", str(hooks_dir))
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_failed_create_keeps_local_masterwork_files(git_repo):
+    repo = git_repo
+    _write(repo / ".gitignore", "node_modules/\n")  # a tracked .gitignore on the base, as most repos have
+    gitops.commit_paths(repo, [repo / ".gitignore"], "test: gitignore")
+    code, out = run_mw(repo, "package", "create", "first", "--kind", "feature", "--title", "First")
+    assert code == 0, out
+    brief = repo / ".masterwork" / "briefs" / "B-0001-idea.md"
+    archived = repo / ".masterwork" / "archive" / "old" / "approvals.md"
+    _write(brief, "local brief\n")
+    _write(archived, "only copy\n")
+    _failing_commit_hook(repo)
+    code, out = run_mw(repo, "package", "create", "second", "--kind", "feature", "--title", "Second",
+                       "--base", "main")
+    assert code == 1, out
+    assert brief.read_text(encoding="utf-8") == "local brief\n"
+    assert archived.read_text(encoding="utf-8") == "only copy\n"
+    assert gitops.current_branch(repo) == "masterwork/first"
+    assert not gitops.branch_exists(repo, "masterwork/second")
+
+
+def test_failed_create_keeps_files_that_only_the_old_branch_ignored(git_repo):
+    repo = git_repo
+    gitops.checkout(repo, "work", create_from="main")
+    _write(repo / ".gitignore", ".env\n")
+    gitops.commit_paths(repo, [repo / ".gitignore"], "test: ignore .env on this branch only")
+    _write(repo / ".env", "local only\n")
+    _failing_commit_hook(repo)
+    code, out = run_mw(repo, "package", "create", "x", "--kind", "feature", "--title", "t", "--base", "main")
+    assert code == 1, out
+    assert (repo / ".env").read_text(encoding="utf-8") == "local only\n"
+    assert gitops.current_branch(repo) == "work" and not gitops.branch_exists(repo, "masterwork/x")
+    assert not (repo / "masterwork").exists()  # what create wrote is still removed
+
+
+def test_failed_create_on_an_empty_commit_repo_leaves_no_half_made_branch(tmp_path):
+    gitops.run(tmp_path, "init", "-q", "-b", "main")
+    for key, value in (("user.name", "Test User"), ("user.email", "test@example.com"),
+                       ("commit.gpgsign", "false")):
+        gitops.run(tmp_path, "config", key, value)
+    gitops.run(tmp_path, "commit", "-q", "--allow-empty", "-m", "empty")
+    _failing_commit_hook(tmp_path)
+    code, out = run_mw(tmp_path, "package", "create", "x", "--kind", "feature", "--title", "t")
+    assert code == 1, out
+    assert gitops.current_branch(tmp_path) == "main"
+    assert not gitops.branch_exists(tmp_path, "masterwork/x")
+    assert gitops.run(tmp_path, "status", "--porcelain", "--", ".", ":(exclude).masterwork").strip() == ""
+
+
+# --- .masterwork/ is local data and never makes the tree "dirty" (final review I1) ---
+
+def test_brief_then_first_package_on_a_fresh_repo(git_repo):
+    code, out = run_mw(git_repo, "brief", "create", "--title", "first")
+    assert code == 0, out
+    code, out = run_mw(git_repo, "package", "create", "first", "--kind", "feature", "--title", "t",
+                       "--brief", "B-0001")
+    assert code == 0, out
+    assert ".masterwork" not in gitops.run(git_repo, "ls-tree", "-r", "--name-only", "HEAD")
+
+
+def test_resume_and_create_with_unignored_local_files_on_the_base(git_repo):
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    gitops.checkout(git_repo, "main")
+    _write(git_repo / ".masterwork" / "briefs" / "B-0001-x.md", "x\n")
+    assert "?? .masterwork/" in gitops.run(git_repo, "status", "--porcelain")
+    code, out = run_mw(git_repo, "package", "create", "y", "--kind", "feature", "--title", "t")
+    assert code == 0, out
+    gitops.checkout(git_repo, "main")
+    code, out = run_mw(git_repo, "package", "resume", "x")
+    assert code == 0, out
+
+
+def test_ignoring_local_files_does_not_ignore_other_changes(git_repo):
+    _write(git_repo / ".masterwork" / "note.txt", "n\n")
+    assert gitops.is_clean(git_repo)
+    _write(git_repo / "sub" / ".masterwork-not" / "f.txt", "x\n")
+    assert not gitops.is_clean(git_repo)
+
+
+@pytest.mark.parametrize("stage", [False, True])
+def test_tracked_files_under_masterwork_still_count_as_changes(git_repo, stage):
+    # Delivery and create undo failures with `reset --hard` and `checkout`, so uncommitted edits to a
+    # file someone committed under .masterwork/ must still stop them.
+    note = git_repo / ".masterwork" / "note.txt"
+    _write(note, "committed\n")
+    gitops.run(git_repo, "add", "-f", "--", str(note))
+    gitops.run(git_repo, "commit", "-q", "-m", "test: track a local file")
+    assert gitops.is_clean(git_repo)
+    _write(note, "edited\n")
+    if stage:
+        gitops.run(git_repo, "add", "-f", "--", str(note))
+    assert not gitops.is_clean(git_repo)

@@ -34,7 +34,14 @@ def current_branch(root: Path) -> Optional[str]:
 
 
 def is_clean(root: Path) -> bool:
-    return run(root, "status", "--porcelain").strip() == ""
+    """No uncommitted changes, apart from Masterwork's local files under .masterwork/.
+
+    Untracked files there do not count: a base branch may not git-ignore the directory yet. Edits to a
+    file someone has committed there still do, because a failed delivery resets tracked files.
+    """
+    if run(root, "status", "--porcelain", "--", ".", ":(exclude).masterwork").strip():
+        return False
+    return run(root, "status", "--porcelain", "--untracked-files=no", "--", ".masterwork").strip() == ""
 
 
 def default_branch_guess(root: Path) -> Optional[str]:

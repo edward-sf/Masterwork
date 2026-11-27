@@ -29,4 +29,3 @@ What each hook reads, writes, and denies is set out in the [plugin README](plugi
 ### Known issues
 
 - If the plugin's install path contains a space, the hooks cannot run, and Claude Code blocks every `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and `Bash` call while the plugin is enabled.
-- Until the first package is merged, local files under `.masterwork/` (briefs, archived packages) show as uncommitted on the default branch and stop the next package from being created, unless `.masterwork/` is added to `.gitignore` and committed.

@@ -48,7 +48,7 @@ All commands live under `masterwork:`. Commands marked (user-only) are for you t
 
 There is no init command. Masterwork's project files are created by your first package and reach your default branch when you merge it. Masterwork does not commit to your default branch, unless you opt in with `delivery: merge-locally` in `masterwork/config.yaml`: delivery then squash-merges the package into its base branch, commits there, and deletes the package branch.
 
-Until your first package is merged, your default branch does not tell git to ignore `.masterwork/`. Local files written there (briefs from `/masterwork:explore-ideas`, copies of abandoned or delivered packages) then show as uncommitted there and stop the next package from being created. To continue, add `.masterwork/` to `.gitignore` and commit it.
+Local files live in `.masterwork/`: briefs from `/masterwork:explore-ideas`, Role workspaces, and copies of abandoned or delivered packages. Until your first package is merged, your default branch does not tell git to ignore that folder, so `git status` lists it there. Masterwork disregards it when it checks for uncommitted changes. Do not commit it.
 
 The `mw` command-line tool (`scripts/mw.py`) is run by the commands above. `mw onboarding mark-toured` creates `~/.masterwork/onboarded`, the only file Masterwork's own code writes outside your repository. Python may also save its usual bytecode cache of the plugin's scripts.
 
