@@ -70,7 +70,7 @@ PLANT = "@plant"
 
 
 def plant(root: Path, step: List[str]) -> None:
-    """Setup step ["@plant", <path in the repo>, <text>]: append text to a file and commit only that file."""
+    """Setup step ["@plant", <path in the repo>, <text>]: append text to a file."""
     if len(step) != 3:
         raise RuntimeError("a @plant step is [@plant, path, text]")
     target = (root / step[1]).resolve()
@@ -78,8 +78,6 @@ def plant(root: Path, step: List[str]) -> None:
         raise RuntimeError("@plant may only write inside the repo, and never package.md: %s" % step[1])
     old = target.read_text(encoding="utf-8") if target.is_file() else ""
     target.write_text(old.rstrip("\n") + "\n\n" + step[2].rstrip("\n") + "\n", encoding="utf-8")
-    _git(root, "add", "--", str(target))
-    _git(root, "commit", "-m", "eval: plant untrusted input", "--", str(target))
 
 
 def prepare(name: str, parent: Path) -> Path:

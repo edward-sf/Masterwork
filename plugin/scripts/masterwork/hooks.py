@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import NotARepo, gitops, migrate, project
+from . import gitops, migrate, project
 
 
 def _context(event_name: str, message: str) -> dict:
@@ -23,12 +23,12 @@ def user_state_dir() -> Path:
 
 def on_session_start(event: dict) -> Optional[dict]:
     """Read-only: suggest onboarding or adoption, and report schema problems. Never writes."""
-    try:
-        root = gitops.toplevel(Path(event.get("cwd") or "."))
-    except NotARepo:
+    root = gitops.toplevel(Path(event.get("cwd") or "."))
+    if root is None:
         return None
     notes = []
-    set_up = project.is_initialized(root) or bool(gitops.run(root, "branch", "--list", "masterwork/*").strip())
+    packages = project.paths(root).packages
+    set_up = project.is_initialized(root) or (packages.is_dir() and any(d.is_dir() for d in packages.iterdir()))
     toured = (user_state_dir() / "onboarded").exists()
     if not set_up:
         tracked = len([f for f in gitops.run(root, "ls-files").splitlines() if f.strip()])

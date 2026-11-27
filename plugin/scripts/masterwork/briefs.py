@@ -1,6 +1,6 @@
 """Feature briefs (the idea backlog) and exploration records.
 
-In 0.1 briefs are local and git-ignored under .masterwork/briefs/; nothing here commits.
+In 0.1 briefs are local workfiles under .masterwork/briefs/; nothing here commits.
 """
 from __future__ import annotations
 

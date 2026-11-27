@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
-from . import GuardError, gitops, package
+from . import GuardError, package
 
 OUTCOMES = ("clear", "flagged")
 DONE = ("clear", "reviewed", "n/a")
@@ -12,14 +12,6 @@ DONE = ("clear", "reviewed", "n/a")
 
 def outstanding(m: package.Manifest) -> List[str]:
     return sorted(r for r, v in m.screening.items() if v not in DONE)
-
-
-def require_package_branch(root: Path, slug: str) -> None:
-    package._check_slug(slug)
-    expected = package.BRANCH_PREFIX + slug
-    if gitops.current_branch(root) != expected:
-        raise GuardError("this change is recorded on branch %s; run /masterwork:resume-package %s first"
-                         % (expected, slug))
 
 
 def append_log(root: Path, slug: str, text: str) -> Path:
@@ -46,14 +38,7 @@ def _note(note: str) -> str:
     return note
 
 
-def _commit(root: Path, m: package.Manifest, log: Path, action: str) -> None:
-    package.save(root, m)
-    gitops.commit_paths(root, [log, package.dir_for(root, m.slug) / "package.md"],
-                        "masterwork: %s %s" % (m.slug, action))
-
-
 def record(root: Path, slug: str, role: str, outcome: str, note: str) -> None:
-    require_package_branch(root, slug)
     if outcome not in OUTCOMES:
         raise GuardError("screening outcome must be one of: %s" % ", ".join(OUTCOMES))
     m = package.load(root, slug)
@@ -64,12 +49,11 @@ def record(root: Path, slug: str, role: str, outcome: str, note: str) -> None:
                          "a full review" % (role, slug, m.screening[role]))
     note = _note(note)
     m.screening[role] = outcome
-    log = append_log(root, slug, "Screening — %s: %s — %s" % (role, outcome, note))
-    _commit(root, m, log, "screening %s %s" % (role, outcome))
+    append_log(root, slug, "Screening — %s: %s — %s" % (role, outcome, note))
+    package.save(root, m)
 
 
 def reviewed(root: Path, slug: str, role: str, note: str) -> None:
-    require_package_branch(root, slug)
     m = package.load(root, slug)
     package.require_shaping(m)
     _role(m, role)
@@ -78,5 +62,5 @@ def reviewed(root: Path, slug: str, role: str, note: str) -> None:
                          % (role, slug))
     note = _note(note)
     m.screening[role] = "reviewed"
-    log = append_log(root, slug, "Screening — %s: reviewed — %s" % (role, note))
-    _commit(root, m, log, "screening %s reviewed" % role)
+    append_log(root, slug, "Screening — %s: reviewed — %s" % (role, note))
+    package.save(root, m)

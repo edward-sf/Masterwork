@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_mw
-from masterwork import frontmatter, gitops, hooks
+from conftest import git, run_mw
+from masterwork import frontmatter, hooks
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 SKILLS = PLUGIN / "skills"
@@ -87,8 +87,8 @@ def test_session_start_suggests_onboarding(git_repo):
 def test_session_start_mentions_adoption_for_established_repo(git_repo):
     for i in range(6):
         (git_repo / f"f{i}.txt").write_text("x\n")
-    gitops.run(git_repo, "add", "-A")
-    gitops.run(git_repo, "commit", "-m", "more files")
+    git(git_repo, "add", "-A")
+    git(git_repo, "commit", "-m", "more files")
     assert "/masterwork:adopt-project" in _ctx(_start(git_repo))
 
 
@@ -106,13 +106,14 @@ def test_session_start_tour_notice_when_marker_missing(initialized, monkeypatch,
     assert not state.exists()  # read-only
 
 
-def test_session_start_package_branch_counts_as_set_up(feature_pkg, monkeypatch, tmp_path):
+def test_session_start_an_open_package_counts_as_set_up(git_repo, monkeypatch, tmp_path):
     monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
     (tmp_path / "onboarded").write_text("")
-    gitops.checkout(feature_pkg, "main")
-    gitops.run(feature_pkg, "rm", "-r", "-q", "masterwork")
-    gitops.run(feature_pkg, "commit", "-m", "drop")
-    assert _start(feature_pkg) is None  # a masterwork/* branch exists
+    assert _start(git_repo) is not None
+    (git_repo / "masterwork" / "packages").mkdir(parents=True)
+    assert _start(git_repo) is not None  # an empty folder holds no package
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    assert _start(git_repo) is None
 
 
 def test_session_start_reports_schema_problems(initialized, monkeypatch, tmp_path):

@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
-from . import GuardError, NotInitialized, gitops, yamlsub
+from . import GuardError, NotInitialized, yamlsub
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 
@@ -48,33 +47,22 @@ def load_config(root: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def default_branch(root: Path) -> str:
-    if is_initialized(root):
-        configured = load_config(root).get("default_branch")
-        if configured:
-            return str(configured)
-    guess: Optional[str] = gitops.default_branch_guess(root)
-    if guess is None:
-        raise GuardError("cannot tell the default branch: check out your default branch first")
-    return guess
+def index_or_template(root: Path) -> Path:
+    """The project's documents index if it has one, else the plugin's template."""
+    index = paths(root).index
+    return index if index.is_file() else TEMPLATES / "canon" / "index.md"
 
 
-def scaffold(root: Path, default_branch: str) -> Paths:
-    """Write the project layout into the working tree. Never commits."""
+def scaffold(root: Path) -> Paths:
+    """Write the project layout into the working tree: what a project's first finish needs.
+
+    An index that already exists is kept as it is.
+    """
     p = paths(root)
     if p.config.exists():
         raise GuardError("masterwork is already set up here: %s exists" % p.config.relative_to(root))
-    config = yamlsub.load((TEMPLATES / "config.yaml").read_text(), "templates/config.yaml")
-    config["default_branch"] = default_branch
-    for d in (p.canon, p.decisions, p.packages, p.briefs, p.archive):
-        d.mkdir(parents=True, exist_ok=True)
-    p.config.write_text(yamlsub.dump(config))
-    p.index.write_text((TEMPLATES / "canon" / "index.md").read_text())
-    (p.decisions / ".gitkeep").touch()
-    (p.packages / ".gitkeep").touch()
-    ignore = root / ".gitignore"
-    existing = ignore.read_text() if ignore.exists() else ""
-    if ".masterwork/" not in existing.splitlines():
-        sep = "" if existing == "" or existing.endswith("\n") else "\n"
-        ignore.write_text(existing + sep + ".masterwork/\n")
+    p.decisions.mkdir(parents=True, exist_ok=True)
+    p.config.write_text((TEMPLATES / "config.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    if not p.index.exists():
+        p.index.write_text((TEMPLATES / "canon" / "index.md").read_text(encoding="utf-8"), encoding="utf-8")
     return p

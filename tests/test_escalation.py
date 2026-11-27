@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_mw
-from masterwork import GuardError, MasterworkError, canon, escalation, gitops, package
+from conftest import git_state, run_mw
+from masterwork import GuardError, MasterworkError, canon, escalation, package
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 TEMPLATE_INDEX = Path(__file__).parent.parent / "plugin" / "templates" / "canon" / "index.md"
@@ -80,9 +80,21 @@ def test_open_assigns_id_and_class_and_logs_card(feature_pkg):
     assert (e.id, e.klass, e.status) == ("E-001", "user-facing", "open")
     log = (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text()
     assert "E-001" in log and "brand palette" in log and "Primary button colour?" in log
-    assert gitops.is_clean(feature_pkg)
-    subject = gitops.run(feature_pkg, "log", "-1", "--format=%s").strip()
-    assert subject == "masterwork: export-csv open escalation E-001 (user-facing)"
+
+
+def test_escalations_change_no_git_state(feature_pkg):
+    before = git_state(feature_pkg)
+    a = _user_facing_card(feature_pkg)
+    b = escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:ARCHITECTURE.md"], "q", [])
+    escalation.resolve(feature_pkg, "export-csv", a.id, "yes")
+    escalation.settle_internal(feature_pkg, "export-csv", b.id, "technical-architect", "ok")
+    assert git_state(feature_pkg) == before
+
+
+def test_effective_index_falls_back_to_the_template_in_a_new_project(git_repo):
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    assert [e.file for e in escalation.effective_index(git_repo, "x")] == [
+        e.file for e in canon.load_index(TEMPLATE_INDEX)]
 
 
 def test_open_second_gets_next_id(feature_pkg):
@@ -98,12 +110,6 @@ def test_open_validates_inputs(feature_pkg, roles, artifacts, question):
         escalation.open(feature_pkg, "export-csv", roles, artifacts, question, [])
 
 
-def test_open_refuses_off_package_branch(feature_pkg):
-    gitops.checkout(feature_pkg, "main")
-    with pytest.raises(GuardError, match="branch"):
-        escalation.open(feature_pkg, "export-csv", ["visual-designer"], ["canon:DESIGN.md"], "q", [])
-
-
 def test_settle_internal_requires_owner(feature_pkg):
     e = escalation.open(feature_pkg, "export-csv", ["technical-architect", "experience-designer"],
                         ["canon:ARCHITECTURE.md#stack"], "q", ["experience-designer: prefer files"])
@@ -115,8 +121,6 @@ def test_settle_internal_requires_owner(feature_pkg):
     block = log[log.index("## E-001 resolved"):]
     assert "Use SQLite" in block and "prefer files" in block
     assert "technical-architect:" not in block.split("Dissent:")[1]
-    assert gitops.is_clean(feature_pkg)
-    assert gitops.run(feature_pkg, "log", "-1", "--format=%s").strip() == "masterwork: export-csv settle E-001"
 
 
 def test_settle_package_ref_owner_by_segment(feature_pkg):

@@ -4,9 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_mw
-from masterwork import GuardError, canon, canonedit, escalation, gitops, package, screening, state
-from masterwork.project import paths
+from conftest import git_state, run_mw
+from masterwork import GuardError, canon, canonedit, escalation, package, screening, state
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 
@@ -23,13 +22,6 @@ def adoption_pkg(initialized):
     return initialized
 
 
-@pytest.fixture
-def bugfix_pkg(initialized):
-    code, out = run_mw(initialized, "package", "create", "fix-it", "--kind", "bugfix", "--title", "Fix it")
-    assert code == 0, out
-    return initialized
-
-
 def ready(root, slug="export-csv"):
     state.advance(root, slug, "shaping")
     for r in ("security-engineer", "privacy-engineer"):
@@ -39,7 +31,6 @@ def ready(root, slug="export-csv"):
 def edit_spec(root, slug, text):
     f = package.dir_for(root, slug) / "spec.md"
     f.write_text(text, encoding="utf-8")
-    gitops.commit_paths(root, [f], "test: edit spec")
 
 
 def refusal(root, slug, to="approved"):
@@ -81,58 +72,37 @@ def test_adoption_undecided_blocks(adoption_pkg):
 
 def test_conflicting_package_blocks(feature_pkg):
     canonedit.declare_amendment(feature_pkg, "export-csv", "canon:DESIGN.md#palette")
-    gitops.checkout(feature_pkg, "main")
     code, out = run_mw(feature_pkg, "package", "create", "other", "--kind", "feature", "--title", "Other")
     assert code == 0, out
     canonedit.declare_amendment(feature_pkg, "other", "canon:DESIGN.md#palette")
-    gitops.checkout(feature_pkg, "masterwork/export-csv")
     ready(feature_pkg)
     assert "other" in refusal(feature_pkg, "export-csv")
 
 
 def test_illegal_transition_names_allowed(feature_pkg):
-    with pytest.raises(GuardError, match="shaping"):
-        state.advance(feature_pkg, "export-csv", "delivered")
-    with pytest.raises(GuardError, match="shaping"):
-        state.advance(feature_pkg, "export-csv", "in_production")  # feature cannot skip approval
+    for to in ("finished", "approved", "in_production"):  # nothing skips shaping
+        with pytest.raises(GuardError, match="allowed next: shaping$"):
+            state.advance(feature_pkg, "export-csv", to)
 
 
-def test_advance_off_branch_refused(feature_pkg):
-    gitops.checkout(feature_pkg, "main")
-    with pytest.raises(GuardError, match="resume-package"):
-        state.advance(feature_pkg, "export-csv", "shaping")
+def test_states(feature_pkg):
+    assert state.STATES == ("draft", "shaping", "approved", "finished", "abandoned")
 
 
-def test_approved_to_in_production_and_frozen(feature_pkg):
-    ready(feature_pkg)
-    state.advance(feature_pkg, "export-csv", "approved")
-    edit_spec(feature_pkg, "export-csv", "sneaky")
-    with pytest.raises(GuardError, match="mw package amend export-csv --reason '<why>'"):
-        state.advance(feature_pkg, "export-csv", "in_production")
+@pytest.mark.parametrize("to", ["finished", "approved"])
+def test_finished_package_cannot_advance(feature_pkg, to):
+    to_approved(feature_pkg)
+    assert refusal(feature_pkg, "export-csv", to) == (
+        "cannot move package export-csv from approved to %s; allowed next: none (finish it with "
+        "mw package finish export-csv)" % to)
+    assert package.load(feature_pkg, "export-csv").state == "approved"
 
 
-def test_approved_to_in_production(feature_pkg):
-    ready(feature_pkg)
-    state.advance(feature_pkg, "export-csv", "approved")
-    assert state.advance(feature_pkg, "export-csv", "in_production").state == "in_production"
-
-
-def test_bugfix_skips_approval_when_internal(bugfix_pkg):
-    for r in ("security-engineer", "privacy-engineer"):
-        screening.record(bugfix_pkg, "fix-it", r, "clear", "ok")
-    assert state.advance(bugfix_pkg, "fix-it", "in_production").state == "in_production"
-
-
-def test_bugfix_needs_screening(bugfix_pkg):
-    assert "security-engineer" in refusal(bugfix_pkg, "fix-it", "in_production")
-
-
-def test_bugfix_non_internal_escalation_blocks(bugfix_pkg):
-    for r in ("security-engineer", "privacy-engineer"):
-        screening.record(bugfix_pkg, "fix-it", r, "clear", "ok")
-    escalation.open(bugfix_pkg, "fix-it", ["visual-designer"], ["canon:DESIGN.md#palette"], "q", [])
-    msg = refusal(bugfix_pkg, "fix-it", "in_production")
-    assert "E-001" in msg
+def test_changes_are_written_to_disk_without_a_commit(feature_pkg):
+    before = git_state(feature_pkg)
+    to_approved(feature_pkg)
+    state.amend(feature_pkg, "export-csv", "more")
+    assert git_state(feature_pkg) == before
 
 
 def test_amend_returns_to_shaping(feature_pkg):
@@ -141,12 +111,13 @@ def test_amend_returns_to_shaping(feature_pkg):
     m = state.amend(feature_pkg, "export-csv", "Add TSV too")
     assert (m.state, m.approved_spec_sha256) == ("shaping", None)
     assert "Add TSV too" in (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text()
-    assert gitops.run(feature_pkg, "log", "-1", "--format=%s").strip() == "masterwork: export-csv amend"
-    assert gitops.is_clean(feature_pkg)
 
 
-def test_amend_from_wrong_state_refused(feature_pkg):
-    with pytest.raises(GuardError):
+@pytest.mark.parametrize("reached", ["draft", "shaping"])
+def test_amend_from_wrong_state_refused(feature_pkg, reached):
+    if reached == "shaping":
+        state.advance(feature_pkg, "export-csv", reached)
+    with pytest.raises(GuardError, match="only an approved package can be amended"):
         state.amend(feature_pkg, "export-csv", "x")
 
 
@@ -179,7 +150,6 @@ def test_amend_keeps_not_applicable_screening(initialized):
     m = package.load(initialized, "np")
     m.screening["privacy-engineer"] = "n/a"
     package.save(initialized, m)
-    gitops.commit_paths(initialized, [package.dir_for(initialized, "np") / "package.md"], "test: n/a")
     state.advance(initialized, "np", "shaping")
     screening.record(initialized, "np", "security-engineer", "clear", "ok")
     state.advance(initialized, "np", "approved")
@@ -226,7 +196,6 @@ def edit_index(root, index, **states):
         entry = canon.entry(entries, name + ".md")
         entry.state, entry.reason = value, "not needed" if value == "not-applicable" else None
     canon.save_index(index, entries)
-    gitops.commit_paths(root, [index], "test: edit index")
 
 
 def drafted_index(root, slug):
@@ -272,30 +241,3 @@ def test_one_human_decision_covers_only_its_own_artifact(adoption_pkg):
 def test_non_dangerous_artifacts_need_no_escalation(adoption_pkg):
     adoption_ready(adoption_pkg, DESIGN="not-applicable", EXPERIENCE="not-applicable")
     assert state.advance(adoption_pkg, "adopt", "approved").state == "approved"
-
-
-def test_feature_editing_the_project_index_needs_a_human_decision(feature_pkg):
-    edit_index(feature_pkg, paths(feature_pkg).index, SECURITY="not-applicable")
-    ready(feature_pkg)
-    message = refusal(feature_pkg, "export-csv")
-    assert "SECURITY.md" in message and "base branch main" in message
-
-
-def test_state_already_not_applicable_on_the_base_needs_nothing_new(initialized):
-    edit_index(initialized, paths(initialized).index, PRIVACY="not-applicable")
-    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
-    state.advance(initialized, "x", "shaping")
-    screening.record(initialized, "x", "security-engineer", "clear", "ok")
-    assert state.advance(initialized, "x", "approved").state == "approved"
-
-
-def test_a_base_that_is_not_a_local_branch_vouches_for_nothing(initialized):
-    edit_index(initialized, paths(initialized).index, PRIVACY="not-applicable")
-    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
-    m = package.load(initialized, "x")
-    m.base = "HEAD"  # a revision, not a branch: it would compare the package with itself
-    package.save(initialized, m)
-    gitops.commit_paths(initialized, [package.dir_for(initialized, "x") / "package.md"], "test: base")
-    state.advance(initialized, "x", "shaping")
-    screening.record(initialized, "x", "security-engineer", "clear", "ok")
-    assert "PRIVACY.md" in refusal(initialized, "x")

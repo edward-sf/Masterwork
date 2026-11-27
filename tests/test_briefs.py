@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_mw
-from masterwork import GuardError, briefs, deliver, gitops, package
+from conftest import git_state, run_mw
+from masterwork import GuardError, briefs, finish, package
 from masterwork import escalation
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
@@ -40,8 +40,9 @@ def test_title_needs_letters_or_digits(initialized):
 
 
 def test_briefs_are_never_committed(initialized):
+    before = git_state(initialized)
     briefs.create(initialized, "Export to CSV")
-    assert gitops.is_clean(initialized)
+    assert git_state(initialized) == before
 
 
 def test_taking_brief_links_package(initialized):
@@ -54,12 +55,11 @@ def test_taking_brief_links_package(initialized):
     assert package.load(initialized, "export-csv").brief == b.id
 
 
-def test_unknown_brief_refuses_before_checkout(initialized):
+def test_unknown_brief_refuses_before_anything_is_written(initialized):
     code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
                        "--title", "Export", "--brief", "B-0099")
     assert code == 2 and out.startswith("refused: ")
-    assert gitops.current_branch(initialized) == "main"
-    assert not gitops.branch_exists(initialized, "masterwork/export-csv")
+    assert not package.dir_for(initialized, "export-csv").exists()
 
 
 def test_unknown_id_in_set_status_is_a_guard_error(initialized):
@@ -91,18 +91,19 @@ def test_abandon_returns_brief_to_proposed(initialized):
     code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
                        "--title", "Export", "--brief", b.id)
     assert code == 0, out
-    deliver.abandon(initialized, "export-csv")
+    finish.abandon(initialized, "export-csv")
     got = briefs.list_all(initialized)[0]
     assert (got.status, got.package) == ("proposed", None)
 
 
 def test_exploration_record_writes_each_idea(initialized):
+    before = git_state(initialized)
     p = briefs.record_exploration(initialized, [("CSV export", "briefed as B-0001"),
                                                 ("Plugin API", "dropped: no users asked")])
     text = p.read_text(encoding="utf-8")
     assert "Plugin API" in text and "dropped" in text and "CSV export" in text
     assert p.parent == initialized / ".masterwork" / "briefs" / "explorations"
-    assert gitops.is_clean(initialized)
+    assert git_state(initialized) == before
 
 
 def test_exploration_never_overwrites(initialized):
@@ -114,6 +115,7 @@ def test_exploration_never_overwrites(initialized):
 
 
 def test_cli_brief_and_exploration(initialized):
+    before = git_state(initialized)
     code, out = run_mw(initialized, "brief", "create", "--title", "Export to CSV")
     assert code == 0 and "B-0001" in out
     code, out = run_mw(initialized, "brief", "status", "B-0001", "declined", "--reason", "no users asked")
@@ -123,7 +125,7 @@ def test_cli_brief_and_exploration(initialized):
     code, out = run_mw(initialized, "exploration", "record", "--idea", "CSV export::briefed as B-0001",
                        "--idea", "Plugin API::dropped: no users asked")
     assert code == 0, out
-    assert gitops.is_clean(initialized)
+    assert git_state(initialized) == before
 
 
 def test_cli_malformed_idea_refused(initialized):
@@ -135,7 +137,7 @@ def test_cli_malformed_idea_refused(initialized):
     assert code == 2 and out.startswith("refused: ")
 
 
-def test_taken_brief_refused_with_no_branch_created(initialized):
+def test_taken_brief_refused_with_no_package_created(initialized):
     b = briefs.create(initialized, "Export to CSV")
     code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
                        "--title", "Export", "--brief", b.id)
@@ -144,8 +146,7 @@ def test_taken_brief_refused_with_no_branch_created(initialized):
                        "--title", "Export again", "--brief", b.id)
     assert code == 2 and out.startswith("refused: ")
     assert "taken" in out and "export-csv" in out
-    assert not gitops.branch_exists(initialized, "masterwork/export-two")
-    assert gitops.current_branch(initialized) == "masterwork/export-csv"
+    assert not package.dir_for(initialized, "export-two").exists()
 
 
 def test_declined_brief_refused(initialized):
@@ -154,8 +155,7 @@ def test_declined_brief_refused(initialized):
     code, out = run_mw(initialized, "package", "create", "plugin-api", "--kind", "feature",
                        "--title", "Plugin API", "--brief", b.id)
     assert code == 2 and out.startswith("refused: ") and "declined" in out
-    assert not gitops.branch_exists(initialized, "masterwork/plugin-api")
-    assert gitops.current_branch(initialized) == "main"
+    assert not package.dir_for(initialized, "plugin-api").exists()
 
 
 def test_abandon_with_missing_brief_completes_and_warns(initialized):
@@ -167,5 +167,4 @@ def test_abandon_with_missing_brief_completes_and_warns(initialized):
     code, out = run_mw(initialized, "package", "abandon", "export-csv")
     assert code == 0, out
     assert "warning: brief B-0001 not found; its status was not updated" in out
-    assert not gitops.branch_exists(initialized, "masterwork/export-csv")
-    assert gitops.current_branch(initialized) == "main"
+    assert not package.dir_for(initialized, "export-csv").exists()

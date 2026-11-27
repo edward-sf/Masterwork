@@ -6,20 +6,28 @@ from pathlib import Path
 import pytest
 
 
-def _git(root: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=str(root), check=True, capture_output=True)
+def git(root: Path, *args: str) -> str:
+    """Run any git command, for test setup and assertions; the plugin itself only reads git."""
+    return subprocess.run(["git", *args], cwd=str(root), check=True, capture_output=True, text=True).stdout
+
+
+def git_state(root: Path):
+    """HEAD, every ref and the staged paths: what Masterwork must leave as it found it."""
+    return (git(root, "rev-parse", "HEAD"), git(root, "symbolic-ref", "HEAD"),
+            git(root, "for-each-ref", "--format=%(refname) %(objectname)"),
+            git(root, "diff", "--cached", "--name-only"))
 
 
 @pytest.fixture
 def git_repo(tmp_path: Path) -> Path:
     """A git repo on branch `main` with an identity set and one initial commit."""
-    _git(tmp_path, "init", "-b", "main")
-    _git(tmp_path, "config", "user.name", "Test User")
-    _git(tmp_path, "config", "user.email", "test@example.com")
-    _git(tmp_path, "config", "commit.gpgsign", "false")
+    git(tmp_path, "init", "-b", "main")
+    git(tmp_path, "config", "user.name", "Test User")
+    git(tmp_path, "config", "user.email", "test@example.com")
+    git(tmp_path, "config", "commit.gpgsign", "false")
     (tmp_path / "README.md").write_text("test repo\n")
-    _git(tmp_path, "add", "-A")
-    _git(tmp_path, "commit", "-m", "initial commit")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "initial commit")
     return tmp_path
 
 
@@ -41,17 +49,16 @@ def run_mw(root: Path, *args: str):
 
 @pytest.fixture
 def initialized(git_repo: Path) -> Path:
-    """git_repo after scaffold plus a test-only direct commit to main."""
-    from masterwork import gitops, project
+    """git_repo with the project layout written and nothing committed."""
+    from masterwork import project
 
-    project.scaffold(git_repo, "main")
-    gitops.commit_paths(git_repo, [git_repo / "masterwork", git_repo / ".gitignore"], "test: scaffold")
+    project.scaffold(git_repo)
     return git_repo
 
 
 @pytest.fixture
 def feature_pkg(initialized: Path) -> Path:
-    """`initialized` plus a feature package `export-csv`, checked out on masterwork/export-csv."""
+    """`initialized` plus a feature package `export-csv`."""
     code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
                        "--title", "Export to CSV")
     assert code == 0, out

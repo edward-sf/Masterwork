@@ -2,8 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import run_mw
-from masterwork import GuardError, gitops, package, screening
+from conftest import git_state, run_mw
+from masterwork import GuardError, package, screening
+
+
+def test_screening_changes_no_git_state(feature_pkg):
+    before = git_state(feature_pkg)
+    screening.record(feature_pkg, "export-csv", "security-engineer", "flagged", "x")
+    screening.reviewed(feature_pkg, "export-csv", "security-engineer", "y")
+    assert git_state(feature_pkg) == before
 
 
 def test_screening_outstanding_until_clear(feature_pkg):
@@ -20,7 +27,6 @@ def test_flagged_needs_review(feature_pkg):
     log = (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text(encoding="utf-8")
     assert "Screening — security-engineer: flagged — writes files from user input" in log
     assert "Screening — security-engineer: reviewed — path traversal handled" in log
-    assert gitops.is_clean(feature_pkg)
 
 
 def test_record_only_from_pending(feature_pkg):
@@ -53,16 +59,9 @@ def test_not_applicable_role_refused(feature_pkg):
     m = package.load(feature_pkg, "export-csv")
     m.screening["privacy-engineer"] = "n/a"
     package.save(feature_pkg, m)
-    gitops.commit_paths(feature_pkg, [package.dir_for(feature_pkg, "export-csv")], "test: n/a")
     with pytest.raises(GuardError):
         screening.record(feature_pkg, "export-csv", "privacy-engineer", "clear", "x")
     assert screening.outstanding(package.load(feature_pkg, "export-csv")) == ["security-engineer"]
-
-
-def test_refused_off_package_branch(feature_pkg):
-    gitops.checkout(feature_pkg, "main")
-    with pytest.raises(GuardError):
-        screening.record(feature_pkg, "export-csv", "security-engineer", "clear", "x")
 
 
 def test_cli_screening(feature_pkg):

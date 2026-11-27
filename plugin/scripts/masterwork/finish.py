@@ -1,4 +1,7 @@
-"""Delivery and abandonment: prepare the package branch, archive the raw records locally."""
+"""Finishing and abandonment: write the drafts into the project and archive the package.
+
+Nothing here touches git. What finish writes is left in the working tree for the user to review.
+"""
 from __future__ import annotations
 
 import re
@@ -7,36 +10,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from . import GuardError, MasterworkError, briefs, frontmatter, gitops, package, project, state
-from .screening import require_package_branch
+from . import GuardError, MasterworkError, briefs, escalation, frontmatter, package, project, state
 
-DELIVERY_MODES = ("pull-request", "merge-locally")
 _ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
 
 
 @dataclass
 class Result:
-    prepared_commit: str
-    merged: bool
-    merge_commit: Optional[str]
-    next_steps: str
-
-
-def _require_clean(root: Path) -> None:
-    if not gitops.is_clean(root):
-        raise GuardError("the working tree has uncommitted changes: commit them first, "
-                         "so none of your work is lost")
+    written: List[Path]
+    archive: Path
 
 
 def _refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
-    """Refuse a path that is, or lies under, a symbolic link: delivery stays inside the repository."""
+    """Refuse a path that is, or lies under, a symbolic link: finishing stays inside the project."""
     for path in paths:
         current = root
         for part in path.relative_to(root).parts:
             current = current / part
             if current.is_symlink():
-                raise GuardError("%s is a symbolic link: delivery reads and writes only real files and folders. "
-                                 "Replace it with a real one, commit, then deliver again"
+                raise GuardError("%s is a symbolic link: finishing reads and writes only real files and folders; "
+                                 "replace it with a real file or folder, then ask to finish again"
                                  % current.relative_to(root))
 
 
@@ -54,7 +47,7 @@ def _existing_adrs(root: Path) -> Dict[int, Path]:
                 n = int(m.group(1))
                 if n in found:
                     raise GuardError("decisions %s and %s share the number %04d (parallel packages can "
-                                     "collide): renumber one of them, then deliver again"
+                                     "collide): renumber one of them, then ask to finish again"
                                      % (found[n].name, f.name, n))
                 found[n] = f
     return found
@@ -116,60 +109,57 @@ def _archive_dest(root: Path, slug: str) -> Path:
 
 
 def _archive(root: Path, slug: str, final_state: str) -> Path:
-    """Copy the package directory to .masterwork/archive/, with the copy's state set."""
-    dest = _archive_dest(root, slug)
+    """Move the package folder to .masterwork/archive/ and set the archived copy's state.
+
+    On any failure the package folder is put back where it was.
+    """
+    source, dest = package.dir_for(root, slug), _archive_dest(root, slug)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(source), str(dest))
+    f = dest / "package.md"
+    original: Optional[bytes] = None
     try:
-        shutil.copytree(str(package.dir_for(root, slug)), str(dest))
-        f = dest / "package.md"
-        meta, body = frontmatter.split(f.read_text(encoding="utf-8"), "package.md")
+        original = f.read_bytes()
+        meta, body = frontmatter.split(original.decode("utf-8"), "package.md")
         meta["state"] = final_state
         f.write_text(frontmatter.join(meta, body), encoding="utf-8")
     except BaseException:
-        shutil.rmtree(str(dest), ignore_errors=True)
+        try:
+            if original is not None:
+                f.write_bytes(original)
+        finally:
+            shutil.move(str(dest), str(source))
         raise
     return dest
 
 
-def _restore(root: Path, archive: Optional[Path], written: Optional[List[Path]] = None) -> None:
-    """Return the working tree to HEAD. It was verified clean, so nothing of the user's is touched.
+def _put_back(root: Path, before: Dict[Path, Optional[bytes]]) -> List[str]:
+    """Restore every file finish touched; returns the ones that could not be restored."""
+    failed = []
+    for path, old in before.items():
+        try:
+            if old is not None:
+                path.write_bytes(old)
+            elif path.exists():
+                path.unlink()
+        except OSError:
+            failed.append(path.relative_to(root).as_posix())
+    return failed
 
-    Only the files deliver itself wrote are cleaned; never a repo-wide clean, which would delete
-    local-only data such as .masterwork/ wherever it is not ignored.
+
+def finish(root: Path, slug: str) -> Result:
+    """Copy the approved package's drafts into the project and archive the package.
+
+    Either every file is written and the package archived, or the files are put back and the package
+    stays open.
     """
-    try:
-        gitops.run(root, "reset", "-q", "--hard", "HEAD")
-        mine = [p for p in (written or []) if ".masterwork" not in p.relative_to(root).parts]
-        if mine:
-            gitops.run(root, "clean", "-fdq", "--", *[str(p) for p in mine])
-    except MasterworkError:
-        pass
-    if archive is not None:
-        shutil.rmtree(str(archive), ignore_errors=True)
-
-
-def _config(root: Path) -> dict:
-    cfg = project.load_config(root)
-    mode = cfg.get("delivery", "pull-request")
-    if mode not in DELIVERY_MODES:
-        raise GuardError("masterwork/config.yaml: delivery must be one of %s, not %r"
-                         % (", ".join(DELIVERY_MODES), mode))
-    return cfg
-
-
-def deliver(root: Path, slug: str) -> Result:
-    require_package_branch(root, slug)
-    _require_clean(root)
-    cfg = _config(root)
-    from . import escalation
     m = package.load(root, slug)
-    if m.state not in ("approved", "in_production"):
-        raise GuardError("package %s is %s: only an approved or in-production package can be delivered"
-                         % (slug, m.state))
-    if not (m.kind == "bugfix" and m.approved_spec_sha256 is None):
-        state.assert_spec_frozen(root, m)
+    if m.state != "approved":
+        raise GuardError("package %s is %s: only an approved package can be finished" % (slug, m.state))
+    state.assert_spec_frozen(root, m)
     open_esc = [e.id for e in m.escalations if e.status == "open"]
     if open_esc:
-        raise GuardError("open escalation %s must be settled before delivery" % ", ".join(open_esc))
+        raise GuardError("open escalation %s must be settled before finishing" % ", ".join(open_esc))
     p = project.paths(root)
     pdir = package.dir_for(root, slug)
     canon_drafts = sorted((pdir / "canon").glob("*.md"))
@@ -178,71 +168,49 @@ def deliver(root: Path, slug: str) -> Result:
     if removals:
         raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
                          "while a package is being shaped" % ("; ".join(removals), slug))
-    merge_locally = cfg.get("delivery", "pull-request") == "merge-locally"
-    if merge_locally and not gitops.branch_exists(root, m.base):
-        raise GuardError("base branch %s does not exist" % m.base)
     adr_texts = _plan_adrs(root, m)  # validates every draft before anything is written
-    _refuse_symlinks(root, [*(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
+    first = bool(canon_drafts or adr_texts) and not project.is_initialized(root)
+    setup = [p.config, p.index, p.decisions] if first else []
+    _refuse_symlinks(root, [*setup, *(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
 
-    branch = package.BRANCH_PREFIX + slug
-    archive: Optional[Path] = None
-    changed: List[Path] = []
+    before: Dict[Path, Optional[bytes]] = {}  # every file about to be written, in order, with its old bytes
+
+    def keep(path: Path) -> None:
+        if path not in before:
+            before[path] = path.read_bytes() if path.exists() else None
+
     try:
+        if first:
+            keep(p.config)
+            if not p.index.exists():
+                keep(p.index)
+            project.scaffold(root)
         for f in canon_drafts:
             dest = p.canon / f.name
+            keep(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
-            changed.append(dest)
         for path, text in sorted(adr_texts.items()):
+            keep(path)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-            changed.append(path)
-        if cfg.get("archive_delivered", True):
-            archive = _archive(root, slug, "delivered")
-        shutil.rmtree(str(pdir))
-        prepared = gitops.commit_paths(root, changed + [pdir], "%s %s" % (package.DELIVERY_PREFIX, slug))
-    except BaseException:
-        _restore(root, archive, changed)
+        archive = _archive(root, slug, "finished")
+    except BaseException as exc:
+        failed = _put_back(root, before)
+        if failed:
+            raise MasterworkError("finishing failed (%s), and these files could not be put back: %s"
+                                  % (exc, ", ".join(failed))) from exc
         raise
-
-    if not merge_locally:
-        return Result(prepared, False, None,
-                      "Push %s, open a pull request into %s, and merge it through your normal process."
-                      % (branch, m.base))
-    # The opt-in path, and the only one that commits to a base branch.
-    gitops.checkout(root, m.base)
-    try:
-        gitops.run(root, "merge", "--squash", branch)
-        gitops.run(root, "commit", "--allow-empty", "-m", "masterwork: deliver %s — %s" % (slug, m.title))
-    except BaseException:
-        _restore(root, None)
-        gitops.checkout(root, branch)
-        raise
-    merge_commit = gitops.rev(root, "HEAD")
-    gitops.run(root, "branch", "-D", branch)
-    return Result(prepared, True, merge_commit,
-                  "Delivered %s into %s as one commit; branch %s is deleted." % (slug, m.base, branch))
+    return Result(list(before), archive)
 
 
 def abandon(root: Path, slug: str) -> Optional[str]:
-    """Archive and delete the package branch. Returns a warning to show, if any."""
-    require_package_branch(root, slug)
-    _require_clean(root)
+    """Archive the package. Returns a warning to show, if any."""
     m = package.load(root, slug)
-    if not gitops.branch_exists(root, m.base):
-        raise GuardError("base branch %s does not exist" % m.base)
-    # Resolve the brief before any destructive step: once the branch is gone, a missing brief
-    # must not turn a completed abandon into a refusal.
+    # Resolve the brief before the package moves: a missing brief must not turn a completed abandon
+    # into a refusal.
     brief_found = bool(m.brief) and any(b.id == m.brief for b in briefs.list_all(root))
-    archive: Optional[Path] = None
-    if project.load_config(root).get("archive_delivered", True):
-        archive = _archive(root, slug, "abandoned")
-    try:
-        gitops.checkout(root, m.base)
-        gitops.run(root, "branch", "-D", package.BRANCH_PREFIX + slug)
-    except BaseException:
-        if archive is not None:
-            shutil.rmtree(str(archive), ignore_errors=True)
-        raise
+    _archive(root, slug, "abandoned")
     if m.brief:
         if not brief_found:
             return "warning: brief %s not found; its status was not updated" % m.brief

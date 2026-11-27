@@ -1,18 +1,17 @@
-"""Canonical amendments and artifact states, edited on the package's own branch."""
+"""Canonical amendments and artifact states, recorded in the package."""
 from __future__ import annotations
 
 import shutil
 from pathlib import Path
 from typing import Optional
 
-from . import GuardError, canon, escalation, gitops, package, project, refs
-from .screening import append_log, require_package_branch
+from . import GuardError, canon, escalation, package, project, refs
+from .screening import append_log
 
 VALID_STATES = ("present", "not-applicable", "undecided")
 
 
 def declare_amendment(root: Path, slug: str, ref: str) -> None:
-    require_package_branch(root, slug)
     try:
         parsed = refs.parse(ref)
     except ValueError as exc:
@@ -29,8 +28,6 @@ def declare_amendment(root: Path, slug: str, ref: str) -> None:
         return
     m.amends.append(text)
     package.save(root, m)
-    gitops.commit_paths(root, [package.dir_for(root, slug) / "package.md"],
-                        "masterwork: %s declare amendment" % slug)
 
 
 def _check_human_decision(root: Path, slug: str, file: str, esc_id: Optional[str]) -> None:
@@ -46,7 +43,6 @@ def _check_human_decision(root: Path, slug: str, file: str, esc_id: Optional[str
 
 def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str] = None,
               escalation_id: Optional[str] = None) -> None:
-    require_package_branch(root, slug)
     if state not in VALID_STATES:
         raise GuardError("state must be one of: %s" % ", ".join(VALID_STATES))
     trusted = next((e for e in escalation.template_index() if e.file == file), None)
@@ -69,13 +65,12 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
     if not drafted.is_file():
         # A later package that changes an artifact's state amends the index: start from the project's.
         drafted.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(str(project.paths(root).index), str(drafted))
+        shutil.copyfile(str(project.index_or_template(root)), str(drafted))
     entries = canon.load_index(drafted)
     target = canon.entry(entries, file)
     target.state = state
     target.reason = reason if state == "not-applicable" else None
     canon.save_index(drafted, entries)
-    paths = [drafted]
     if file == "PRIVACY.md" and "privacy-engineer" in m.screening:
         if state == "not-applicable":
             m.screening["privacy-engineer"] = "n/a"
@@ -83,9 +78,7 @@ def set_state(root: Path, slug: str, file: str, state: str, reason: Optional[str
             m.screening["privacy-engineer"] = "pending"
         if m.screening["privacy-engineer"] != privacy_now:
             package.save(root, m)
-            paths.append(package.dir_for(root, slug) / "package.md")
     line = "Artifact state — %s: %s" % (file, state)
     if state == "not-applicable":
         line += " — %s" % reason
-    paths.append(append_log(root, slug, line))
-    gitops.commit_paths(root, paths, "masterwork: %s set %s %s" % (slug, file, state))
+    append_log(root, slug, line)

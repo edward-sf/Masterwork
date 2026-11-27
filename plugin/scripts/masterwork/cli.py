@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, deliver, escalation, gitops,
-               hooks, migrate, package, screening, state)
+from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, gitops, hooks,
+               migrate, package, screening, state)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -21,16 +21,15 @@ def _build_parser() -> argparse.ArgumentParser:
     pkg = sub.add_parser("package", help="work packages")
     pkg_sub = pkg.add_subparsers(dest="action", metavar="<action>")
     pkg_sub.required = True
-    create = pkg_sub.add_parser("create", help="create a package on its own branch")
+    create = pkg_sub.add_parser("create", help="create a package")
     _add_slug(create)
     create.add_argument("--kind", required=True, help="one of: %s" % ", ".join(package.KINDS))
     create.add_argument("--title", required=True)
     create.add_argument("--owner")
     create.add_argument("--brief")
-    create.add_argument("--base", help="base branch (default: the project's default branch)")
     status = pkg_sub.add_parser("status", help="list packages, or describe one")
     _add_slug(status)
-    resume = pkg_sub.add_parser("resume", help="check out a package's branch")
+    resume = pkg_sub.add_parser("resume", help="pick a package up again")
     _add_slug(resume)
     esc = sub.add_parser("escalation", help="escalations")
     esc_sub = esc.add_subparsers(dest="action", metavar="<action>")
@@ -57,8 +56,8 @@ def _build_parser() -> argparse.ArgumentParser:
     amd = pkg_sub.add_parser("amend", help="return an approved package to shaping")
     amd.add_argument("slug")
     amd.add_argument("--reason", required=True)
-    _add_slug(pkg_sub.add_parser("deliver", help="prepare a package branch for merge"))
-    _add_slug(pkg_sub.add_parser("abandon", help="archive an abandoned package and delete its branch"))
+    _add_slug(pkg_sub.add_parser("finish", help="write an approved package's drafts into the project"))
+    _add_slug(pkg_sub.add_parser("abandon", help="archive an abandoned package"))
     pkg_sub.add_parser("conflicts", help="list overlapping amendments in other open packages").add_argument("slug")
     brf = sub.add_parser("brief", help="feature briefs")
     brf_sub = brf.add_subparsers(dest="action", metavar="<action>")
@@ -114,7 +113,7 @@ def _add_slug(parser: argparse.ArgumentParser) -> None:
 
 def _slug_args(argv: List[str]) -> List[str]:
     """Let a slug that starts with '-' reach validation instead of being read as a flag."""
-    if len(argv) > 2 and argv[0] == "package" and argv[1] in ("create", "status", "resume", "deliver", "abandon"):
+    if len(argv) > 2 and argv[0] == "package" and argv[1] in ("create", "status", "resume", "finish", "abandon"):
         first = argv[2]
         if first.startswith("-") and not first.startswith("--") and first != "-h" and len(first) > 1:
             return argv[:2] + ["--slug=" + first] + argv[3:]
@@ -128,7 +127,7 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         marker.write_text("", encoding="utf-8")
         print("marked this user as toured")
         return 0
-    root = gitops.toplevel(cwd)
+    root = gitops.toplevel(cwd) or cwd
     if args.command == "migrate" and args.action == "check":
         problems = migrate.check(root)
         if problems:
@@ -219,14 +218,24 @@ def _escalation(args: argparse.Namespace, root: Path) -> int:
     return 0
 
 
+def _print_finished(root: Path, slug: str, result: finish.Result) -> None:
+    print("finished package %s." % slug)
+    if not result.written:
+        print("Nothing to write; the package is archived.")
+        return
+    print("Wrote these files. They are not committed:")
+    for path in result.written:
+        print("  %s" % path.relative_to(root).as_posix())
+
+
 def _package(args: argparse.Namespace, root: Path) -> int:
     opt = getattr(args, "slug_opt", None)
     slug = opt if opt is not None else args.slug
     if args.action == "create":
         if slug is None:
             raise GuardError("a package name is required")
-        m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief, base=args.base)
-        print("created package %s on branch masterwork/%s (base %s)" % (m.slug, m.slug, m.base))
+        m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief)
+        print("created package %s" % m.slug)
     elif args.action == "advance":
         m = state.advance(root, args.slug, args.state)
         print("package %s is now %s" % (m.slug, m.state))
@@ -239,15 +248,14 @@ def _package(args: argparse.Namespace, root: Path) -> int:
             print("%s: %s overlaps %s" % (other, ours, theirs))
         if not found:
             print("no conflicts")
-    elif args.action == "deliver":
+    elif args.action == "finish":
         if slug is None:
             raise GuardError("a package name is required")
-        r = deliver.deliver(root, slug)
-        print(r.next_steps)
+        _print_finished(root, slug, finish.finish(root, slug))
     elif args.action == "abandon":
         if slug is None:
             raise GuardError("a package name is required")
-        warning = deliver.abandon(root, slug)
+        warning = finish.abandon(root, slug)
         if warning:
             print(warning)
         print("abandoned package %s" % slug)
@@ -257,7 +265,7 @@ def _package(args: argparse.Namespace, root: Path) -> int:
         if slug is None:
             raise GuardError("a package name is required")
         m = package.resume(root, slug)
-        print("resumed package %s on branch masterwork/%s (%s)" % (m.slug, m.slug, m.state))
+        print("resumed package %s (%s)" % (m.slug, m.state))
     return 0
 
 

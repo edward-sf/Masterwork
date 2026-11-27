@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import GuardError, canon, canonedit, escalation, gitops, package, screening
+from masterwork import GuardError, canon, canonedit, escalation, package, project, screening
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 
@@ -33,8 +33,6 @@ def resolve(root, esc_id, text="ok", slug="adopt"):
 def test_design_not_applicable_with_reason(adoption_pkg):
     canonedit.set_state(adoption_pkg, "adopt", "DESIGN.md", "not-applicable", reason="CLI, no graphical UI")
     assert state_of(adoption_pkg, "DESIGN.md") == "not-applicable"
-    assert gitops.is_clean(adoption_pkg)
-    assert gitops.current_branch(adoption_pkg) == "masterwork/adopt"
 
 
 def test_not_applicable_needs_reason(adoption_pkg):
@@ -61,7 +59,6 @@ def test_feature_package_drafts_index_from_project(feature_pkg):
     canonedit.set_state(feature_pkg, "export-csv", "DESIGN.md", "not-applicable", reason="CLI only")
     assert drafted.is_file()
     assert canon.entry(canon.load_index(drafted), "DESIGN.md").state == "not-applicable"
-    assert gitops.is_clean(feature_pkg)
 
 
 def test_feature_privacy_leaving_na_sets_screening_pending(initialized):
@@ -71,7 +68,6 @@ def test_feature_privacy_leaving_na_sets_screening_pending(initialized):
     e = canon.entry(entries, "PRIVACY.md")
     e.state, e.reason = "not-applicable", "none"
     canon.save_index(idx, entries)
-    gitops.commit_paths(initialized, [idx], "test: privacy n/a")
     code, out = run_mw(initialized, "package", "create", "feat", "--kind", "feature", "--title", "Feat")
     assert code == 0, out
     assert package.load(initialized, "feat").screening["privacy-engineer"] == "n/a"
@@ -83,7 +79,7 @@ def test_feature_privacy_leaving_na_sets_screening_pending(initialized):
         state.advance(initialized, "feat", "approved")
 
 
-def test_feature_drafted_index_lands_at_delivery_files(feature_pkg):
+def test_feature_drafted_index_lands_at_finish_files(feature_pkg):
     canonedit.set_state(feature_pkg, "export-csv", "DESIGN.md", "present")
     drafted = package.dir_for(feature_pkg, "export-csv") / "canon"
     assert sorted(p.name for p in drafted.glob("*.md")) == ["index.md"]
@@ -128,12 +124,6 @@ def test_dangerous_na_allowed_with_own_resolved_escalation(adoption_pkg):
     assert state_of(adoption_pkg, "PRIVACY.md") == "not-applicable"
 
 
-def test_refused_off_package_branch(adoption_pkg):
-    gitops.checkout(adoption_pkg, "main")
-    with pytest.raises(GuardError):
-        canonedit.set_state(adoption_pkg, "adopt", "DESIGN.md", "present")
-
-
 def test_dangerous_not_applicable_requires_human(adoption_pkg):
     with pytest.raises(GuardError, match="human"):
         canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="no personal data")
@@ -153,7 +143,6 @@ def test_dangerous_flag_not_taken_from_drafted_index(adoption_pkg):
     entries = canon.load_index(drafted)
     canon.entry(entries, "PRIVACY.md").dangerous = False
     canon.save_index(drafted, entries)
-    gitops.commit_paths(adoption_pkg, [drafted], "test: tamper")
     with pytest.raises(GuardError, match="human"):
         canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="no personal data")
 
@@ -209,3 +198,37 @@ def test_cli_canon(adoption_pkg):
     assert code == 2 and "reason" in out
     code, out = run_mw(adoption_pkg, "canon", "set-state", "adopt", "DESIGN.md", "not-applicable", "--reason", "CLI")
     assert code == 0, out
+
+
+def test_state_already_not_applicable_in_the_project_index_needs_nothing_new(initialized):
+    from masterwork import state
+    idx = project.paths(initialized).index
+    entries = canon.load_index(idx)
+    e = canon.entry(entries, "PRIVACY.md")
+    e.state, e.reason = "not-applicable", "none"
+    canon.save_index(idx, entries)
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    canonedit.set_state(initialized, "x", "DESIGN.md", "present")  # drafts an index that keeps PRIVACY n/a
+    state.advance(initialized, "x", "shaping")
+    screening.record(initialized, "x", "security-engineer", "clear", "ok")
+    assert state.advance(initialized, "x", "approved").state == "approved"
+
+
+def test_a_drafted_removal_names_the_projects_documents_index(feature_pkg):
+    drafted = package.dir_for(feature_pkg, "export-csv") / "canon" / "index.md"
+    drafted.parent.mkdir()
+    entries = canon.load_index(project.paths(feature_pkg).index)
+    e = canon.entry(entries, "SECURITY.md")
+    e.state, e.reason = "not-applicable", "none"
+    drafted.write_text(project.paths(feature_pkg).index.read_text(encoding="utf-8"), encoding="utf-8")
+    canon.save_index(drafted, entries)
+    (problem,) = escalation.unapproved_removals(feature_pkg, package.load(feature_pkg, "export-csv"))
+    assert "SECURITY.md" in problem and "(it is not marked so in the project's documents index)" in problem
+
+
+def test_set_state_starts_from_the_template_in_a_new_project(git_repo):
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    canonedit.set_state(git_repo, "x", "DESIGN.md", "present")
+    drafted = package.dir_for(git_repo, "x") / "canon" / "index.md"
+    assert canon.entry(canon.load_index(drafted), "DESIGN.md").state == "present"
+    assert not project.paths(git_repo).index.exists()

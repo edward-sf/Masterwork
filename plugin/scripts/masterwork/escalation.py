@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Set, Union
+from typing import List, Set, Union
 
-from . import GitError, GuardError, MasterworkError, canon, frontmatter, gitops, package, project, refs
+from . import GuardError, MasterworkError, canon, package, project, refs
 from .package import Escalation
 
 ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
@@ -41,7 +41,7 @@ def template_index() -> List[canon.CanonEntry]:
 
 def effective_index(root: Path, slug: str) -> List[canon.CanonEntry]:
     drafted = package.dir_for(root, slug) / "canon" / "index.md"
-    return canon.load_index(drafted if drafted.is_file() else project.paths(root).index)
+    return canon.load_index(drafted if drafted.is_file() else project.index_or_template(root))
 
 
 def _parse_artifacts(artifacts: List[str]) -> List[refs.Ref]:
@@ -143,14 +143,6 @@ def _append_log(root: Path, slug: str, text: str) -> None:
     f.write_text(old + "\n" + text.rstrip("\n") + "\n", encoding="utf-8")
 
 
-def _require_package_branch(root: Path, slug: str) -> None:
-    package._check_slug(slug)
-    expected = package.BRANCH_PREFIX + slug
-    if gitops.current_branch(root) != expected:
-        raise GuardError("escalations are recorded on branch %s; run /masterwork:resume-package %s first"
-                         % (expected, slug))
-
-
 def _card(esc: Escalation, positions: List[str], paused: Union[List[str], str]) -> str:
     if paused == "*":
         paused_text = "All Roles (dangerous escalation)."
@@ -175,7 +167,6 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
         raise GuardError("an escalation needs at least one contested artifact")
     if not question:
         raise GuardError("an escalation needs a question")
-    _require_package_branch(root, slug)
     m = package.load(root, slug)
     package.require_shaping(m)
     _check_package_refs(load_roster(), _parse_artifacts(artifacts))
@@ -189,9 +180,6 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
     _append_log(root, slug, _card(esc, clean,
                                   _paused(load_roster(), m.escalations)))
     package.save(root, m)
-    pdir = package.dir_for(root, slug)
-    gitops.commit_paths(root, [_log_path(root, slug), pdir / "package.md"],
-                        "masterwork: %s open escalation %s (%s)" % (slug, esc.id, klass))
     return esc
 
 
@@ -210,21 +198,18 @@ def _open_card(m: package.Manifest, esc_id: str) -> Escalation:
 
 
 def _close(root: Path, m: package.Manifest, esc: Escalation, decided_by: str, decision: str,
-           dissent: List[str], action: str) -> Escalation:
-    """Log the decision with the positions it overrules, resolve the card, and commit both."""
+           dissent: List[str]) -> Escalation:
+    """Log the decision with the positions it overrules, and resolve the card."""
     lines = ["## %s resolved" % esc.id, "", "- Decided by: %s" % decided_by,
              "- Decision: %s" % decision, "- Dissent:"]
     lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
     _append_log(root, m.slug, "\n".join(lines))
     esc.status, esc.resolution = "resolved", decision
     package.save(root, m)
-    gitops.commit_paths(root, [_log_path(root, m.slug), package.dir_for(root, m.slug) / "package.md"],
-                        "masterwork: %s %s %s" % (m.slug, action, esc.id))
     return esc
 
 
 def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decision: str) -> Escalation:
-    _require_package_branch(root, slug)
     decision = " ".join((decision or "").split())
     if not decision:
         raise GuardError("a decision is required")
@@ -239,12 +224,11 @@ def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decisio
         if owner != owner_role:
             raise GuardError("%s does not own %s (owner: %s)" % (owner_role, ref, owner or "none"))
     dissent = [p for p in esc.positions if not p.startswith(owner_role + ":")]
-    return _close(root, m, esc, owner_role, decision, dissent, "settle")
+    return _close(root, m, esc, owner_role, decision, dissent)
 
 
 def resolve(root: Path, slug: str, esc_id: str, decision: str) -> Escalation:
     """Record the human's answer to a user-facing or dangerous card. Every position stays as dissent."""
-    _require_package_branch(root, slug)
     decision = " ".join((decision or "").split())
     if not decision:
         raise GuardError("a decision is required")
@@ -252,7 +236,7 @@ def resolve(root: Path, slug: str, esc_id: str, decision: str) -> Escalation:
     esc = _open_card(m, esc_id)
     if esc.klass == "internal":
         raise GuardError("%s is internal: the Role that owns it settles it with mw escalation settle" % esc_id)
-    return _close(root, m, esc, "human", decision, esc.positions, "resolve")
+    return _close(root, m, esc, "human", decision, esc.positions)
 
 
 def human_settled(esc: Escalation, file: str) -> bool:
@@ -260,34 +244,30 @@ def human_settled(esc: Escalation, file: str) -> bool:
     return esc.klass == "dangerous" and "canon:%s" % file in esc.artifacts and esc.status == "resolved"
 
 
-def _not_applicable_on(root: Path, branch: str) -> Set[str]:
-    """The files the branch's committed index marks not applicable; none if it has no readable index."""
-    try:  # refs/heads/ so that only a local branch counts, never HEAD, a tag or another revision
-        text = gitops.run(root, "show", "refs/heads/%s:masterwork/canon/index.md" % branch)
-        meta, _ = frontmatter.split(text, "masterwork/canon/index.md")
-    except (GitError, MasterworkError):
+def _not_applicable_in_project(root: Path) -> Set[str]:
+    """The files the project's own documents index marks not applicable; none without a readable index."""
+    index = project.paths(root).index
+    if not index.is_file():
         return set()
-    items = meta.get("artifacts")
-    marked, other = set(), set()
-    for item in items if isinstance(items, list) else []:
-        if isinstance(item, dict):
-            (marked if item.get("state") == "not-applicable" else other).add(str(item.get("file")))
-    return marked - other
+    try:
+        return {e.file for e in canon.load_index(index) if e.state == "not-applicable"}
+    except MasterworkError:
+        return set()
 
 
 def unapproved_removals(root: Path, m: package.Manifest) -> List[str]:
     """One problem per dangerous artifact this package newly marks not applicable without a human decision.
 
-    The index files can be edited directly, so the gates recheck what would be delivered against the
-    base branch instead of trusting that every change went through `mw canon set-state`.
+    The package's drafted index can be edited directly, so approval and finish recheck it against the
+    project's documents index instead of trusting that every change went through `mw canon set-state`.
     """
     drafted = package.dir_for(root, m.slug) / "canon" / "index.md"
     if not drafted.is_file() and not project.paths(root).index.is_file():
         return []
     dangerous = {e.file for e in template_index() if e.dangerous}
     marked = {e.file for e in effective_index(root, m.slug) if e.state == "not-applicable"} & dangerous
-    new = sorted(marked - _not_applicable_on(root, m.base))
-    return ["%s (it is not marked so on base branch %s)" % (NEEDS_HUMAN % (f, f), m.base)
+    new = sorted(marked - _not_applicable_in_project(root))
+    return ["%s (it is not marked so in the project's documents index)" % (NEEDS_HUMAN % (f, f))
             for f in new if not any(human_settled(e, f) for e in m.escalations)]
 
 
