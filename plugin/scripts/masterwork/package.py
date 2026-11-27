@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -151,6 +152,43 @@ def spec_sha256(root: Path, slug: str) -> str:
     if not spec.is_file():
         raise MasterworkError("package %s has no spec.md" % slug)
     return hashlib.sha256(spec.read_bytes()).hexdigest()
+
+
+PUBLISHED_DIRS = ("adrs", "canon")  # the package folders whose drafts delivery publishes
+
+
+def delivery_sha256(root: Path, slug: str) -> str:
+    """SHA-256 over the relative paths and bytes of the package's canon/ and adrs/, in path order.
+
+    A missing folder counts as empty. Symbolic links are never followed: a link contributes its
+    target path. Each field is length-prefixed, so different trees cannot produce the same input.
+    """
+    pdir = dir_for(root, slug)
+    entries = []
+    pending = [pdir / name for name in PUBLISHED_DIRS]
+    while pending:
+        path = pending.pop()
+        try:
+            if path.is_symlink():
+                kind, data = b"link", os.fsencode(os.readlink(str(path)))
+            elif path.is_dir():
+                pending.extend(path.iterdir())
+                continue
+            elif path.is_file():
+                kind, data = b"file", path.read_bytes()
+            elif path.exists():
+                kind, data = b"other", b""
+            else:
+                continue
+        except OSError as exc:
+            raise MasterworkError("cannot read %s: %s" % (path.relative_to(root), exc))
+        entries.append((os.fsencode(path.relative_to(pdir).as_posix()), kind, data))
+    digest = hashlib.sha256()
+    for entry in sorted(entries):
+        for part in entry:
+            digest.update(b"%d:" % len(part))
+            digest.update(part)
+    return digest.hexdigest()
 
 
 def _privacy_state(root: Path, base: str) -> Optional[str]:

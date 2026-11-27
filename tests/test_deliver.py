@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from conftest import run_mw
-from masterwork import GuardError, canon, escalation, frontmatter, gitops, hooks, package, project, screening, state
+from masterwork import GuardError, approvals, canon, escalation, frontmatter, gitops, hooks, package, project, screening
+from masterwork import state
 from masterwork import deliver, yamlsub
 from masterwork.project import paths
 
@@ -579,3 +580,124 @@ def test_deliver_refuses_to_supersede_a_symlinked_decision(approved_feature, out
     before = (outside / "01-x.md").read_text(encoding="utf-8")
     _refused_as_symlink(root, "masterwork/canon/decisions/0001-old.md")
     assert (outside / "01-x.md").read_text(encoding="utf-8") == before
+
+
+# --- the delivery approval covers exactly the drafts it was given for (final review I9) ---
+
+@pytest.fixture
+def approved_drafts(approved_feature):
+    """An approved feature with a canon draft and a decision draft, and its delivery approved."""
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# Experience\nExport exists.\n")
+    write_adr(root, SLUG, name="01-csv.md")
+    commit_all(root, "drafts")
+    approve_delivery(root, SLUG)
+    return root
+
+
+def _refused_as_changed(root, slug=SLUG):
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="/masterwork:approve-delivery %s again" % slug):
+        deliver.deliver(root, slug)
+    _assert_nothing_delivered(root, slug, head)
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: (d / "canon" / "SECURITY.md").write_text("# Added later\n", encoding="utf-8"),
+    lambda d: (d / "canon" / "EXPERIENCE.md").write_text("# Experience\nChanged.\n", encoding="utf-8"),
+    lambda d: (d / "canon" / "EXPERIENCE.md").unlink(),
+    lambda d: (d / "canon" / "index.md").write_text("---\nschema_version: 1\nartifacts: []\n---\n", encoding="utf-8"),
+    lambda d: (d / "adrs" / "01-csv.md").write_text(
+        (d / "adrs" / "01-csv.md").read_text(encoding="utf-8") + "More.\n", encoding="utf-8"),
+    lambda d: (d / "adrs" / "01-csv.md").rename(d / "adrs" / "02-csv.md"),
+    lambda d: (d / "adrs" / "notes.txt").write_text("x\n", encoding="utf-8"),
+], ids=["new-canon", "edited-canon", "removed-canon", "new-index", "edited-adr", "renamed-adr", "other-file"])
+def test_deliver_refuses_drafts_changed_after_the_approval(approved_drafts, change):
+    root = approved_drafts
+    change(package.dir_for(root, SLUG))
+    commit_all(root, "changed after approval")
+    _refused_as_changed(root)
+
+
+def test_approving_again_covers_the_changed_drafts(approved_drafts):
+    root = approved_drafts
+    write_drafted_canon(root, SLUG, "SECURITY.md", "# Added later\n")
+    commit_all(root, "changed after approval")
+    _refused_as_changed(root)
+    approve_delivery(root, SLUG)
+    deliver.deliver(root, SLUG)
+    assert "Added later" in (paths(root).canon / "SECURITY.md").read_text(encoding="utf-8")
+
+
+def test_committing_the_approved_drafts_afterwards_is_not_a_change(approved_feature):
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# Experience\n")
+    approve_delivery(root, SLUG)  # approved while still uncommitted
+    gitops.commit_paths(root, [package.dir_for(root, SLUG) / "canon"], "drafts")
+    deliver.deliver(root, SLUG)
+    assert (paths(root).canon / "EXPERIENCE.md").is_file()
+
+
+def test_delivery_approval_without_a_content_hash_is_refused(approved_feature):
+    root = approved_feature
+    rec = approvals.append(root, SLUG, "delivery", "approved", "/masterwork:approve-delivery %s" % SLUG)
+    assert rec.delivery_sha256 is None
+    gitops.commit_paths(root, [package.dir_for(root, SLUG) / "approvals.md"], "test: old record")
+    _refused_as_changed(root)
+
+
+def test_internal_bugfix_delivery_approval_is_pinned_too(initialized):
+    root = initialized
+    assert run_mw(root, "package", "create", "fix-it", "--kind", "bugfix", "--title", "Fix it")[0] == 0
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, "fix-it", r, "clear", "ok")
+    state.advance(root, "fix-it", "in_production")
+    approve_delivery(root, "fix-it")
+    write_drafted_canon(root, "fix-it", "ARCHITECTURE.md", "# Added later\n")
+    commit_all(root, "changed after approval")
+    _refused_as_changed(root, "fix-it")
+
+
+def test_only_the_delivery_record_holds_the_content_hash(approved_drafts):
+    records = {r.gate: r for r in approvals.read(approved_drafts, SLUG)}
+    assert records["package"].delivery_sha256 is None
+    assert records["delivery"].delivery_sha256 == package.delivery_sha256(approved_drafts, SLUG)
+    assert len(records["delivery"].delivery_sha256) == 64
+
+
+def test_delivery_hash_treats_a_missing_folder_as_empty(feature_pkg):
+    empty = package.delivery_sha256(feature_pkg, SLUG)
+    for name in ("canon", "adrs"):
+        (package.dir_for(feature_pkg, SLUG) / name).mkdir()
+    assert package.delivery_sha256(feature_pkg, SLUG) == empty
+
+
+def test_delivery_hash_depends_on_names_and_bytes_only_inside_the_two_folders(feature_pkg):
+    pdir = package.dir_for(feature_pkg, SLUG)
+    seen = [package.delivery_sha256(feature_pkg, SLUG)]
+    (pdir / "spec.md").write_text("other spec\n", encoding="utf-8")
+    assert package.delivery_sha256(feature_pkg, SLUG) == seen[0]
+    for folder, name, data in (("canon", "a.md", b"x"), ("adrs", "a.md", b"x"), ("canon", "a.mdx", b""),
+                               ("canon", "a.md", b"x\r\n")):
+        for old in ("canon", "adrs"):
+            if (pdir / old).is_dir():
+                for f in (pdir / old).iterdir():
+                    f.unlink()
+        (pdir / folder).mkdir(exist_ok=True)
+        (pdir / folder / name).write_bytes(data)
+        seen.append(package.delivery_sha256(feature_pkg, SLUG))
+    assert len(set(seen)) == len(seen)
+
+
+def test_delivery_hash_never_follows_symlinks(feature_pkg, outside):
+    pdir = package.dir_for(feature_pkg, SLUG)
+    (pdir / "canon").mkdir()
+    (pdir / "canon" / "PRODUCT.md").symlink_to(outside / "PRODUCT.md")
+    (pdir / "adrs").symlink_to(outside)
+    first = package.delivery_sha256(feature_pkg, SLUG)
+    (outside / "PRODUCT.md").write_text("changed outside\n", encoding="utf-8")
+    (outside / "new.md").write_text("new outside\n", encoding="utf-8")
+    assert package.delivery_sha256(feature_pkg, SLUG) == first
+    (pdir / "canon" / "PRODUCT.md").unlink()
+    (pdir / "canon" / "PRODUCT.md").symlink_to(outside / "new.md")
+    assert package.delivery_sha256(feature_pkg, SLUG) != first

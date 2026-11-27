@@ -95,7 +95,8 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
                                 "(or was deleted), so no approval was recorded. Inspect it, then restore "
                                 "it with: git checkout -- %s" % path.relative_to(root))
     sha = package.spec_sha256(root, slug) if gate == "package" else None
-    rec = approvals.append(root, slug, gate, decision, command, spec_sha256=sha)
+    drafts = package.delivery_sha256(root, slug) if gate == "delivery" else None
+    rec = approvals.append(root, slug, gate, decision, command, spec_sha256=sha, delivery_sha256=drafts)
     message = "Masterwork recorded approval %s (%s) for %s." % (rec.id, gate, slug)
     try:  # path-limited, so other staged or unstaged changes are never swept in
         gitops.commit_paths(root, [package.dir_for(root, slug) / "approvals.md"],

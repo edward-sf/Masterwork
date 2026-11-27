@@ -219,7 +219,7 @@ To change an approved package, the human uses `/masterwork:amend-package <slug>`
 
 ### Delivery (0.1)
 
-Ask the human to confirm that what they built matches the approved spec. Record any deviation as an amendment first. Distill the decisions worth keeping (structure, security, privacy, conventions users rely on) into `package:adrs/NN-<title>.md` drafts (see Output). Make sure each `package:canon/` draft matches what was built, then commit. Show the human the distillation, then ask them to type `/masterwork:approve-delivery <slug>`. Once `mw approvals list` shows it, run `mw package deliver <slug>` and relay the next steps it prints. Abandoning needs the human to type `/masterwork:abandon-package <slug>`, after which you run `mw package abandon <slug>`.
+Ask the human to confirm that what they built matches the approved spec. Record any deviation as an amendment first. Distill the decisions worth keeping (structure, security, privacy, conventions users rely on) into `package:adrs/NN-<title>.md` drafts (see Output). Make sure each `package:canon/` draft matches what was built, then commit. Show the human the distillation, then ask them to type `/masterwork:approve-delivery <slug>`. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so change none of them after it; if one must change, commit it and ask for the approval again. Once `mw approvals list` shows it, run `mw package deliver <slug>` and relay the next steps it prints. Abandoning needs the human to type `/masterwork:abandon-package <slug>`, after which you run `mw package abandon <slug>`.
 
 ### Adoption
 

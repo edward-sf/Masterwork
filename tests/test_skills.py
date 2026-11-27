@@ -280,3 +280,16 @@ def test_skills_show_mw_only_in_the_exact_form(name):
     assert _mw_form_errors(body) == []
     if "mw.py" in body:
         assert MW_ONE_CALL in body
+
+
+# --- final review I9: drafts are written before the delivery approval, and not after it ---
+
+def test_delivery_drafts_come_before_the_approval_and_stay_unchanged_after_it():
+    skill = _read("deliver-package")
+    assert skill.index("`package/adrs/`") < skill.index("/masterwork:approve-delivery")
+    guide = FACILITATOR_MD.read_text(encoding="utf-8")
+    guide = guide[guide.index("### Delivery (0.1)"):guide.index("### Adoption")]
+    assert guide.index("package:adrs/") < guide.index("/masterwork:approve-delivery")
+    unchanged = "The approval covers the drafts in `canon/` and `adrs/` exactly as they are"
+    for text in (skill, guide, GENERATED_MD.read_text(encoding="utf-8"), _read("approve-delivery")):
+        assert unchanged in text

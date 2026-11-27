@@ -16,7 +16,7 @@ The package is: $ARGUMENTS (if empty, use the package on the current `masterwork
 2. Ask the human to confirm that what they built matches the approved spec. Record any deviation as an amendment first (`/masterwork:amend-package`) rather than delivering around it.
 3. Draft decision records into `package/adrs/` as `NN-<title>.md`, and current-state canon changes into `package/canon/`. Dispatch the Roles that own each canonical artifact to update their drafts. Never rewrite another Role's draft yourself. Commit the package files.
 4. Show the human the distillation: each ADR, and each canon change in brief.
-5. Tell the human: "To approve delivery, type `/masterwork:approve-delivery <slug>`."
+5. Tell the human: "To approve delivery, type `/masterwork:approve-delivery <slug>`." The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so do not change them after it. If one must change, commit it and ask for the approval again.
 6. Only after `mw approvals list '<slug>'` shows the delivery record, run `mw package deliver '<slug>'`. If it refuses, relay why.
 7. Relay the next steps it prints: push the branch, open a pull request into the base branch, and merge it through the team's normal process. Never merge into the base branch yourself, unless the repository's config sets `delivery: merge-locally`.
 
