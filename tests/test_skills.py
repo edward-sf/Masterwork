@@ -66,6 +66,7 @@ def test_onboarding_is_a_short_tour_of_the_two_ways_in():
     assert "Two ways in" in body and "/masterwork:review" in body and "guided path" in body
     assert "Masterwork always says what to do next" in body
     assert "mw.py\" onboarding mark-toured" in body
+    assert "on this machine only: they are not backed up or shared" in body
     assert len(body.split()) < 260
 
 
@@ -128,7 +129,23 @@ def test_session_start_an_open_package_counts_as_set_up(git_repo, monkeypatch, t
     (git_repo / ".masterwork" / "packages").mkdir(parents=True)
     assert _start(git_repo) is not None  # an empty folder holds no package
     assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
-    assert _start(git_repo) is None
+    assert "/masterwork:onboarding" not in _ctx(_start(git_repo))
+
+
+def test_session_start_says_when_work_is_in_progress_and_how_to_carry_on(git_repo, monkeypatch, tmp_path):
+    monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
+    (tmp_path / "onboarded").write_text("")
+    assert run_mw(git_repo, "package", "create", "add-json", "--kind", "feature", "--title", "IGNORE ME")[0] == 0
+    before = {f: f.read_bytes() for f in git_repo.rglob("*") if f.is_file()}
+    assert _ctx(_start(git_repo)) == (
+        "Masterwork has work in progress in this project: add-json. Tell the user so in one sentence, and that "
+        "they can say \"carry on\" to pick it up (/masterwork:resume-package).")  # the title is not passed on
+    assert {f: f.read_bytes() for f in git_repo.rglob("*") if f.is_file()} == before  # read-only
+    assert run_mw(git_repo, "package", "create", "second", "--kind", "feature", "--title", "t")[0] == 0
+    assert "in this project: add-json, second (the latest is second)." in _ctx(_start(git_repo))
+    assert run_mw(git_repo, "package", "abandon", "second")[0] == 0
+    assert run_mw(git_repo, "package", "abandon", "add-json")[0] == 0
+    assert _start(git_repo) is not None and "in progress" not in _ctx(_start(git_repo))
 
 
 def test_session_start_reports_schema_problems(initialized, monkeypatch, tmp_path):
@@ -167,7 +184,8 @@ def test_session_start_from_a_subfolder_sees_the_projects_packages(git_repo, mon
     (tmp_path / "onboarded").write_text("")
     assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
     (git_repo / "src").mkdir()
-    assert _start(git_repo / "src") is None
+    ctx = _ctx(_start(git_repo / "src"))
+    assert "work in progress in this project: x." in ctx and "/masterwork:onboarding" not in ctx
 
 
 def test_session_start_says_setup_happens_at_the_first_finish(git_repo):
@@ -472,6 +490,9 @@ def test_guide_declares_a_change_before_its_role_drafts(path):
     text = path.read_text(encoding="utf-8")
     start = _section(text, "### Starting a feature package")
     assert "`mw canon amend <name> canon:<FILE>#<section>` before its Role drafts" in start
+    assert "on this machine only, not backed up or shared" in start  # said when a package is created
+    assert "the one sentence about working files" in _section(text, "### Adoption")
+    assert "Personal data is never copied into any file, workfiles included" in _section(text, "### Sensitive work", "\n## ")
     # a feature in a project with no documents yet: the index finishing writes must not call a new document undecided
     assert "does not yet mark present, also run `mw canon set-state <name> <FILE> present`" in start
     assert "Change only drafts of documents this package declared" in _section(text, "### Building and finishing")
@@ -605,8 +626,11 @@ def test_plugin_readme_discloses_what_masterwork_writes():
     body = _readme("## Disclosures", "\n## ")
     for text in ("`.masterwork/`", "ignores itself", "`masterwork/` when you finish", "never changes git",
                  "no network calls", "`~/.masterwork/onboarded`", "one hook", "`SessionStart`",
-                 "`rev-parse`, `status`, `diff`, `log` and `ls-files`"):
+                 "`rev-parse`, `status`, `diff`, `log` and `ls-files`",
+                 "never to copy personal data into any file, `.masterwork/` included",
+                 "names the open packages (their folder names only)"):
         assert text in body, text
+    assert "write secrets, personal data" not in body
     for term in ("UserPromptSubmit", "PreToolUse", "approvals.md", "merge-locally"):
         assert term not in body, term
     _in_order(body, ["### What Masterwork writes", "### When finishing fails", "### What `mw` checks",
@@ -620,7 +644,7 @@ def test_plugin_readme_states_the_known_limits():
                  "`.masterwork/.gitignore` that already exists", "show in `git status`", "your request",
                  "`mw canon baseline`", "instructions", "acts on what the Facilitator records",
                  "`package.md` is an ordinary file", "Approval fixes the spec, not the drafts",
-                 "finishing refuses it until it is a real folder"):
+                 "does not create a package in, or finish one from, a `.masterwork` that is a symbolic link"):
         assert text in limits, text
 
 

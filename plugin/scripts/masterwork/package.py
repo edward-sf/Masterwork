@@ -210,6 +210,9 @@ def create(root: Path, slug: str, title: str, kind: str, owner: Optional[str] = 
     _check_slug(slug)
     if kind not in KINDS:
         raise GuardError("unknown package kind %r: choose one of %s" % (kind, ", ".join(KINDS)))
+    if project.paths(root).local.is_symlink():  # finishing refuses a link, so say it before any work is done
+        raise GuardError(".masterwork is a symbolic link: Masterwork keeps its working files in a real folder at "
+                         "the top of the project. Replace the link with a real folder, then start again")
     pdir = dir_for(root, slug)
     if pdir.exists() or pdir.is_symlink():
         raise GuardError("a package named %s already exists" % slug)

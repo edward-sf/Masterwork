@@ -59,7 +59,7 @@ Masterwork makes no network calls in 0.1. It handles no credentials. The command
 
 Masterwork never changes git. It runs no git command that changes anything, never edits your project's `.gitignore`, and writes no file of its own inside `.git/`. Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files` only, and refuses any other command before git is started. The Roles and the Facilitator may read git too, and are told never to change it. It also works in a folder that is not a git repository.
 
-Roles are told to write secrets, personal data, exploit detail and known unfixed weaknesses only under `.masterwork/`, to say where, and to keep them out of anything that finishing copies into your project.
+Roles are told to write secrets, exploit detail and known unfixed weaknesses only under `.masterwork/`, to say where, and to keep them out of anything that finishing copies into your project. They are told never to copy personal data into any file, `.masterwork/` included: they describe it and say where it is.
 
 ### When finishing fails
 
@@ -86,9 +86,9 @@ Everything else, including when to ask you and what to ask, rests on instruction
 - Editing `masterwork/canon/index.md` directly to leave one of them out is not caught: `mw` checks the changes a package drafts against that file. A privacy document left out that way also switches privacy screening off for later packages.
 - After finishing refuses over a changed document, `mw canon baseline` accepts whatever the file holds now. Claude is told to run it only after the draft was redone and you saw it; no code checks that.
 - Workfiles are lost if the folder or its worktree is removed, or with `git clean -x`. They are not shared between worktrees, clones or machines. Keeping and sharing them is up to you.
-- A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. A `.masterwork` that is a symbolic link is followed while you work, but finishing refuses it until it is a real folder.
+- A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. Masterwork does not create a package in, or finish one from, a `.masterwork` that is a symbolic link: it asks for a real folder. Briefs and exploration records are still written through such a link.
 - The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. If you ask Claude to commit, that is your request.
-- Keeping sensitive material under `.masterwork/`, and the rules that keep sessions short (continuing a Role instead of starting it again, one round of disagreement, matching rigor to the stakes), are instructions. No code checks them.
+- Keeping sensitive material under `.masterwork/`, never copying personal data into a file, and the rules that keep sessions short (continuing a Role instead of starting it again, one round of disagreement, matching rigor to the stakes), are instructions. No code checks them.
 
 ### Hooks
 
@@ -100,6 +100,7 @@ It adds a short notice to the session:
 
 - with no setup (no configuration file and no open package), it suggests `/masterwork:onboarding`, and also `/masterwork:adopt-project` if there are more than 5 files;
 - with a setup but no tour taken, it suggests `/masterwork:onboarding`;
+- with a package open, it names the open packages (their folder names only) so Claude can tell you work is in progress and that you can say "carry on";
 - if a schema version is missing or newer than the plugin supports, an open package was written by an older Masterwork, or the check fails, it reports that.
 
 Otherwise it is silent. If `python3` is missing or the notice fails, the session carries on without it.

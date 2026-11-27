@@ -43,7 +43,7 @@ All under `/masterwork:`.
 
 ### Hooks
 
-- `SessionStart`: a read-only notice about onboarding, adoption, and schema versions.
+- `SessionStart`: a read-only notice about onboarding, adoption, work in progress, and schema versions.
 
 What Masterwork writes, what the hook reads and what `mw` checks are set out in the [plugin README](plugin/README.md#disclosures).
 

@@ -609,11 +609,11 @@ def test_first_finish_writes_no_setup_through_a_symlink(fresh_feature, outside, 
 
 
 def test_finish_refuses_a_workfile_folder_that_is_a_symlink(tmp_path, outside):
-    """The README's known limit: a linked .masterwork is followed while shaping, and refused at finish."""
-    (tmp_path / ".masterwork").symlink_to(outside, target_is_directory=True)
+    """A .masterwork that became a link after the package was created is still refused at finish."""
     _create(tmp_path)
     _approve_to_approved(tmp_path)
-    assert (outside / "packages" / SLUG / "package.md").is_file()
+    shutil.move(str(tmp_path / ".masterwork"), str(outside / "store"))  # the folder became a link after creation
+    (tmp_path / ".masterwork").symlink_to(outside / "store", target_is_directory=True)
     with pytest.raises(GuardError, match=r"^\.masterwork is a symbolic link.*replace it with a real file or folder"):
         finish.finish(tmp_path, SLUG)
     assert package.load(tmp_path, SLUG).state == "approved" and not (tmp_path / "masterwork").exists()

@@ -38,10 +38,11 @@ def _established(root: Path) -> bool:
 
 
 def on_session_start(event: dict) -> Optional[dict]:
-    """Read-only: suggest onboarding or adoption, and report schema problems. Never writes."""
+    """Read-only: suggest onboarding or adoption, say what is in progress, and report schema problems."""
     root = project.find_root(Path(event.get("cwd") or "."))
     notes = []
-    set_up = project.is_initialized(root) or bool(package.open_names(root))
+    in_progress = package.open_names(root)  # folder names only: no text from inside a package is passed on
+    set_up = project.is_initialized(root) or bool(in_progress)
     toured = (user_state_dir() / "onboarded").exists()
     if not set_up:
         note = ("Masterwork is installed but this project has no Masterwork setup yet. "
@@ -52,6 +53,12 @@ def on_session_start(event: dict) -> Optional[dict]:
         notes.append(note + ". Nothing is added to the project until the first package is finished.")
     elif not toured:
         notes.append("This user has not taken the Masterwork tour yet. Suggest /masterwork:onboarding.")
+    if in_progress:
+        latest = package.current(root)
+        notes.append("Masterwork has work in progress in this project: %s%s. Tell the user so in one sentence, and "
+                     "that they can say \"carry on\" to pick it up (/masterwork:resume-package)."
+                     % (", ".join(in_progress), " (the latest is %s)" % latest if latest and len(in_progress) > 1
+                        else ""))
     if project.is_initialized(root):
         try:
             problems = migrate.check(root)

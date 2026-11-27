@@ -219,6 +219,16 @@ def test_create_and_resume_set_the_current_package(initialized):
     assert package.current(initialized) == "first"
 
 
+def test_create_refuses_a_workfile_folder_that_is_a_symlink(tmp_path, tmp_path_factory):
+    """Finish refuses a linked .masterwork, so create says so first, in plain words, and writes nothing."""
+    store = tmp_path_factory.mktemp("store")
+    (tmp_path / ".masterwork").symlink_to(store, target_is_directory=True)
+    code, out = run_mw(tmp_path, "package", "create", "demo", "--kind", "feature", "--title", "Demo")
+    assert code == 2 and out.startswith("refused: .masterwork is a symbolic link")
+    assert "Replace the link with a real folder, then start again" in out
+    assert list(store.iterdir()) == []
+
+
 @pytest.mark.parametrize("pointer", ["", "../x\n", "gone\n", "first\nsecond\n", b"\xff\xfe", None],
                          ids=["empty", "junk", "abandoned", "two-names", "not-text", "a-folder"])
 def test_a_stale_or_broken_current_pointer_means_no_current_package(initialized, pointer):
