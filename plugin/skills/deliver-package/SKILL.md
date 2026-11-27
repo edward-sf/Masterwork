@@ -4,7 +4,7 @@ description: Deliver an approved package. Distills decisions into ADR drafts and
 argument-hint: <package-name>
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now and act as the Workshop Facilitator. Follow its "Delivery (0.1)" section, with "Dispatching a Role" and the ADR format under "Output".
+Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now and act as the Workshop Facilitator. Follow its "Delivery (0.1)" section, with "Dispatching a Role" and the ADR format under "Output". If you cannot read the guide, stop and tell the human; do not continue without it.
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
 

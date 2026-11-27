@@ -293,3 +293,28 @@ def test_delivery_drafts_come_before_the_approval_and_stay_unchanged_after_it():
     unchanged = "The approval covers the drafts in `canon/` and `adrs/` exactly as they are"
     for text in (skill, guide, GENERATED_MD.read_text(encoding="utf-8"), _read("approve-delivery")):
         assert unchanged in text
+
+
+# --- final review I8 and D ---
+
+GUIDE_SKILLS = {"adopt-project", "amend-package", "approve-delivery", "approve-package", "deliver-package",
+                "explore-ideas", "new-feature", "resolve-escalation", "resume-package", "review-package"}
+GUIDE_LINE = "If you cannot read the guide, stop and tell the human; do not continue without it."
+
+
+def test_every_skill_that_uses_the_guide_is_listed():
+    assert {name for name in EXPECTED if "facilitator/FACILITATOR.md" in _read(name)} == GUIDE_SKILLS
+
+
+@pytest.mark.parametrize("name", sorted(GUIDE_SKILLS))
+def test_skills_fail_closed_when_the_guide_cannot_be_read(name):
+    body = _read(name)
+    assert body.count(GUIDE_LINE) == 1
+    # said where the guide is first named, before any step that relies on it
+    paragraph = next(p for p in body.split("\n") if "facilitator/FACILITATOR.md" in p)
+    assert GUIDE_LINE in paragraph
+
+
+def test_onboarding_names_the_merge_locally_exception():
+    (line,) = [x for x in _read("onboarding").splitlines() if "never commits to your default branch" in x]
+    assert "unless you opt in to `delivery: merge-locally`" in line

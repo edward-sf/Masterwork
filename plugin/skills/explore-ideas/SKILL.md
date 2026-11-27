@@ -4,7 +4,7 @@ description: Explore possible features with the Workshop Roles, narrow them down
 argument-hint: <optional theme or ideas to explore>
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Exploring ideas" section, using "Dispatching a Role" to bring in the Roles that can critique each idea.
+Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Exploring ideas" section, using "Dispatching a Role" to bring in the Roles that can critique each idea. If you cannot read the guide, stop and tell the human; do not continue without it.
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
 

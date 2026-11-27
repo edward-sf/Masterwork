@@ -4,7 +4,7 @@ description: Return an approved package to shaping with a recorded reason so its
 argument-hint: <package-name> <reason>
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now and act as the Workshop Facilitator. Follow its "Approval" section, the paragraph on changing an approved package, together with "Screening".
+Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now and act as the Workshop Facilitator. Follow its "Approval" section, the paragraph on changing an approved package, together with "Screening". If you cannot read the guide, stop and tell the human; do not continue without it.
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
 

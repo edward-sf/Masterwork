@@ -3,7 +3,7 @@ name: adopt-project
 description: Bring an established codebase into Masterwork. Drafts the canonical documents from what the code does today, turns problems into feature briefs, and delivers one adoption package. Read-only on your code.
 ---
 
-Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Adoption" section step by step, along with "Screening", "Dispatching a Role", "Disagreements and escalations" and "Approval".
+Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Adoption" section step by step, along with "Screening", "Dispatching a Role", "Disagreements and escalations" and "Approval". If you cannot read the guide, stop and tell the human; do not continue without it.
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
 

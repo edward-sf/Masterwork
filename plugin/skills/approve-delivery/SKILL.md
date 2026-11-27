@@ -17,7 +17,7 @@ Check the argument first. The package name must be exactly one token matching `^
    - If it says `Masterwork recorded NO approval: ...`, report that reason, say no approval was recorded, and stop. Run nothing further.
    - If it says `Masterwork recorded approval A-00N (delivery) for <slug>` with the same slug, go on. If there is no such line, or it names a different slug or gate, say no approval was recorded for this command, and stop.
 2. Run `mw approvals list '<slug>'` and check that it shows that same id A-00N with gate delivery. If it does not, say so and stop. Never rely on an older record.
-3. Continue per `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` "Delivery (0.1)": run `mw package deliver '<slug>'` and relay the next steps it prints. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so do not redraft or change them now.
+3. Continue per `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` "Delivery (0.1)": run `mw package deliver '<slug>'` and relay the next steps it prints. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so do not redraft or change them now. If you cannot read the guide, stop and tell the human; do not continue without it.
 4. If `mw` refuses (output starting `refused:`), relay what it said and what would satisfy it. Do not work around it.
 
 Never merge into the base branch yourself.
