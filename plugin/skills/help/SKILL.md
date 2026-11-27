@@ -14,10 +14,12 @@ Show the human this list, exactly as written. Commands marked (user-only) can be
 - `/masterwork:resume-package <package-name>` - check out a package's branch and continue from its recorded state.
 - `/masterwork:review-package <package-name>` - present the approval review for a package.
 - `/masterwork:amend-package <package-name> <reason>` - return an approved package to shaping.
-- `/masterwork:deliver-package <package-name>` - distill decisions into ADRs and canon, then prepare the branch for merge.
-- `/masterwork:approve-package <package-name>` (user-only) - approve the spec so building can begin.
+- `/masterwork:deliver-package` - deliver what you built; it asks for a second approval only if there is something new to approve.
+- `/masterwork:approve-package` (user-only) - approve the spec so building can begin.
 - `/masterwork:resolve-escalation <E-id> <decision>` (user-only) - settle an open escalation card.
 - `/masterwork:abandon-package <package-name>` (user-only) - abandon a package and archive it.
-- `/masterwork:approve-delivery <package-name>` (user-only) - approve delivery of a built package.
+- `/masterwork:approve-delivery` (user-only) - approve the decision records or document changes written at delivery.
+
+A small change takes three commands: new-feature, approve-package and deliver-package. The approve and deliver commands act on the package you are on; you can add its name if you like.
 
 New here? Start with `/masterwork:onboarding`.

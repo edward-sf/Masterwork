@@ -286,7 +286,8 @@ def test_skills_show_mw_only_in_the_exact_form(name):
 
 def test_delivery_drafts_come_before_the_approval_and_stay_unchanged_after_it():
     skill = _read("deliver-package")
-    assert skill.index("`package/adrs/`") < skill.index("/masterwork:approve-delivery")
+    steps = skill[skill.index("1. Run `mw package status"):]  # the hook-line notes above them ask for nothing
+    assert steps.index("`package/adrs/`") < steps.index("/masterwork:approve-delivery")
     guide = FACILITATOR_MD.read_text(encoding="utf-8")
     guide = guide[guide.index("### Delivery (0.1)"):guide.index("### Adoption")]
     assert guide.index("package:adrs/") < guide.index("/masterwork:approve-delivery")
@@ -335,7 +336,7 @@ def test_guide_pins_an_adoptions_drafts_and_leads_a_second_approval_to_delivery(
     text = path.read_text(encoding="utf-8")
     adoption = _section(text, "### Adoption", "\n### ")
     assert UNCHANGED in adoption and "change nothing in them after it" in adoption
-    assert "`/masterwork:approve-package <slug>` again" in adoption
+    assert "`/masterwork:approve-package` again" in adoption
     assert "already approved" in adoption
     approval = _section(text, "### Approval", "\n### ")
     assert "already approved" in approval and "`mw package deliver <slug>`" in approval
@@ -346,7 +347,7 @@ def test_guide_pins_an_adoptions_drafts_and_leads_a_second_approval_to_delivery(
 def test_adopt_project_says_the_approval_pins_the_drafts():
     body = _read("adopt-project")
     assert UNCHANGED in body and "change nothing in them after it" in body
-    assert "`/masterwork:approve-package <slug>` again" in body and "already approved" in body
+    assert "`/masterwork:approve-package` again" in body and "already approved" in body
 
 
 def test_approve_package_leads_an_approved_adoption_on_to_delivery():
@@ -360,7 +361,7 @@ def test_deliver_package_does_not_redraft_an_adoption():
     body = _read("deliver-package")
     (line,) = [x for x in body.splitlines() if "`kind: adoption`" in x]
     assert "skip steps 2 to 5" in line and "draft nothing" in line
-    assert body.index(line) < body.index("2. Ask the human to confirm")
+    assert body.index(line) < body.index("2. Compare what was built")
 
 
 @pytest.mark.parametrize("path", [PLUGIN / "README.md", REPO / "README.md", REPO / "CHANGELOG.md"],
@@ -384,3 +385,147 @@ def test_plugin_readme_says_an_adoption_approval_covers_the_drafts():
     covers = _section(text, "### What an approval covers", "### Hooks")
     (line,) = [x for x in covers.splitlines() if x.startswith("- An adoption package")]
     assert "SHA-256" in line and "/masterwork:approve-package" in line and "masterwork/canon/" in line
+
+
+# --- the light path, the delivery flow and the optional package name ---
+
+OFFER = ("This looks like a small change. Nothing risky turned up, and it doesn't alter your project documents. "
+         "I can write a short spec for you to approve, or bring in the full team. Which would you like?")
+NEVER_ASKED_WITH = ("light path", "screening clear", "canonical", "gate", "hash")
+NAME_OPTIONAL = ("approve-delivery", "approve-package", "deliver-package")
+GUIDES = [FACILITATOR_MD, GENERATED_MD]
+RECORDED = "`Masterwork recorded approval A-00N (delivery) for <slug>.`"
+NOT_RECORDED = "`Masterwork recorded no delivery approval from this command: <reason>.`"
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_light_path_conditions_and_what_it_skips(path):
+    text = path.read_text(encoding="utf-8")
+    assert text.index("### Screening") < text.index("### The light path") < text.index("### Disagreements")
+    sec = _section(text, "### The light path", "\n### ")
+    assert "the package kind is `feature`" in sec
+    assert "every screening is recorded `clear` (privacy may be `n/a`)" in sec
+    assert "no canonical section to amend and no artifact state to change" in sec
+    assert "dispatch no Role" in sec
+    for heading in ("Intent", "What changes", "What stays the same", "Done when"):
+        assert "`## %s`" % heading in sec
+    assert "Facilitate, don't absorb" in sec and "nothing for a Role to decide" in sec
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_light_path_is_offered_once_in_set_words(path):
+    sec = _section(path.read_text(encoding="utf-8"), "### The light path", "\n### ")
+    assert "once, right after the first screening of a new feature package" in sec
+    assert "never when resuming or amending" in sec
+    assert "\n> %s\n" % OFFER in sec
+    assert not [word for word in NEVER_ASKED_WITH if re.search(r"\b%s\b" % word, OFFER, re.I)]
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_light_path_steps_come_in_order(path):
+    sec = _section(path.read_text(encoding="utf-8"), "### The light path", "\n### ")
+    steps = sec[sec.index("If the human accepts"):]
+    order = ["`decision-log.md`", "`mw package advance <slug> shaping`", "declare no amendment", "`spec.md`",
+             "Commit", "Approval"]
+    positions = [steps.index(part) for part in order]
+    assert positions == sorted(positions), positions
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_light_path_becomes_a_normal_package_on_three_triggers(path):
+    sec = _section(path.read_text(encoding="utf-8"), "### The light path", "\n### ")
+    (upgrade,) = [line for line in sec.splitlines() if "becomes a normal one" in line]
+    assert "the human asks for full shaping" in upgrade
+    assert "a canonical document would change" in upgrade
+    assert "a screening is flagged" in upgrade
+    assert "`/masterwork:amend-package <slug>`" in sec
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_start_of_a_feature_points_to_the_light_path_after_screening(path):
+    start = _section(path.read_text(encoding="utf-8"), "### Starting a feature package", "\n### ")
+    (step,) = [line for line in start.splitlines() if line.startswith("4. ")]
+    assert "The light path" in step and step.index("screening") < step.index("The light path")
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_always_says_the_next_step_in_plain_words(path):
+    stance = _section(path.read_text(encoding="utf-8"), "## Stance", "\n## ")
+    (bullet,) = [line for line in stance.splitlines() if line.startswith("- **Always say what to do next.**")]
+    assert "End every message to the human with the one thing to do next" in bullet
+    for word in NEVER_ASKED_WITH:
+        assert '"%s"' % word in bullet
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_delivery_flow(path):
+    text = path.read_text(encoding="utf-8")
+    sec = _section(text, "### Delivery (0.1)", "\n### ")
+    assert RECORDED in sec and NOT_RECORDED in sec
+    (deliver_now,) = [line for line in sec.splitlines()
+                      if "nothing is in `canon/` or `adrs/`" in line and "`mw package deliver <slug>`" in line]
+    assert "records the delivery approval" in deliver_now and "`mw approvals list <slug>`" in deliver_now
+    assert "Otherwise show the human what was written" in sec
+    assert "To approve it, type `/masterwork:approve-delivery`." in sec
+    assert sec.index(deliver_now) < sec.index("Otherwise show the human what was written")
+    assert "Never deliver on an older record" in sec
+    assert "confirm that what they built" not in sec  # the typed command is the instruction to deliver
+    assert "To approve, type `/masterwork:approve-package`." in _section(text, "### Approval", "\n### ")
+
+
+@pytest.mark.parametrize("path", [SKILLS / name / "SKILL.md" for name in sorted(EXPECTED)] + GUIDES,
+                         ids=lambda p: p.parent.name + "/" + p.name)
+def test_no_text_asks_for_a_name_on_the_commands_that_do_not_need_one(path):
+    pattern = r"/masterwork:(?:%s)[ \t]+[<\['A-Z]" % "|".join(NAME_OPTIONAL)
+    assert not re.findall(pattern, path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name", NAME_OPTIONAL)
+def test_name_optional_skills_take_the_slug_from_the_hooks_line(name):
+    body = _read(name)
+    assert '\nargument-hint: "[package-name]"\n' in body
+    assert "exactly one token" not in body
+    assert "Take `<slug>` from that line" in body
+    assert "only if it matches `%s`" % SLUG_PATTERN in body
+    assert body.index("Take `<slug>` from that line") < body.index("`mw ", body.index("Run `mw` as") + 10)
+
+
+@pytest.mark.parametrize("name", ["approve-package", "approve-delivery"])
+def test_approval_skills_refuse_a_line_for_another_package(name):
+    assert "a package other than the one the human typed" in _flat(_read(name))
+
+
+def test_help_and_onboarding_show_the_three_commands_without_a_name():
+    helped, tour = _read("help"), _read("onboarding")
+    for name in NAME_OPTIONAL:
+        assert "- `/masterwork:%s`" % name in helped
+        assert "`/masterwork:%s`" % name in tour
+    assert "`/masterwork:abandon-package <package-name>`" in helped
+    assert "short spec" in tour
+
+
+def test_new_feature_offers_the_light_path_between_screening_and_shaping():
+    body = _read("new-feature")
+    steps = body[body.index("Then:"):]
+    assert steps.index("Dispatch screening") < steps.index("The light path") < steps.index("Advance to shaping")
+
+
+def test_deliver_package_reads_the_hooks_line_before_anything_else():
+    body = _read("deliver-package")
+    for line in (RECORDED, NOT_RECORDED, "`Masterwork recorded NO approval: ...`"):
+        assert line in body
+        assert body.index(line) < body.index("`mw package status")
+    assert "same id A-00N with gate delivery" in body
+    assert "Never deliver on an older record" in body
+    assert "`git branch --show-current`" in body
+    assert "you started this skill yourself" in body
+
+
+def test_delivery_names_the_full_amend_command():
+    for text in (_read("deliver-package"), FACILITATOR_MD.read_text(encoding="utf-8")):
+        assert "`/masterwork:amend-package <slug> <why>`" in text
+

@@ -13,4 +13,4 @@ Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `m
 
 Report conditions only from that output. Never say an approval exists unless `approvals list` shows it. Never read `package.md` directly. This command changes nothing.
 
-If a package is waiting on the human, finish with the exact command that moves it forward (`/masterwork:approve-package <slug>`, `/masterwork:resolve-escalation <E-id> <decision>`, `/masterwork:deliver-package <slug>`, or `/masterwork:resume-package <slug>` to continue shaping).
+If a package is waiting on the human, finish with the exact command that moves it forward (`/masterwork:approve-package`, `/masterwork:resolve-escalation <E-id> <decision>`, `/masterwork:deliver-package`, or `/masterwork:resume-package <slug>` to continue shaping). Those act on the package whose branch is checked out, so if the waiting package is not that one, give `/masterwork:resume-package <slug>` first.

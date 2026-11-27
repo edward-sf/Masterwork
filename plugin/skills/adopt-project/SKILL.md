@@ -14,6 +14,6 @@ Specific to this command:
 - Turn every problem you find into a brief with `mw brief create`. Never write it into a canonical document as an aspiration.
 - Setup travels with this first package, so there is no separate initialization step.
 - Choose a neutral slug such as `adopt-<project-name>`. Extra text from the human, if any: $ARGUMENTS
-- Commit everything in `canon/` and `adrs/`, then present the package for approval, including each artifact's state and reason, and tell the human to type `/masterwork:approve-package <slug>`. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so change nothing in them after it.
+- Commit everything in `canon/` and `adrs/`, then present the package for approval, including each artifact's state and reason, and tell the human to type `/masterwork:approve-package`. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so change nothing in them after it.
 - Once `mw approvals list '<slug>'` shows it, advance to approved and run `mw package deliver '<slug>'`. Relay the next steps it prints. Adoption needs no separate delivery approval.
-- If delivery refuses because the approval does not cover the drafts as they are now, ask the human to review the drafts and type `/masterwork:approve-package <slug>` again. `advance` then refuses because the package is already approved, which is expected: run `mw package deliver '<slug>'`.
+- If delivery refuses because the approval does not cover the drafts as they are now, ask the human to review the drafts and type `/masterwork:approve-package` again. `advance` then refuses because the package is already approved, which is expected: run `mw package deliver '<slug>'`.

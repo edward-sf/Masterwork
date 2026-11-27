@@ -1,23 +1,30 @@
 ---
 name: deliver-package
-description: Deliver an approved package. Distills decisions into ADR drafts and canon changes, confirms the build matches the approved spec, waits for your delivery approval, then prepares the branch for merge and prints the next steps.
-argument-hint: <package-name>
+description: Deliver an approved package. Checks the build against the approved spec, distills decisions into ADR drafts and canon changes, then prepares the branch for merge. Your typed command approves the delivery when there is nothing new to approve; otherwise it asks for approve-delivery.
+argument-hint: "[package-name]"
 ---
 
 Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now and act as the Workshop Facilitator. Follow its "Delivery (0.1)" section, with "Dispatching a Role" and the ADR format under "Output". If you cannot read the guide, stop and tell the human; do not continue without it.
 
 Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
 
-Check the argument first. The package name must be exactly one token matching `^[a-z0-9][a-z0-9-]{0,48}$`. If it is not, say the package name is invalid, stop, and run nothing. Never put the raw argument into a command; once it passes, use it as `<slug>` and pass it in single quotes.
+The package name is optional; what was typed after the command, if anything: $ARGUMENTS. Never put it in a command.
 
-The package is: $ARGUMENTS (if empty, use the package on the current `masterwork/` branch).
+First, find the hook's line in your context for this command:
 
-1. Make sure the package branch is checked out and its state is approved (`mw package status '<slug>'`). If it is not approved, stop and tell the human what is missing. If it shows `kind: adoption`, skip steps 2 to 5: its package approval already covers the drafts, so draft nothing, and in step 6 rely on the package record instead of a delivery record.
-2. Ask the human to confirm that what they built matches the approved spec. Record any deviation as an amendment first (`/masterwork:amend-package`) rather than delivering around it.
-3. Draft decision records into `package/adrs/` as `NN-<title>.md`, and current-state canon changes into `package/canon/`. Dispatch the Roles that own each canonical artifact to update their drafts. Never rewrite another Role's draft yourself. Commit the package files.
-4. Show the human the distillation: each ADR, and each canon change in brief.
-5. Tell the human: "To approve delivery, type `/masterwork:approve-delivery <slug>`." The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so do not change them after it. If one must change, commit it and ask for the approval again.
-6. Only after `mw approvals list '<slug>'` shows the delivery record, run `mw package deliver '<slug>'`. If it refuses, relay why.
+- `Masterwork recorded approval A-00N (delivery) for <slug>.` The human's typed command is the delivery approval, as long as there is nothing new to approve. Take `<slug>` from that line.
+- `Masterwork recorded no delivery approval from this command: <reason>.` Nothing is wrong yet. If the reason says this is not the package's branch, or the package is not there, tell the human the reason with the command it names, stop, and run nothing. Otherwise carry on: delivery will need their `/masterwork:approve-delivery` (an adoption instead rests on its package approval).
+- `Masterwork recorded NO approval: ...` Report that reason, say nothing was recorded, and stop. Run nothing further.
+- No line, for example because you started this skill yourself: nothing was recorded, so delivery needs their `/masterwork:approve-delivery`.
+
+Without a recorded line, `<slug>` is the package on the current branch: run `git branch --show-current` and take what follows `masterwork/`. If the current branch does not start with that, tell the human to type `/masterwork:package-status` to find their package, stop, and run nothing else. Either way, use a name only if it matches `^[a-z0-9][a-z0-9-]{0,48}$`; if it does not, say the package name is invalid, stop, and run nothing. Pass it in single quotes.
+
+1. Run `mw package status '<slug>'`. Make sure the package branch is checked out and its state is approved or in_production. If not, stop and tell the human what is missing and the one thing to do next. If it shows `kind: adoption`, skip steps 2 to 5: its package approval already covers the drafts, so draft nothing, and in step 6 rely on the package record instead of a delivery record.
+2. Compare what was built on the branch with the approved spec. If it differs, do not deliver around it: tell the human how, and ask them to type `/masterwork:amend-package <slug> <why>` so it is recorded as an amendment first.
+3. Draft the decision records worth keeping into `package/adrs/` as `NN-<title>.md`, and current-state canon changes into `package/canon/`. Dispatch the Roles that own each canonical artifact to update their drafts. Never rewrite another Role's draft yourself. Commit the package files. If there is nothing to keep, write nothing.
+4. If this command's line recorded the delivery approval, run `mw approvals list '<slug>'` and check that it shows that same id A-00N with gate delivery. If it does, and nothing is in `package/canon/` or `package/adrs/`, go to step 6.
+5. Otherwise show the human what was written, if anything: each decision record, and each document change in brief. Tell them: "To approve it, type `/masterwork:approve-delivery`." Then stop; that command finishes the delivery. The approval covers the drafts in `canon/` and `adrs/` exactly as they are, so do not change them after it. If one must change, commit it and ask for the approval again.
+6. Only after `mw approvals list '<slug>'` shows the record that covers this delivery, run `mw package deliver '<slug>'`. Never deliver on an older record: it must be the one this command recorded, or one the human typed after seeing the drafts. If `mw` refuses, relay why and the one thing to do next.
 7. Relay the next steps it prints: push the branch, open a pull request into the base branch, and merge it through the team's normal process. Never merge into the base branch yourself, unless the repository's config sets `delivery: merge-locally`.
 
 Never read or edit `package.md` directly.
