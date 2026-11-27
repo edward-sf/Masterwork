@@ -85,13 +85,15 @@ def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], arti
     _check_roles(roster, roles)
     parsed = _parse_artifacts(artifacts)
     entries = [_canon_entry(index, r) for r in parsed if r.kind == "canon"]
-    if any(roster[r].get("dangerous") for r in roles) or any(e.dangerous for e in entries):
-        return "dangerous"
-    # A package: artifact is owned by the Role named in its first path segment; if that Role owns a
-    # user-facing canonical artifact, the contested work is user-facing too. Roles merely taking part
-    # in the dispute do not count: that would make every dispute with a designer user-facing.
-    owned_user_facing = {e.owner for e in index if e.user_facing}
+    # A package: artifact is owned by the Role named in its first path segment, so the contested work
+    # takes that Role's class: dangerous for a dangerous Role, and user-facing for a Role that owns a
+    # user-facing canonical artifact. For user-facing, Roles merely taking part in the dispute do not
+    # count: that would make every dispute with a designer user-facing.
     package_owners = {r.path.split("/", 1)[0] for r in parsed if r.kind == "package"}
+    involved = set(roles) | package_owners
+    if any(roster.get(r, {}).get("dangerous") for r in involved) or any(e.dangerous for e in entries):
+        return "dangerous"
+    owned_user_facing = {e.owner for e in index if e.user_facing}
     if any(e.user_facing for e in entries) or package_owners & owned_user_facing:
         return "user-facing"
     return "internal"

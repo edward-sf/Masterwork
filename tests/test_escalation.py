@@ -290,3 +290,21 @@ def test_open_accepts_package_ref_under_role_directory(feature_pkg):
     e = escalation.open(feature_pkg, "export-csv", ["technical-architect"],
                         ["package:technical-architect/x.md"], "q", [])
     assert e.klass == "internal"
+
+
+# --- a dangerous Role's package artifact is dangerous, whoever disputes it (final review I4) ---
+
+@pytest.mark.parametrize("owner", ["security-engineer", "privacy-engineer"])
+def test_classify_dangerous_by_package_owner(roster, index, owner):
+    got = escalation.classify(roster, index, ["technical-architect", "experience-designer"],
+                              ["canon:ARCHITECTURE.md", "package:%s/review.md" % owner])
+    assert got == "dangerous"
+
+
+def test_dispute_over_a_dangerous_roles_work_cannot_be_settled_by_naming_it_as_owner(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect", "experience-designer"],
+                        ["package:security-engineer/review.md"], "drop the review?", [])
+    assert e.klass == "dangerous"
+    with pytest.raises(GuardError, match="a human decides"):
+        escalation.settle_internal(feature_pkg, "export-csv", e.id, "security-engineer", "drop it")
+    assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
