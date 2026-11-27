@@ -15,8 +15,9 @@ PROMPT_COMMANDS = ("approve-package", "approve-delivery", "deliver-package", "ab
                    "resolve-escalation")
 _COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
 _ESCALATION_ID = re.compile(r"^E-\d{3}$")
-_NOT_ON_A_PACKAGE = ("you are not on a package branch; run /masterwork:package-status to find your package, "
-                     "then /masterwork:resume-package <package-name>")
+_FIND_PACKAGE = ("run /masterwork:package-status to find your package, "
+                 "then /masterwork:resume-package <package-name>")
+_NOT_ON_A_PACKAGE = "you are not on a package branch; " + _FIND_PACKAGE
 # Case-insensitive: on a case-insensitive filesystem APPROVALS.MD is the same file.
 _PROTECTED = re.compile(r"(^|/)masterwork/packages/[^/]+/approvals\.md$", re.I)
 _PROTECTED_MANIFEST = re.compile(r"(^|/)masterwork/packages/[^/]+/package\.md$", re.I)
@@ -83,25 +84,44 @@ def _branch_slug(branch: Optional[str]) -> Optional[str]:
     return branch[len(package.BRANCH_PREFIX):]
 
 
-def _resolve_slug(branch: Optional[str], args: list, name: str) -> Tuple[Optional[str], Optional[str]]:
+def _resolve_slug(root: Path, branch: Optional[str], args: list,
+                  name: str) -> Tuple[Optional[str], Optional[str]]:
     """The package a typed command means, as (slug, None), or (None, why no package can be used).
 
     With no name it is the package on the current branch, and a typed name must be that same one.
     `abandon-package` always needs the name: it destroys work, and typing the name confirms it.
+    A refusal always leads to a command that works from where the human is.
     """
     required = name == "abandon-package"
+    here = _branch_slug(branch)
+    if here is not None and not _check_slug(here):
+        here = None
+    retry = None  # never offered for abandon: it must not nudge anyone to destroy the package they are on
+    if here is not None and not required:
+        retry = "to use the package you are on (%s), type /masterwork:%s with nothing after it" % (here, name)
     if not args and not required:
-        slug = _branch_slug(branch)
-        if slug is None or not _check_slug(slug):
-            return None, _NOT_ON_A_PACKAGE
-        return slug, None
+        return (here, None) if here is not None else (None, _NOT_ON_A_PACKAGE)
     if len(args) != 1 or not _check_slug(args[0]):
-        return None, "usage is /masterwork:%s %s" % (name, "<package-name>" if required else "[package-name]")
+        if required:
+            return None, "usage is /masterwork:%s <package-name>" % name
+        if retry is None:
+            return None, _NOT_ON_A_PACKAGE
+        return None, "usage is /masterwork:%s [package-name]; %s" % (name, retry)
     slug = args[0]
-    if branch != package.BRANCH_PREFIX + slug:
-        return None, ("the current branch is %s, not %s%s; run /masterwork:resume-package %s first"
-                      % (branch or "(detached)", package.BRANCH_PREFIX, slug, slug))
-    return slug, None
+    if branch == package.BRANCH_PREFIX + slug:
+        return slug, None
+    if not gitops.branch_exists(root, package.BRANCH_PREFIX + slug):  # a stray word, or a mistyped name
+        return None, "there is no package named %s; %s" % (slug, retry or _FIND_PACKAGE)
+    return None, ("the current branch is %s, not %s%s; run /masterwork:resume-package %s first"
+                  % (branch or "(detached)", package.BRANCH_PREFIX, slug, slug))
+
+
+def _missing_package(root: Path, slug: str) -> str:
+    """Why the current branch holds no directory for the package; after delivery, what is left to do."""
+    if gitops.run(root, "log", "-1", "--format=%s").strip() == "%s %s" % (package.DELIVERY_PREFIX, slug):
+        return ("package %s is already delivered on this branch; push %s%s and open a pull request"
+                % (slug, package.BRANCH_PREFIX, slug))
+    return "package %s has no directory on this branch" % slug
 
 
 def _delivery_blocker(root: Path, slug: str) -> Optional[str]:
@@ -138,14 +158,14 @@ def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
             return _no_approval(ev, "you are not on a package branch; run /masterwork:resume-package <slug> first")
         gate = "escalation:%s" % args[0]
     else:
-        slug, reason = _resolve_slug(branch, args, name)
+        slug, reason = _resolve_slug(root, branch, args, name)
         if slug is None:
             return _refusal(name)(ev, reason)
         decision = "approved" if name != "abandon-package" else "abandoned"
         gate = {"approve-package": "package", "approve-delivery": "delivery",
                 "deliver-package": "delivery", "abandon-package": "abandon"}[name]
     if not package.dir_for(root, slug).is_dir():
-        return _refusal(name)(ev, "package %s has no directory on this branch" % slug)
+        return _refusal(name)(ev, _missing_package(root, slug))
     path = package.dir_for(root, slug) / "approvals.md"
     if gitops.run(root, "status", "--porcelain", "--", str(path)).strip():
         return _no_approval(ev, "approvals.md has uncommitted changes that Masterwork did not make "

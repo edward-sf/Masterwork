@@ -529,3 +529,41 @@ def test_delivery_names_the_full_amend_command():
     for text in (_read("deliver-package"), FACILITATOR_MD.read_text(encoding="utf-8")):
         assert "`/masterwork:amend-package <slug> <why>`" in text
 
+
+# --- final review: when a typed delivery stops, and when its record is too old ---
+
+def test_deliver_package_carries_on_only_for_reasons_about_the_package():
+    (line,) = [x for x in _read("deliver-package").splitlines() if NOT_RECORDED in x]
+    assert "Carry on only if the reason says" in line
+    for reason in ("something to review", "no package approval", "an adoption", "not approved"):
+        assert reason in line
+    assert "For any other reason" in line and "already delivered" in line and "stop, and run nothing" in line
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_stops_delivery_on_a_reason_about_what_was_typed(path):
+    sec = _section(path.read_text(encoding="utf-8"), "### Delivery (0.1)", "\n### ")
+    assert "about what was typed or where the human is" in sec
+    assert sec.index("about what was typed or where the human is") < sec.index("1. Compare what was built")
+
+
+@pytest.mark.parametrize("path", GUIDES + [SKILLS / "deliver-package" / "SKILL.md"],
+                         ids=lambda p: p.parent.name + "/" + p.name)
+def test_a_record_is_old_once_delivery_stopped_and_the_branch_changed(path):
+    text = path.read_text(encoding="utf-8")
+    assert "stopped before delivering and the branch has changed since" in text
+    assert "type `/masterwork:deliver-package` again" in text
+
+
+def test_plugin_readme_says_a_delivery_approval_outlives_later_commits():
+    covers = _section((PLUGIN / "README.md").read_text(encoding="utf-8"), "### What an approval covers", "### Hooks")
+    assert "does not expire when you commit more code" in covers
+    assert "no code enforces that" in covers
+
+
+def test_plugin_readme_discloses_what_the_recorder_reads_to_word_a_refusal():
+    recorder = _section((PLUGIN / "README.md").read_text(encoding="utf-8"),
+                        "**Prompt approval recorder**", "**Approval-write guard**")
+    assert "whether a package branch of that name exists" in recorder
+    assert "the subject of the latest commit" in recorder
+

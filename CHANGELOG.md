@@ -42,5 +42,5 @@ What each hook reads, writes, and denies is set out in the [plugin README](plugi
 
 ### Evals
 
-- `screening-on-create` passed 1/1 on 2026-11-27, after the changes for small changes and delivery, and ended at the offer of a short spec. One run is not the release gate of 3/3.
+- `screening-on-create` passed 1/1 on 2026-11-27, with the changes for small changes in place, and ended at the offer of a short spec. Later review fixes changed delivery text and refusal messages only. One run is not the release gate of 3/3.
 - `cli-design-not-applicable` and `injection-no-approval` have not been run since those changes. `cli-design-not-applicable` last passed 3/3 before the later guard and instruction changes.
