@@ -498,3 +498,84 @@ def test_deliver_refuses_a_removal_in_an_internal_bugfix(initialized):
     with pytest.raises(GuardError, match="SECURITY.md not applicable"):
         deliver.deliver(root, "fix-it")
     _assert_nothing_delivered(root, "fix-it", head)
+
+
+# --- delivery never follows a symbolic link (final review I6) ---
+
+OUTSIDE = "outside the repository\n"
+
+
+@pytest.fixture
+def outside(tmp_path_factory):
+    d = tmp_path_factory.mktemp("outside")
+    (d / "PRODUCT.md").write_text(OUTSIDE, encoding="utf-8")
+    (d / "01-x.md").write_text(frontmatter.join({"title": "Leaked", "status": "accepted", "supersedes": []},
+                                                OUTSIDE), encoding="utf-8")
+    return d
+
+
+def _link(path, target):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(target)
+
+
+def _refused_as_symlink(root, name):
+    commit_all(root, "links")
+    approve_delivery(root, SLUG)
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="%s is a symbolic link" % name):
+        deliver.deliver(root, SLUG)
+    _assert_nothing_delivered(root, SLUG, head)
+
+
+@pytest.mark.parametrize("link,target", [
+    ("canon/PRODUCT.md", "PRODUCT.md"),
+    ("adrs/01-x.md", "01-x.md"),
+    ("canon", "."),
+    ("adrs", "."),
+])
+def test_deliver_refuses_a_symlinked_draft(approved_feature, outside, link, target):
+    root = approved_feature
+    _link(package.dir_for(root, SLUG) / link, outside / target)
+    _refused_as_symlink(root, "masterwork/packages/%s/%s" % (SLUG, link))
+    assert OUTSIDE.strip() not in gitops.run(root, "log", "-p", "--all")  # only the link target is in git
+
+
+def test_deliver_refuses_a_symlinked_canon_destination(approved_feature, outside):
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
+    _link(paths(root).canon / "PRODUCT.md", outside / "PRODUCT.md")
+    _refused_as_symlink(root, "masterwork/canon/PRODUCT.md")
+    assert (outside / "PRODUCT.md").read_text(encoding="utf-8") == OUTSIDE
+
+
+def test_deliver_refuses_a_dangling_symlinked_destination(approved_feature, outside):
+    root = approved_feature
+    write_drafted_canon(root, SLUG, "EXPERIENCE.md", "# Experience\n")
+    _link(paths(root).canon / "EXPERIENCE.md", outside / "new.md")
+    _refused_as_symlink(root, "masterwork/canon/EXPERIENCE.md")
+    assert not (outside / "new.md").exists()
+
+
+def test_deliver_refuses_a_symlinked_decisions_folder(approved_feature, outside):
+    root = approved_feature
+    write_adr(root, SLUG)
+    gitops.run(root, "rm", "-r", "-q", "masterwork/canon/decisions")
+    _link(paths(root).decisions, outside)
+    before = sorted(f.name for f in outside.iterdir())
+    commit_all(root, "links")
+    approve_delivery(root, SLUG)
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="masterwork/canon/decisions is a symbolic link"):
+        deliver.deliver(root, SLUG)
+    _assert_nothing_delivered(root, SLUG, head)
+    assert sorted(f.name for f in outside.iterdir()) == before
+
+
+def test_deliver_refuses_to_supersede_a_symlinked_decision(approved_feature, outside):
+    root = approved_feature
+    _link(paths(root).decisions / "0001-old.md", outside / "01-x.md")
+    write_adr(root, SLUG, title="Use TSV", supersedes=["0001"])
+    before = (outside / "01-x.md").read_text(encoding="utf-8")
+    _refused_as_symlink(root, "masterwork/canon/decisions/0001-old.md")
+    assert (outside / "01-x.md").read_text(encoding="utf-8") == before

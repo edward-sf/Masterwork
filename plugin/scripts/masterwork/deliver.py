@@ -5,7 +5,7 @@ import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from . import GuardError, MasterworkError, approvals, briefs, frontmatter, gitops, package, project, state
 from .screening import require_package_branch
@@ -51,6 +51,18 @@ def _require_delivery_approval(root: Path, m: package.Manifest) -> None:
         raise GuardError("delivery is not approved: run /masterwork:approve-delivery %s%s"
                          % (m.slug, " (the package was approved again since the last delivery approval)"
                             if approvals.latest(records, "delivery") else ""))
+
+
+def _refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
+    """Refuse a path that is, or lies under, a symbolic link: delivery stays inside the repository."""
+    for path in paths:
+        current = root
+        for part in path.relative_to(root).parts:
+            current = current / part
+            if current.is_symlink():
+                raise GuardError("%s is a symbolic link: delivery reads and writes only real files and folders. "
+                                 "Replace it with a real one, commit, then deliver again"
+                                 % current.relative_to(root))
 
 
 def _kebab(title: str) -> str:
@@ -185,6 +197,10 @@ def deliver(root: Path, slug: str) -> Result:
     if open_esc:
         raise GuardError("open escalation %s must be settled before delivery" % ", ".join(open_esc))
     _require_delivery_approval(root, m)
+    p = project.paths(root)
+    pdir = package.dir_for(root, slug)
+    canon_drafts = sorted((pdir / "canon").glob("*.md"))
+    _refuse_symlinks(root, [pdir / "canon", pdir / "adrs", *canon_drafts, *sorted((pdir / "adrs").glob("*.md"))])
     removals = escalation.unapproved_removals(root, m)
     if removals:
         raise GuardError("%s. First run /masterwork:amend-package %s, because escalations open only while "
@@ -193,19 +209,16 @@ def deliver(root: Path, slug: str) -> Result:
     if merge_locally and not gitops.branch_exists(root, m.base):
         raise GuardError("base branch %s does not exist" % m.base)
     adr_texts = _plan_adrs(root, m)  # validates every draft before anything is written
+    _refuse_symlinks(root, [*(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
 
-    p = project.paths(root)
-    pdir = package.dir_for(root, slug)
     branch = package.BRANCH_PREFIX + slug
     archive: Optional[Path] = None
     changed: List[Path] = []
     try:
-        canon_dir = pdir / "canon"
-        if canon_dir.is_dir():
-            for f in sorted(canon_dir.glob("*.md")):
-                dest = p.canon / f.name
-                dest.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
-                changed.append(dest)
+        for f in canon_drafts:
+            dest = p.canon / f.name
+            dest.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+            changed.append(dest)
         for path, text in sorted(adr_texts.items()):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
