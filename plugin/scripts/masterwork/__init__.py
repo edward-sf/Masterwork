@@ -12,7 +12,3 @@ class GuardError(MasterworkError):
 
 class GitError(MasterworkError):
     """A git command failed; the message is git's own stderr."""
-
-
-class NotInitialized(MasterworkError):
-    """The project has no masterwork/config.yaml yet."""

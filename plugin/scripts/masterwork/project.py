@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import GuardError, NotInitialized, gitops, yamlsub
+from . import GuardError, gitops
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 
@@ -72,14 +72,6 @@ def find_root(start: Path) -> Path:
 
 def is_initialized(root: Path) -> bool:
     return paths(root).config.is_file()
-
-
-def load_config(root: Path) -> dict:
-    cfg = paths(root).config
-    if not cfg.is_file():
-        raise NotInitialized("masterwork is not set up here: masterwork/config.yaml not found")
-    data = yamlsub.load(cfg.read_text(), "masterwork/config.yaml")
-    return data if isinstance(data, dict) else {}
 
 
 def index_or_template(root: Path) -> Path:

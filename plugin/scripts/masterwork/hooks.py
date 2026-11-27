@@ -64,7 +64,7 @@ def on_session_start(event: dict) -> Optional[dict]:
     return _context("SessionStart", " ".join(notes))
 
 
-def run_entry(handler: Callable[[dict], Optional[dict]], event_name: str = "SessionStart") -> int:
+def run_entry(handler: Callable[[dict], Optional[dict]]) -> int:
     """Read the event JSON from stdin, print the handler's JSON, and always return 0."""
     try:
         event = json.loads(sys.stdin.read())

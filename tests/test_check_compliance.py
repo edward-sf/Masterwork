@@ -7,7 +7,7 @@ import pytest
 
 from check_compliance import check
 
-GOOD_COMMAND = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"'
+GOOD_COMMAND = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"'
 
 
 def make_plugin(
@@ -27,7 +27,7 @@ def make_plugin(
     for i in range(extra_files):
         (p / f"extra_{i}.md").write_text("x")
     (p / "hooks").mkdir()
-    hooks = {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook_command}]}]}}
+    hooks = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": hook_command}]}]}}
     (p / "hooks" / "hooks.json").write_text(json.dumps(hooks))
     return p
 
@@ -86,16 +86,16 @@ def test_pycache_ignored(tmp_path):
     "python3 $HOME/x.py", "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/$(whoami).py",
     "python3 -c 'print(1)'", "npx some-tool@1.0.0", "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*.py",
     "uvx tool", "python3 scripts/hook.py",
-    "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py",  # unquoted: splits on a space in the path
-    "python3 '${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py'",
-    'python3 "$CLAUDE_PLUGIN_ROOT/scripts/hook_guard.py"',
-    'python3 "${HOME}/scripts/hook_guard.py"',
+    "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py",  # unquoted: splits on a space in the path
+    "python3 '${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py'",
+    'python3 "$CLAUDE_PLUGIN_ROOT/scripts/hook_session.py"',
+    'python3 "${HOME}/scripts/hook_session.py"',
     'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/${NAME}.py"',
     'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/$(whoami).py"',
-    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py" --flag',
-    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"; true',
-    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"\n',
-    ' python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_guard.py"'])
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py" --flag',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"; true',
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"\n',
+    ' python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"'])
 def test_bad_hook_commands(tmp_path, cmd):
     assert check(make_plugin(tmp_path, hook_command=cmd)) != []
 

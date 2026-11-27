@@ -7,7 +7,6 @@ from conftest import git, git_state, run_mw
 
 from masterwork import GuardError, package, project
 from masterwork.canon import load_index
-from masterwork.project import load_config
 
 
 def test_scaffold_writes_layout_without_committing(git_repo):
@@ -15,7 +14,7 @@ def test_scaffold_writes_layout_without_committing(git_repo):
     before = git_state(git_repo)
     p = project.scaffold(git_repo)
     assert git_state(git_repo) == before
-    assert load_config(git_repo) == {"schema_version": 1}
+    assert p.config.read_text(encoding="utf-8").strip() == "schema_version: 1"
     assert [e.state for e in load_index(p.index)] == ["undecided"] * 7
     assert (git_repo / ".gitignore").read_text() == "node_modules/\n"
     assert p.decisions.is_dir()
