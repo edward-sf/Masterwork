@@ -116,7 +116,59 @@ def test_longer_command_name_does_not_match(feature_pkg):
 def test_bad_slug_and_extra_args_record_nothing(feature_pkg):
     assert "NO approval" in ctx(prompt(feature_pkg, "/masterwork:approve-package Bad_Slug"))
     assert "NO approval" in ctx(prompt(feature_pkg, "/masterwork:approve-package export-csv extra"))
-    assert "NO approval" in ctx(prompt(feature_pkg, "/masterwork:approve-package"))
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+NOT_ON_A_PACKAGE = ("you are not on a package branch; run /masterwork:package-status to find your package, "
+                    "then /masterwork:resume-package <package-name>")
+
+
+@pytest.mark.parametrize("command, gate", [("approve-package", "package"), ("approve-delivery", "delivery")])
+def test_no_name_means_the_package_on_the_current_branch(feature_pkg, command, gate):
+    out = prompt(feature_pkg, "/masterwork:%s" % command)
+    rec = approvals.read(feature_pkg, "export-csv")[0]
+    assert (rec.id, rec.gate, rec.decision, rec.command) == ("A-001", gate, "approved", "/masterwork:%s" % command)
+    assert ctx(out) == "Masterwork recorded approval A-001 (%s) for export-csv." % gate
+
+
+@pytest.mark.parametrize("command", ["approve-package", "approve-delivery"])
+@pytest.mark.parametrize("checkout", [
+    ("main",), ("--detach",), ("-b", "masterwork/Not_A_Slug"), ("-b", "masterwork-export-csv")])
+def test_no_name_off_a_package_branch_records_nothing(feature_pkg, command, checkout):
+    gitops.run(feature_pkg, "checkout", "-q", *checkout)
+    out = prompt(feature_pkg, "/masterwork:%s" % command)
+    assert ctx(out) == "Masterwork recorded NO approval: %s." % NOT_ON_A_PACKAGE
+    gitops.run(feature_pkg, "checkout", "-q", "masterwork/export-csv")
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+def test_no_name_on_a_branch_without_that_package_records_nothing(feature_pkg):
+    gitops.run(feature_pkg, "checkout", "-q", "-b", "masterwork/other-thing", "main")
+    out = prompt(feature_pkg, "/masterwork:approve-package")
+    assert ctx(out) == ("Masterwork recorded NO approval: package other-thing has no directory "
+                        "on this branch.")
+
+
+@pytest.mark.parametrize("command", ["approve-package", "approve-delivery"])
+@pytest.mark.parametrize("args", ["export-csv other", "other export-csv"])
+def test_two_names_record_nothing(feature_pkg, command, args):
+    out = prompt(feature_pkg, "/masterwork:%s %s" % (command, args))
+    assert ctx(out) == ("Masterwork recorded NO approval: usage is /masterwork:%s [package-name]." % command)
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+@pytest.mark.parametrize("command", ["approve-package", "approve-delivery"])
+def test_a_name_that_is_not_the_current_branch_records_nothing(feature_pkg, command):
+    out = prompt(feature_pkg, "/masterwork:%s other-thing" % command)
+    assert ctx(out) == ("Masterwork recorded NO approval: the current branch is masterwork/export-csv, "
+                        "not masterwork/other-thing; run /masterwork:resume-package other-thing first.")
+    assert approvals.read(feature_pkg, "export-csv") == []
+
+
+@pytest.mark.parametrize("args", ["", "export-csv other"])
+def test_abandon_still_needs_the_name(feature_pkg, args):
+    out = prompt(feature_pkg, ("/masterwork:abandon-package %s" % args).rstrip())
+    assert ctx(out) == "Masterwork recorded NO approval: usage is /masterwork:abandon-package <package-name>."
     assert approvals.read(feature_pkg, "export-csv") == []
 
 

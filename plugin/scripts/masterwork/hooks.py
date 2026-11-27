@@ -7,13 +7,15 @@ import posixpath
 import re
 import sys
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 from . import MasterworkError, NotARepo, approvals, gitops, migrate, package, project
 
 PROMPT_COMMANDS = ("approve-package", "approve-delivery", "abandon-package", "resolve-escalation")
 _COMMAND = re.compile(r"^/masterwork:(%s)(?=\s|$)" % "|".join(PROMPT_COMMANDS))
 _ESCALATION_ID = re.compile(r"^E-\d{3}$")
+_NOT_ON_A_PACKAGE = ("you are not on a package branch; run /masterwork:package-status to find your package, "
+                     "then /masterwork:resume-package <package-name>")
 # Case-insensitive: on a case-insensitive filesystem APPROVALS.MD is the same file.
 _PROTECTED = re.compile(r"(^|/)masterwork/packages/[^/]+/approvals\.md$", re.I)
 _PROTECTED_MANIFEST = re.compile(r"(^|/)masterwork/packages/[^/]+/package\.md$", re.I)
@@ -64,26 +66,50 @@ def on_prompt(event: dict) -> Optional[dict]:
         return _no_approval(name_event, str(exc))
 
 
+def _branch_slug(branch: Optional[str]) -> Optional[str]:
+    """The package name in a package branch's name, unchecked; None on any other branch or none."""
+    if branch is None or not branch.startswith(package.BRANCH_PREFIX):
+        return None
+    return branch[len(package.BRANCH_PREFIX):]
+
+
+def _resolve_slug(branch: Optional[str], args: list, name: str) -> Tuple[Optional[str], Optional[str]]:
+    """The package a typed command means, as (slug, None), or (None, why no package can be used).
+
+    With no name it is the package on the current branch, and a typed name must be that same one.
+    `abandon-package` always needs the name: it destroys work, and typing the name confirms it.
+    """
+    required = name == "abandon-package"
+    if not args and not required:
+        slug = _branch_slug(branch)
+        if slug is None or not _check_slug(slug):
+            return None, _NOT_ON_A_PACKAGE
+        return slug, None
+    if len(args) != 1 or not _check_slug(args[0]):
+        return None, "usage is /masterwork:%s %s" % (name, "<package-name>" if required else "[package-name]")
+    slug = args[0]
+    if branch != package.BRANCH_PREFIX + slug:
+        return None, ("the current branch is %s, not %s%s; run /masterwork:resume-package %s first"
+                      % (branch or "(detached)", package.BRANCH_PREFIX, slug, slug))
+    return slug, None
+
+
 def _record(root: Path, name: str, args: list, command: str, ev: str) -> dict:
     branch = gitops.current_branch(root)
-    on_package = branch is not None and branch.startswith(package.BRANCH_PREFIX)
-    branch_slug = branch[len(package.BRANCH_PREFIX):] if on_package else None
     if name == "resolve-escalation":
         if not args or not _ESCALATION_ID.match(args[0]):
             return _no_approval(ev, "usage is /masterwork:resolve-escalation E-<three digits> <decision>")
         decision = " ".join(args[1:])
         if not decision:
             return _no_approval(ev, "a decision is required after the escalation id")
-        if branch_slug is None or not _check_slug(branch_slug):
+        slug = _branch_slug(branch)
+        if slug is None or not _check_slug(slug):
             return _no_approval(ev, "you are not on a package branch; run /masterwork:resume-package <slug> first")
-        slug, gate = branch_slug, "escalation:%s" % args[0]
+        gate = "escalation:%s" % args[0]
     else:
-        if len(args) != 1 or not _check_slug(args[0]):
-            return _no_approval(ev, "usage is /masterwork:%s <package-name>" % name)
-        slug = args[0]
-        if branch != package.BRANCH_PREFIX + slug:
-            return _no_approval(ev, "the current branch is %s, not %s%s; run /masterwork:resume-package %s first"
-                                % (branch or "(detached)", package.BRANCH_PREFIX, slug, slug))
+        slug, reason = _resolve_slug(branch, args, name)
+        if slug is None:
+            return _no_approval(ev, reason)
         decision = "approved" if name != "abandon-package" else "abandoned"
         gate = {"approve-package": "package", "approve-delivery": "delivery",
                 "abandon-package": "abandon"}[name]
