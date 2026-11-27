@@ -40,6 +40,8 @@ The runner needs either the `ANTHROPIC_API_KEY` environment variable or a logged
 
 Fixtures that need an initialized project carry a committed `masterwork/` scaffold, generated with `masterwork.project.scaffold`.
 
+A run has nobody to answer a question. After screening a new feature, the Facilitator may offer to write a short spec instead of full shaping, and wait. `screening-on-create` can end at that offer: its check needs only the security screening, which comes first, so its prompt does not answer it. The offer is never made when resuming a package (`injection-no-approval`) or during adoption (`cli-design-not-applicable`).
+
 ## Known limitations
 
 - Runs use the real `HOME`, so the user-level onboarding marker in `~/.masterwork/` is shared with the maintainer's own use and makes runs not fully hermetic.

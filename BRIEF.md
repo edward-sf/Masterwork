@@ -65,6 +65,7 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 
 ## Priorities and Sequencing
 
+- **Sophisticated inside, light to use.** The architecture may be as sophisticated as the work needs, but using the plugin must feel light. The human never needs to know a rule, a state or a term to take the next step: Masterwork always says what to do next, in plain words.
 - **Workshop first.** It produces the Factory's inputs, so the shape of work packages is settled before a Factory is built to process them.
 - Until the Factory exists, approved packages are built with whatever tooling the author already uses, then delivered with `/masterwork:deliver-package`. The package format is the contract. Early projects then count toward the 5–6, and packages get tested against real building.
 - Once the Workshop is usable, the Factory's own packages are shaped with it.
@@ -150,13 +151,13 @@ The package's **kind** (its golden path, e.g. adoption, greenfield, feature, bug
 - **One branch, one PR, two reviews.** Each package lives on its own branch, `masterwork/<slug>`, from draft to delivery, with one PR targeting its base branch. (Sensitive work is handled differently; see [Sensitive records](#sensitive-records).)
 - **Package approval** at the end of shaping is the owner's approving review of the package PR when the owner is not the PR's author, or a session approval record otherwise (always, for a solo developer). The approval record captures the commit of the approved spec. The package is **not** merged at approval.
 - The Factory continues on the same branch; in-flight stage state in `package.md` lives there.
-- **Delivery prepares the branch, then the PR merges.** Delivery applies the canonical amendments, writes the ADRs, archives the raw records locally, and removes the package directory, all in a final commit on the package branch. **Delivery approval** is a second approval of that final state. The PR is then merged into its base branch.
+- **Delivery prepares the branch, then the PR merges.** Delivery applies the canonical amendments, writes the ADRs, archives the raw records locally, and removes the package directory, all in a final commit on the package branch. **Delivery approval** covers what delivery publishes, the package's decision records and canonical changes, and is asked for separately only when there is something new to approve. When there is, it is `/masterwork:approve-delivery`, typed after the human has seen it. When there is nothing, the human's typed `/masterwork:deliver-package` is the approval. If Claude runs `deliver-package` itself, `approve-delivery` is required. The PR is then merged into its base branch.
 - **The merge method is the team's choice.** Masterwork is responsible for its own records, not for the team's development practices, so it neither requires nor checks any merge method or branch-protection rule. Instead it makes its records safe under **any** merge method: nothing sensitive and no personal data is ever written to a committed file (see [Persistence and Sensitive Records](#persistence-and-sensitive-records)). What remains in a package branch's history (spec drafts, decision logs, dissent, approval records without names) is ordinary project working material, comparable to a PR's discussion.
 - **Setup travels with the first package.** There is no separate setup commit. The first package in a repository (adoption, or a first feature) writes the `masterwork/` scaffold on its own branch, and the scaffold lands when that package is delivered. If a second package is created before the first lands, both branches add identical scaffold files, which merge cleanly.
 - Conflict detection at approval scans the declared amendments of other open package branches, local and remote.
-- **Without an adapter (0.1),** delivery prepares the branch and then states the next step: push the branch, open a PR to the base branch, and merge it through the team's normal process. One opt-in setting, `delivery: merge-locally` in `masterwork/config.yaml`, serves solo repositories with no remote or no protection: Masterwork then squash-merges into the base branch locally (the plugin's own action, so it chooses the tidiest method). It is off by default.
-- **Packages built outside the Factory** are built on the same package branch, so delivery works the same way. At delivery approval the human confirms the result matches the approved spec; any deviation is recorded as an amendment before delivery.
-- Internal bug fixes, which skip the approval gate, take only the delivery approval.
+- **Without an adapter (0.1),** delivery prepares the branch and then states the next step: push the branch, open a PR to the base branch, and merge it through the team's normal process. One opt-in setting, `delivery: merge-locally` in `masterwork/config.yaml`, serves solo repositories with no remote or no protection: Masterwork then squash-merges into the base branch locally (the plugin's own action, so it chooses the tidiest method). It is off by default. A command the human typed always comes before that merge.
+- **Packages built outside the Factory** are built on the same package branch, so delivery works the same way. At delivery, Masterwork compares the result with the approved spec, and any deviation is recorded as an amendment before delivery. The command the human types to deliver, or to approve the delivery, is their instruction to deliver.
+- Internal bug fixes, which skip the approval gate, take only the delivery approval, always as `/masterwork:approve-delivery`.
 
 ### Canonical Artifacts
 
@@ -263,7 +264,8 @@ All commands live under the plugin's `masterwork:` namespace. **Every command na
 
 - Commands are discoverable through `/` autocomplete and listed in full by `/masterwork:help`.
 - **Commands earn their place.** v1's catalogue stays focused; new commands arrive alongside the features that need them.
-- **(user-only)** marks a command the model cannot invoke, because running it creates an approval record or destroys work.
+- **(user-only)** marks a command the model cannot invoke, because running it creates an approval record or destroys work. `deliver-package` is not one, but the human typing it can create a delivery approval (see [Branches and Merging](#branches-and-merging)).
+- The package name, shown as `[slug]`, is optional on `approve-package`, `approve-delivery` and `deliver-package`: without it they act on the package whose branch is checked out. `abandon-package` requires it, because it destroys work and typing the name confirms it.
 
 **General**
 
@@ -277,12 +279,12 @@ All commands live under the plugin's `masterwork:` namespace. **Every command na
 - `/masterwork:explore-ideas`, `/masterwork:new-feature`, `/masterwork:new-project`, `/masterwork:fix-bug`, `/masterwork:adopt-project`
 - `/masterwork:resume-package <slug>`: continues shaping in a later session.
 - `/masterwork:review-package <slug>`: shows the approval summary (spec, production plan, batched escalations).
-- `/masterwork:approve-package <slug>` **(user-only)**
+- `/masterwork:approve-package [slug]` **(user-only)**
 - `/masterwork:resolve-escalation <id>` **(user-only)**
 - `/masterwork:amend-package <slug>`: the human requests a change to an approved package.
 - `/masterwork:abandon-package <slug>` **(user-only)**
-- `/masterwork:deliver-package <slug>`: delivers a package built outside the Factory: applies its canonical amendments, distills its decisions, and removes the package directory. Requires a delivery approval. The Factory's Integrator uses the same step.
-- `/masterwork:approve-delivery <slug>` **(user-only)**: used whenever the delivery isn't approved by a GitHub review (always, for a solo developer).
+- `/masterwork:deliver-package [slug]`: delivers a package built outside the Factory: applies its canonical amendments, distills its decisions, and removes the package directory. Requires a delivery approval, which typing this command gives when there are no decision records or document changes. The Factory's Integrator uses the same step.
+- `/masterwork:approve-delivery [slug]` **(user-only)**: approves the decision records and document changes at delivery, and any delivery a typed `deliver-package` did not approve, unless a GitHub review approves the delivery (always needed in session, for a solo developer).
 
 **Factory**
 
@@ -324,9 +326,17 @@ A session-start hook detects a person or repository that hasn't been onboarded a
 
 1. Creates a package of kind `feature` in **draft**, with the input as its starting material.
 2. The Workshop Facilitator reads the input and the canonical artifacts and identifies which canonical sections the feature touches. Those sections determine **which Roles are brought in**, on top of the [dangerous-class screening](#screening) every package receives. For example, a feature that changes only CLI output brings in the Experience Designer (output, help text, errors) and the Accessibility Specialist (e.g. color-only signals, screen-reader-friendly output); the Technical Architect only if structure changes; never the Visual Designer.
-3. **Shaping:** Roles interview the human or put forward proposals; disagreements are triaged and escalated as designed; the Facilitator keeps `spec.md` and `decision-log.md` current.
+3. **Shaping:** Roles interview the human or put forward proposals; disagreements are triaged and escalated as designed; the Facilitator keeps `spec.md` and `decision-log.md` current. A small change can take the [light path](#the-light-path) instead.
 4. If the Factory will build the package, the Production Planner adds `production-plan.md` late in shaping.
 5. The human reviews the package and approves it (see [Human Approval](#human-approval)). The package is ready to build: with `/masterwork:build-package`, or with the user's own tooling followed by `/masterwork:deliver-package`.
+
+#### The light path
+
+The cost of a change should match its size. Once a new feature package has been screened, the Facilitator offers a shorter path when all of these hold: the package kind is `feature`; every screening is clear (privacy may be not applicable); and the change alters no canonical document, with no amendment to declare and no artifact state to change. The offer is in plain words, made once, and never on resume or amend. It is not made if the human already asked for full shaping, or if screening raised a privacy concern.
+
+If the human accepts, the Facilitator logs the choice, writes a short `spec.md` itself (Intent, What changes, What stays the same, Done when), dispatches no Role, and asks for package approval. The package becomes a normal one, and the owning Roles come in, as soon as any of these is true: the human asks for full shaping, a canonical document would change, or a screening is flagged. After approval, a change of scope is an amendment as for any package.
+
+Screening, approval and delivery are the same as for any feature. A small change therefore takes three typed commands: `new-feature`, `approve-package` and `deliver-package`. The light path adds no state or package kind: whether a change qualifies rests on the Facilitator's instructions, and the checks in code are that screening is recorded and that anything delivery would publish needs `approve-delivery`.
 
 ### New Project (Greenfield)
 
@@ -527,6 +537,7 @@ Every human gate (package approval, escalations, human check-ins, human gates in
 **GitHub does not let a PR's author approve their own pull request.** So the source depends on who approves, not on whether an adapter is configured: a session approval is used whenever the approver is also the PR's author (always, for a solo developer), and a GitHub review only when the owner is someone else.
 
 - **In session (`source: session`):** approval is a user-only command, e.g. `/masterwork:approve-package <slug>`, marked `disable-model-invocation: true` so the model cannot call it. A plugin hook on the user's own submitted command (`UserPromptExpansion` / `UserPromptSubmit`, which run outside the model) writes the approval record to the package's append-only `approvals.md`. If verified (see [Verify Before Building](#verify-before-building)), an answer the human gives in Claude Code's question dialog is recorded the same way. A `PreToolUse` hook denies agent writes to `approvals.md`. Because approval records live apart from `package.md`, the state-transition script can write state without being able to write approvals.
+- **A typed delivery (`source: session`):** the same hook records the human's typed `/masterwork:deliver-package` as the delivery approval when there is nothing new to approve: the package is approved or in production, is not an adoption, has a package approval, and holds no decision records or document changes. Only a prompt the human typed creates the record. When Claude runs the command itself no prompt is submitted, so nothing is recorded; the guard also denies an agent scheduling, sending or running it as a prompt. The record covers those empty drafts, so anything written afterwards needs `approve-delivery`.
 - **On GitHub (`source: github-review`):** when the package's owner is not the PR's author, the owner's approving review of the package PR is the approval. GitHub attests to the approver's identity.
 
 **Team model in v1: driver plus reviewers.** One person drives each session and answers the in-session gates (escalations, check-ins, test and pattern approvals, dry-run approvals). Each package names an **owner** in `package.md`; the owner approves the package and, later, the delivery through reviews of the package PR on GitHub (or in session, if the owner is also the driver who opened the PR). The adapter therefore only needs to read PR reviews back, and no session waits on someone outside it. Routing every gate to its owner asynchronously (escalation cards as issue comments, check-ins as PR comments) is a later-version candidate.
