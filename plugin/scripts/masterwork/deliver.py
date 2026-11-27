@@ -185,6 +185,10 @@ def deliver(root: Path, slug: str) -> Result:
     if open_esc:
         raise GuardError("open escalation %s must be settled before delivery" % ", ".join(open_esc))
     _require_delivery_approval(root, m)
+    removals = escalation.unapproved_removals(root, m)
+    if removals:
+        raise GuardError("%s. First run /masterwork:amend-package %s, because escalations open only while "
+                         "a package is being shaped" % ("; ".join(removals), slug))
     merge_locally = cfg.get("delivery", "pull-request") == "merge-locally"
     if merge_locally and not gitops.branch_exists(root, m.base):
         raise GuardError("base branch %s does not exist" % m.base)

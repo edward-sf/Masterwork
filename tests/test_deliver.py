@@ -443,3 +443,58 @@ def test_feature_state_change_lands_at_delivery(approved_feature):
     deliver.deliver(root, SLUG)
     entry = canon.entry(canon.load_index(paths(root).index), "DESIGN.md")
     assert (entry.state, entry.reason) == ("not-applicable", "no graphical UI")
+
+
+# --- dangerous artifacts are rechecked at delivery (final review I3) ---
+
+def _mark_not_applicable(root, index, name):
+    entries = canon.load_index(index)
+    entry = canon.entry(entries, name)
+    entry.state, entry.reason = "not-applicable", "not needed"
+    canon.save_index(index, entries)
+
+
+def _assert_nothing_delivered(root, slug, head):
+    assert gitops.rev(root, "HEAD") == head and gitops.is_clean(root)
+    assert (package.dir_for(root, slug) / "package.md").exists()
+    assert not (root / ".masterwork/archive" / slug).exists()
+
+
+def test_deliver_refuses_a_drafted_removal_of_a_dangerous_artifact(approved_feature):
+    root = approved_feature
+    drafted = package.dir_for(root, SLUG) / "canon" / "index.md"
+    drafted.parent.mkdir()
+    drafted.write_text(paths(root).index.read_text(encoding="utf-8"), encoding="utf-8")
+    _mark_not_applicable(root, drafted, "SECURITY.md")
+    commit_all(root, "drafts")
+    approve_delivery(root, SLUG)
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="SECURITY.md not applicable.*amend-package"):
+        deliver.deliver(root, SLUG)
+    _assert_nothing_delivered(root, SLUG, head)
+
+
+def test_deliver_refuses_a_project_index_edited_after_approval(approved_feature):
+    root = approved_feature
+    approve_delivery(root, SLUG)
+    _mark_not_applicable(root, paths(root).index, "PRIVACY.md")
+    commit_all(root, "edit the project index")
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="PRIVACY.md not applicable"):
+        deliver.deliver(root, SLUG)
+    _assert_nothing_delivered(root, SLUG, head)
+
+
+def test_deliver_refuses_a_removal_in_an_internal_bugfix(initialized):
+    root = initialized
+    assert run_mw(root, "package", "create", "fix-it", "--kind", "bugfix", "--title", "Fix it")[0] == 0
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(root, "fix-it", r, "clear", "ok")
+    state.advance(root, "fix-it", "in_production")
+    _mark_not_applicable(root, paths(root).index, "SECURITY.md")
+    commit_all(root, "edit the project index")
+    approve_delivery(root, "fix-it")
+    head = gitops.rev(root, "HEAD")
+    with pytest.raises(GuardError, match="SECURITY.md not applicable"):
+        deliver.deliver(root, "fix-it")
+    _assert_nothing_delivered(root, "fix-it", head)

@@ -40,6 +40,7 @@ def _check_approval(root: Path, m: package.Manifest) -> List[str]:
                      for e in escalation.effective_index(root, m.slug) if e.state == "undecided"]
     problems += ["amendment conflicts with open package %s (%s overlaps %s)" % (other, ours, theirs)
                  for other, ours, theirs in conflicts.find(root, m.slug)]
+    problems += escalation.unapproved_removals(root, m)
     records = approvals.read(root, m.slug)
     if m.amended_after is not None:
         floor = int(m.amended_after[2:])

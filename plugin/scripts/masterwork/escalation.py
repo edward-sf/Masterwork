@@ -9,14 +9,16 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Union
+from typing import Dict, List, Set, Union
 
-from . import GuardError, MasterworkError, approvals, canon, gitops, package, project, refs
+from . import GitError, GuardError, MasterworkError, approvals, canon, frontmatter, gitops, package, project, refs
 from .package import Escalation
 
 ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
 CARD_TEMPLATE = project.TEMPLATES / "escalation-card.md"
 ARTIFACT_KINDS = ("canon", "package")
+NEEDS_HUMAN = ("marking %s not applicable is a dangerous decision and requires a human decision: "
+               "open an escalation on canon:%s and have the human resolve it")
 
 
 def load_roster(path: Path = None) -> dict:
@@ -227,6 +229,47 @@ def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decisio
     gitops.commit_paths(root, [_log_path(root, slug), package.dir_for(root, slug) / "package.md"],
                         "masterwork: %s settle %s" % (slug, esc_id))
     return esc
+
+
+def human_settled(records: List[approvals.Record], esc: Escalation, file: str) -> bool:
+    """True if `esc` is a resolved dangerous escalation on canon:`file` with a human record made after it opened."""
+    if esc.klass != "dangerous" or "canon:%s" % file not in esc.artifacts or esc.status != "resolved":
+        return False
+    floor = int(esc.opened_after[2:]) if esc.opened_after else 0
+    gate = "escalation:%s" % esc.id
+    return any(r.gate == gate and int(r.id[2:]) > floor for r in records)
+
+
+def _not_applicable_on(root: Path, branch: str) -> Set[str]:
+    """The files the branch's committed index marks not applicable; none if it has no readable index."""
+    try:  # refs/heads/ so that only a local branch counts, never HEAD, a tag or another revision
+        text = gitops.run(root, "show", "refs/heads/%s:masterwork/canon/index.md" % branch)
+        meta, _ = frontmatter.split(text, "masterwork/canon/index.md")
+    except (GitError, MasterworkError):
+        return set()
+    items = meta.get("artifacts")
+    marked, other = set(), set()
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict):
+            (marked if item.get("state") == "not-applicable" else other).add(str(item.get("file")))
+    return marked - other
+
+
+def unapproved_removals(root: Path, m: package.Manifest) -> List[str]:
+    """One problem per dangerous artifact this package newly marks not applicable without a human decision.
+
+    The index files can be edited directly, so the gates recheck what would be delivered against the
+    base branch instead of trusting that every change went through `mw canon set-state`.
+    """
+    drafted = package.dir_for(root, m.slug) / "canon" / "index.md"
+    if not drafted.is_file() and not project.paths(root).index.is_file():
+        return []
+    dangerous = {e.file for e in template_index() if e.dangerous}
+    marked = {e.file for e in effective_index(root, m.slug) if e.state == "not-applicable"} & dangerous
+    new = sorted(marked - _not_applicable_on(root, m.base))
+    records = approvals.read(root, m.slug) if new else []
+    return ["%s (it is not marked so on base branch %s)" % (NEEDS_HUMAN % (f, f), m.base)
+            for f in new if not any(human_settled(records, e, f) for e in m.escalations)]
 
 
 def sync_resolutions(root: Path, slug: str) -> List[str]:

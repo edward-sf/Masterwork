@@ -34,19 +34,14 @@ def declare_amendment(root: Path, slug: str, ref: str) -> None:
 
 
 def _check_human_decision(root: Path, slug: str, file: str, esc_id: Optional[str]) -> None:
-    msg = ("marking %s not applicable is a dangerous decision and requires a human decision: "
-           "open an escalation on canon:%s and have the human resolve it" % (file, file))
+    msg = escalation.NEEDS_HUMAN % (file, file)
     if not esc_id:
         raise GuardError(msg)
     escalation.sync_resolutions(root, slug)
     esc = next((e for e in package.load(root, slug).escalations if e.id == esc_id), None)
     if esc is None:
         raise GuardError("no escalation %s in package %s" % (esc_id, slug))
-    if esc.klass != "dangerous" or "canon:%s" % file not in esc.artifacts or esc.status != "resolved":
-        raise GuardError(msg)
-    after = int(esc.opened_after[2:]) if esc.opened_after else 0
-    gate = "escalation:%s" % esc_id
-    if not any(r.gate == gate and int(r.id[2:]) > after for r in approvals.read(root, slug)):
+    if not escalation.human_settled(approvals.read(root, slug), esc, file):
         raise GuardError(msg)
 
 
