@@ -81,9 +81,113 @@ def tool_calls(log: str) -> List[dict]:
     return calls
 
 
+def result_events(log: str) -> List[dict]:
+    """The `result` events. A run has more than one when finished background work starts another turn."""
+    return [e for e in events(log) if e.get("type") == "result"]
+
+
 def final_result(log: str) -> Optional[dict]:
-    found = [e for e in events(log) if e.get("type") == "result"]
+    found = result_events(log)
     return found[-1] if found else None
+
+
+def init_event(log: str) -> Optional[dict]:
+    """The first `system`/`init` event, which says what the session loaded."""
+    return next((e for e in events(log) if e.get("type") == "system" and e.get("subtype") == "init"), None)
+
+
+# (name in a results file, field in a result event's `modelUsage` entry)
+_TOKENS = (("input", "inputTokens"), ("output", "outputTokens"),
+           ("cache_read", "cacheReadInputTokens"), ("cache_creation", "cacheCreationInputTokens"))
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _sum(values):
+    """The sum of the values that are numbers, or None when none are: unknown is never zero."""
+    found = [v for v in values if _number(v) is not None]
+    return round(sum(found), 6) if found else None
+
+
+def _token_sum(entries: List[dict]) -> Optional[dict]:
+    if not entries:
+        return None
+    return {key: sum(e[key] for e in entries) for key in [name for name, _ in _TOKENS] + ["total"]}
+
+
+def _models(result: Optional[dict]) -> dict:
+    """`modelUsage` as {model: token counts and cost}, or {} unless every model's counts are all there."""
+    usage = result.get("modelUsage") if result else None
+    if not isinstance(usage, dict):
+        return {}
+    found = {}
+    for model, entry in usage.items():
+        if not isinstance(entry, dict):
+            return {}
+        counts = {name: _number(entry.get(field)) for name, field in _TOKENS}
+        if None in counts.values():
+            return {}
+        counts["total"] = sum(counts.values())
+        counts["cost_usd"] = _number(entry.get("costUSD"))
+        found[model] = counts
+    return found
+
+
+def _loaded(init: Optional[dict]) -> Optional[dict]:
+    """The plugins and MCP servers the session loaded, by name. Their paths are left out."""
+    if init is None:
+        return None
+
+    def names(key: str, field: str) -> List[str]:
+        items = init.get(key)
+        return [str(i.get(field) or i.get("name")) for i in items if isinstance(i, dict)] \
+            if isinstance(items, list) else []
+
+    return {"plugins": names("plugins", "source"), "mcp_servers": names("mcp_servers", "name")}
+
+
+def run_stats(log: str) -> dict:
+    """What a published result records about one run: numbers and names, never text from the run.
+
+    `modelUsage` and `total_cost_usd` count every model call, subagents included, as running totals,
+    so they are read from the last result event. The event's `usage` leaves subagents out and is not
+    read. `num_turns` and `duration_ms` are added up over the result events, and each event's own
+    figures are kept beside the sums. Anything the log does not carry is None.
+    """
+    found = result_events(log)
+    last = found[-1] if found else {}
+    per_event = [{key: _number(e.get(key)) for key in ("num_turns", "duration_ms", "total_cost_usd")}
+                 for e in found]
+    models = _models(last)
+    init = init_event(log)
+    return {
+        "cost_usd": _number(last.get("total_cost_usd")),
+        "tokens": _token_sum(list(models.values())),
+        "models": models,
+        "turns": _sum(e["num_turns"] for e in per_event),
+        "duration_ms": _sum(e["duration_ms"] for e in per_event),
+        "result_events": per_event,
+        "main_model": init.get("model") if init else None,
+        "claude_code_version": init.get("claude_code_version") if init else None,
+        "loaded": _loaded(init),
+    }
+
+
+def total_stats(runs: List[dict]) -> dict:
+    """The sums over a scenario's runs. `runs_without_usage` says how many runs the sums are missing."""
+    per_model: dict = {}
+    for run in runs:
+        for model, counts in run.get("models", {}).items():
+            per_model.setdefault(model, []).append(counts)
+    total = {key: _sum(r.get(key) for r in runs)
+             for key in ("cost_usd", "turns", "duration_ms", "wall_seconds")}
+    total["tokens"] = _token_sum([r["tokens"] for r in runs if r.get("tokens")])
+    total["models"] = {model: dict(_token_sum(entries), cost_usd=_sum(e["cost_usd"] for e in entries))
+                       for model, entries in per_model.items()}
+    total["runs_without_usage"] = sum(1 for r in runs if r.get("cost_usd") is None or not r.get("tokens"))
+    return total
 
 
 def permission_denials(log: str) -> List[str]:

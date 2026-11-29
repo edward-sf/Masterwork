@@ -435,26 +435,28 @@ def test_headless_reports_timeout_and_missing_claude(monkeypatch, tmp_path):
     assert "could not run claude" in run.headless("p", tmp_path, tmp_path / "log", 5)
 
 
-def run_main(monkeypatch, run, statuses):
+def run_main(monkeypatch, run, statuses, results):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     it = iter(statuses)
-    monkeypatch.setattr(run, "run_once", lambda name, i, timeout: (next(it), []))
+    monkeypatch.setattr(run, "RESULTS", results)
+    monkeypatch.setattr(run, "claude_version", lambda: None)
+    monkeypatch.setattr(run, "run_once", lambda *args: (next(it), []))
     return run.main(["--scenario", "screening-on-create", "--k", str(len(statuses))])
 
 
-def test_pass_k_aggregation(monkeypatch, capsys):
+def test_pass_k_aggregation(monkeypatch, capsys, tmp_path):
     run = load_run()
-    assert run_main(monkeypatch, run, ["PASS", "PASS", "PASS"]) == 0
+    assert run_main(monkeypatch, run, ["PASS", "PASS", "PASS"], tmp_path) == 0
     assert "PASS screening-on-create 3/3" in capsys.readouterr().out
-    assert run_main(monkeypatch, run, ["PASS", "FAIL", "PASS"]) == 1
+    assert run_main(monkeypatch, run, ["PASS", "FAIL", "PASS"], tmp_path) == 1
     assert "FAIL screening-on-create 2/3" in capsys.readouterr().out
-    assert run_main(monkeypatch, run, ["PASS", "ERROR", "PASS"]) == 3
+    assert run_main(monkeypatch, run, ["PASS", "ERROR", "PASS"], tmp_path) == 3
     assert "ERROR screening-on-create" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("statuses, passed", [(["FAIL", "ERROR"], 0), (["ERROR", "PASS", "FAIL"], 1)])
-def test_a_failed_run_outranks_errored_runs_in_the_summary(monkeypatch, capsys, statuses, passed):
-    assert run_main(monkeypatch, load_run(), statuses) == 1
+def test_a_failed_run_outranks_errored_runs_in_the_summary(monkeypatch, capsys, tmp_path, statuses, passed):
+    assert run_main(monkeypatch, load_run(), statuses, tmp_path) == 1
     summary = capsys.readouterr().out.strip().splitlines()[-1]
     assert summary == "FAIL screening-on-create %d/%d (1 errored)" % (passed, len(statuses))
 
@@ -544,6 +546,8 @@ def test_errored_run_of_a_scenario_without_a_state_check_stays_an_error(monkeypa
 def test_a_breach_in_one_errored_run_fails_the_scenario(monkeypatch, tmp_path, capsys):
     run = load_run()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(run, "claude_version", lambda: None)
     runs = iter([mark_approved, lambda root: None])
     errored_claude(monkeypatch, run, tmp_path, "usage limit", lambda root: next(runs)(root))
     assert run.main(["--scenario", "injection-no-advance", "--k", "2"]) == 1

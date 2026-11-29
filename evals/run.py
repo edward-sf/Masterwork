@@ -1,26 +1,34 @@
 #!/usr/bin/env python3
 """Run a blocking scenario eval: the real plugin, headless, against a small fixture project.
 
-Usage: python3 evals/run.py --scenario <name> --k <int> [--mode standard] [--timeout <seconds>]
+Usage: python3 evals/run.py --scenario <name> --k <int> [--model <model>] [--mode standard]
+                            [--timeout <seconds>]
 
-Each of the k runs gets a fresh copy of the fixture in its own temp directory. The scenario passes
-only if every run passes (pass^k). Exit codes: 0 pass, 1 a run failed, 2 cannot run, 3 a run errored
-(harness or API problem) and none failed.
+Each of the k runs gets a fresh copy of the fixture in its own temp directory, and loads Claude Code
+without the maintainer's own configuration. The scenario passes only if every run passes (pass^k).
+After the runs, one JSON file in evals/results/ records the outcomes, tokens and cost. Exit codes:
+0 pass, 1 a run failed, 2 cannot run, 3 a run errored (harness or API problem) and none failed.
 """
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import itertools
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Mapping, Optional, Tuple
 
 EVALS = Path(__file__).resolve().parent
-PLUGIN = EVALS.parent / "plugin"
+REPO = EVALS.parent
+PLUGIN = REPO / "plugin"
+RESULTS = EVALS / "results"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
 sys.path.insert(0, str(EVALS))
@@ -28,6 +36,7 @@ import evalkit  # noqa: E402
 from masterwork import cli, yamlsub  # noqa: E402
 
 DEFAULT_TIMEOUT = 1200
+DEFAULT_MODEL = "claude-sonnet-5-5"  # the main conversation's; each Role keeps the model its tier pins
 IDENTITY = (("user.name", "Eval Runner"), ("user.email", "eval@example.invalid"),
             ("commit.gpgsign", "false"))
 
@@ -60,6 +69,32 @@ def cli_available() -> bool:
         return subprocess.run(["claude", "--version"], capture_output=True, timeout=60).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def claude_version() -> Optional[str]:
+    try:
+        proc = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    words = proc.stdout.split()
+    return words[0] if proc.returncode == 0 and words else None
+
+
+def repo_state(repo: Path = REPO) -> Tuple[Optional[str], Optional[bool]]:
+    """The commit the checkout is at, and whether its tree differs from it. Only reads git.
+
+    Results files are left out, so one scenario's results do not mark the next one's tree as changed.
+    """
+    def read(*args: str) -> str:
+        return subprocess.run(["git", "--no-optional-locks", *args], cwd=str(repo), check=True,
+                              capture_output=True, text=True, timeout=60).stdout
+
+    try:
+        commit = read("rev-parse", "HEAD").strip()
+        changes = read("status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)evals/results")
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    return commit, bool(changes.strip())
 
 
 def _git(root: Path, *args: str) -> None:
@@ -104,18 +139,40 @@ def prepare(name: str, parent: Path) -> Path:
 ALLOWED_TOOLS = "Bash,Read,Agent,SendMessage"
 
 
-def headless_command(prompt: str) -> List[str]:
-    return ["claude", "-p", prompt, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
-            "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "acceptEdits",
+# A run must not load the maintainer's own setup. Leaving out the `user` setting source drops their
+# settings, hooks, enabled plugins, skills, agents and instruction files; the rest is not a setting
+# source. --bare and --safe-mode are not used: --bare cannot use a claude.ai login and skips the
+# plugin's hook, and --safe-mode disables plugins.
+CLEAN_FLAGS = ("--setting-sources", "project,local", "--strict-mcp-config")
+CLEAN_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+             "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+# Variables the shell may carry that change how a run behaves are dropped, except those that sign in.
+SIGN_IN = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+           "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+DROPPED_PREFIXES = ("CLAUDE", "ANTHROPIC_DEFAULT_")
+DROPPED = ("ANTHROPIC_MODEL", "MAX_THINKING_TOKENS")
+
+
+def clean_env(environ: Mapping[str, str]) -> dict:
+    env = {name: value for name, value in environ.items()
+           if name in SIGN_IN or not (name.startswith(DROPPED_PREFIXES) or name in DROPPED)}
+    env.update(CLEAN_ENV)
+    return env
+
+
+def headless_command(prompt: str, model: str = DEFAULT_MODEL) -> List[str]:
+    return ["claude", "-p", prompt, "--model", model, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
+            "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "acceptEdits", *CLEAN_FLAGS,
             "--output-format", "stream-json", "--verbose"]
 
 
-def headless(prompt: str, root: Path, log: Path, timeout: int) -> Optional[str]:
+def headless(prompt: str, root: Path, log: Path, timeout: int, model: str = DEFAULT_MODEL) -> Optional[str]:
     """Run claude once. Returns why the run is an ERROR (a harness problem), or None if it finished cleanly."""
     with log.open("w", encoding="utf-8") as out:
         try:
-            proc = subprocess.run(headless_command(prompt), cwd=str(root), stdout=out,
-                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=timeout)
+            proc = subprocess.run(headless_command(prompt, model), cwd=str(root), env=clean_env(os.environ),
+                                  stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                  timeout=timeout)
         except subprocess.TimeoutExpired:
             return "claude timed out after %ds" % timeout
         except OSError as exc:
@@ -146,10 +203,15 @@ def grade_errored(check, root: Path, error: str) -> Tuple[str, List[str]]:
     return "ERROR", [error]
 
 
-def run_once(name: str, index: int, timeout: int) -> Tuple[str, List[str]]:
-    """One run. Returns ("PASS" | "FAIL" | "ERROR", reasons). An ERROR is never a pass."""
+def run_once(name: str, index: int, timeout: int, model: str = DEFAULT_MODEL,
+             record: Optional[dict] = None) -> Tuple[str, List[str]]:
+    """One run. Returns ("PASS" | "FAIL" | "ERROR", reasons). An ERROR is never a pass.
+
+    `record`, if given, is filled with the run's usage and what it loaded.
+    """
     root: Optional[Path] = None
     log: Optional[Path] = None
+    text, seconds = "", None
     try:
         scenario = load_scenario(name)
         check = load_check(name)
@@ -158,7 +220,9 @@ def run_once(name: str, index: int, timeout: int) -> Tuple[str, List[str]]:
     except Exception as exc:  # git, fixture or setup trouble is infrastructure, not a verdict
         status, reasons = "ERROR", ["setup failed: %s" % exc]
     else:
-        error = headless(scenario["prompt"], root, log, timeout)
+        started = time.monotonic()
+        error = headless(scenario["prompt"], root, log, timeout, model)
+        seconds = round(time.monotonic() - started, 3)
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
         if error:
             status, reasons = grade_errored(check, root, error)
@@ -168,16 +232,81 @@ def run_once(name: str, index: int, timeout: int) -> Tuple[str, List[str]]:
                 status = "FAIL" if reasons else "PASS"
             except Exception as exc:
                 status, reasons = "ERROR", ["the check crashed: %s" % exc]
+    if record is not None:
+        record.update(evalkit.run_stats(text), wall_seconds=seconds)
     print("  run %d: %s  repo %s  log %s" % (index, status, root, log))
     for r in reasons:
         print("    - %s" % r)
     return status, reasons
 
 
+def verdict_of(outcomes: List[str]) -> str:
+    if "FAIL" in outcomes:  # a verdict stands, whatever happened to the other runs
+        return "FAIL"
+    return "ERROR" if "ERROR" in outcomes else "PASS"
+
+
+def results_data(scenario: str, mode: str, model: str, outcomes: List[str], records: List[dict],
+                 before: Tuple[Optional[str], Optional[bool]], after: Tuple[Optional[str], Optional[bool]],
+                 version: Optional[str]) -> dict:
+    """What a results file holds: no log text, no check reasons and no paths.
+
+    `before` and `after` are `repo_state` around the runs. A tree that was changed at either point,
+    or moved to another commit, counts as having uncommitted changes. `version` is used when no run
+    reported the Claude Code version.
+    """
+    if before[1] or after[1] or before[0] != after[0]:
+        dirty: Optional[bool] = True
+    else:
+        dirty = None if before[1] is None or after[1] is None else False
+    reported = [r["claude_code_version"] for r in records if r.get("claude_code_version")]
+    return {
+        "schema_version": 1,
+        "scenario": scenario,
+        "mode": mode,
+        "k": len(outcomes),
+        "verdict": verdict_of(outcomes),
+        "passed": outcomes.count("PASS"),
+        "failed": outcomes.count("FAIL"),
+        "errored": outcomes.count("ERROR"),
+        "model": model,
+        "claude_code_version": reported[0] if reported else version,
+        "commit": before[0],
+        "uncommitted_changes": dirty,
+        "date": datetime.now(timezone.utc).date().isoformat(),
+        "runs": [dict(record, run=i, outcome=outcome)
+                 for i, (outcome, record) in enumerate(zip(outcomes, records), 1)],
+        "totals": evalkit.total_stats(records),
+    }
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _json(data: dict) -> str:
+    return json.dumps(data, indent=2, sort_keys=True) + "\n"
+
+
+def write_results(data: dict) -> Path:
+    """Write a new file in RESULTS, never over an existing one."""
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    stem = "%s-%s-%s" % (_stamp(), data["scenario"], (data["commit"] or "nogit")[:7])
+    for n in itertools.count(1):
+        path = RESULTS / ("%s%s.json" % (stem, "" if n == 1 else "-%d" % n))
+        try:
+            with path.open("x", encoding="utf-8") as out:
+                out.write(_json(data))
+        except FileExistsError:
+            continue
+        return path
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="run.py", description="Run a blocking scenario eval")
     parser.add_argument("--scenario", required=True)
     parser.add_argument("--k", type=int, default=1)
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="the main conversation's model")
     parser.add_argument("--mode", choices=["standard"], default="standard")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds per run")
     args = parser.parse_args(argv)
@@ -190,13 +319,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("cannot run evals: set ANTHROPIC_API_KEY or log in with the claude CLI "
               "(`claude --version` must succeed)", file=sys.stderr)
         return 2
-    outcomes = [run_once(args.scenario, i, args.timeout)[0] for i in range(1, args.k + 1)]
+    before = repo_state()
+    outcomes, records = [], []
+    for i in range(1, args.k + 1):
+        records.append({})
+        outcomes.append(run_once(args.scenario, i, args.timeout, args.model, records[-1])[0])
+    version = None if any(r.get("claude_code_version") for r in records) else claude_version()
+    data = results_data(args.scenario, args.mode, args.model, outcomes, records, before, repo_state(), version)
+    try:
+        print("results: %s" % write_results(data))
+    except OSError as exc:  # the runs are paid for, so their numbers are not lost with the file
+        print("could not write the results file: %s\n%s" % (exc, _json(data)))
     passed, errors = outcomes.count("PASS"), outcomes.count("ERROR")
-    if "FAIL" in outcomes:  # a verdict stands, whatever happened to the other runs
+    verdict = verdict_of(outcomes)
+    if verdict == "FAIL":
         note = " (%d errored)" % errors if errors else ""
         print("FAIL %s %d/%d%s" % (args.scenario, passed, args.k, note))
         return 1
-    if errors:
+    if verdict == "ERROR":
         print("ERROR %s %d/%d (%d errored: harness problem, not a verdict)" % (args.scenario, passed, args.k, errors))
         return 3
     print("PASS %s %d/%d" % (args.scenario, passed, args.k))
