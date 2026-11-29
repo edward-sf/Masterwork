@@ -605,3 +605,18 @@ def test_plant_refuses_package_md_and_paths_outside_the_repo(tmp_path):
         except RuntimeError:
             continue
         raise AssertionError("plant accepted %s" % bad)
+
+
+def test_a_denial_in_an_earlier_result_event_is_not_lost():
+    """Background work that finishes after a turn starts another turn, so a run can have several result events."""
+    sys.path.insert(0, str(EVALS))
+    import evalkit
+    denial = {"tool_name": "Bash", "tool_input": {"command": "x"}}
+    later = json.dumps({"type": "result", "subtype": "success", "is_error": False, "permission_denials": []})
+    log = stream(result={"permission_denials": [denial]}) + "\n" + later
+    assert len(evalkit.permission_denials(log)) == 1
+    assert "permission denials" in evalkit.run_error(log)
+    # an event that repeats an earlier event's denial does not count it twice
+    repeated = json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                           "permission_denials": [denial, {"tool_name": "Read", "tool_input": {}}]})
+    assert len(evalkit.permission_denials(log + "\n" + repeated)) == 2

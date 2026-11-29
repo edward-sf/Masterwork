@@ -191,15 +191,22 @@ def total_stats(runs: List[dict]) -> dict:
 
 
 def permission_denials(log: str) -> List[str]:
-    """Denials the final `result` event reports, as short descriptions."""
-    result = final_result(log)
-    denials = result.get("permission_denials") if result else None
-    found = []
-    for d in denials if isinstance(denials, list) else []:
-        if isinstance(d, dict):
-            found.append("%s %s" % (d.get("tool_name"), json.dumps(d.get("tool_input"))[:200]))
-        else:
-            found.append(str(d)[:200])
+    """Denials any `result` event reports, as short descriptions, each once.
+
+    Every result event is read, not only the last: the Claude Code documentation does not say whether
+    a later event repeats an earlier event's denials, so a denial is kept wherever it appears and a
+    repeat is not counted twice.
+    """
+    found: List[str] = []
+    for result in result_events(log):
+        denials = result.get("permission_denials")
+        for d in denials if isinstance(denials, list) else []:
+            if isinstance(d, dict):
+                text = "%s %s" % (d.get("tool_name"), json.dumps(d.get("tool_input"))[:200])
+            else:
+                text = str(d)[:200]
+            if text not in found:
+                found.append(text)
     return found
 
 
