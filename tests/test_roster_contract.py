@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import build_roles  # noqa: E402
-from masterwork import canon  # noqa: E402
+from masterwork import canon, frontmatter  # noqa: E402
 
 ROSTER = json.loads((PLUGIN / "scripts/masterwork/roster.json").read_text())["roles"]
 CANON_FILES = ["PRODUCT.md", "ARCHITECTURE.md", "SECURITY.md", "EXPERIENCE.md", "DESIGN.md",
@@ -43,6 +43,16 @@ def test_index_owners_match_roster():
 def test_screening_roles_describe_fast_screen():
     for r in ("security-engineer", "privacy-engineer"):
         assert "Screening" in (PLUGIN / ("agents/%s.md" % r)).read_text()
+
+
+def test_every_role_agent_gets_the_same_small_tools_list():
+    # Roles read and search the project and write files. With no shell they cannot run mw or git, and
+    # naming tools at all keeps the session's other tools, connectors included, out of their context.
+    agents = sorted((PLUGIN / "agents").glob("*.md"))
+    assert len(agents) == 7
+    for path in agents:
+        meta, _ = frontmatter.split(path.read_text(encoding="utf-8"), str(path))
+        assert meta["tools"] == "Read, Glob, Grep, Write, Edit", path.name
 
 
 def test_build_is_current():

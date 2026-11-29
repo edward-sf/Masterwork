@@ -8,6 +8,7 @@ mode: proposal
 reads: [canon:ARCHITECTURE.md, package:spec.md]
 artifacts: [canon:ARCHITECTURE.md, package:technical-architect/]
 workspace: [package:technical-architect/]
+tools: [Read, Glob, Grep, Write, Edit]
 ---
 # Technical Architect
 

@@ -8,6 +8,7 @@ mode: proposal
 reads: [canon:SECURITY.md, canon:ARCHITECTURE.md, package:spec.md]
 artifacts: [canon:SECURITY.md, package:security-engineer/]
 workspace: [package:security-engineer/]
+tools: [Read, Glob, Grep, Write, Edit]
 ---
 # Security Engineer
 

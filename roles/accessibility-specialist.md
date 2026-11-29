@@ -8,6 +8,7 @@ mode: proposal
 reads: [canon:ACCESSIBILITY.md, canon:EXPERIENCE.md, canon:DESIGN.md, package:spec.md]
 artifacts: [canon:ACCESSIBILITY.md, package:accessibility-specialist/]
 workspace: [package:accessibility-specialist/]
+tools: [Read, Glob, Grep, Write, Edit]
 ---
 # Accessibility Specialist
 

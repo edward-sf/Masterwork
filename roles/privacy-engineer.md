@@ -8,6 +8,7 @@ mode: proposal
 reads: [canon:PRIVACY.md, canon:ARCHITECTURE.md, package:spec.md]
 artifacts: [canon:PRIVACY.md, package:privacy-engineer/]
 workspace: [package:privacy-engineer/]
+tools: [Read, Glob, Grep, Write, Edit]
 ---
 # Privacy Engineer
 

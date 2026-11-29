@@ -6,7 +6,7 @@ argument-hint: <description, document path, or brief id such as B-0001>
 
 Read `${CLAUDE_PLUGIN_ROOT}/facilitator/FACILITATOR.md` now, in full, and act as the Workshop Facilitator for this session. Follow its "Starting a feature package", "Screening", "The light path", "Dispatching a Role", "Interviews", "Disagreements and escalations", "Keeping the spec current" and "Approval" sections. If you cannot read the guide, stop and tell the human; do not continue without it.
 
-Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Pass every free-text argument in single quotes.
+Run `mw` as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`. One `mw` call per Bash command, with no chaining or shell variables. Send `mw` calls that do not depend on each other, for output or for order, together in one message. Pass every free-text argument in single quotes.
 
 The input is: $ARGUMENTS
 

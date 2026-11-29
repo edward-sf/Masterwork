@@ -8,6 +8,7 @@ mode: proposal
 reads: [canon:EXPERIENCE.md, canon:PRODUCT.md, package:spec.md]
 artifacts: [canon:EXPERIENCE.md, package:experience-designer/]
 workspace: [package:experience-designer/]
+tools: [Read, Glob, Grep, Write, Edit]
 ---
 # Experience Designer
 

@@ -267,6 +267,8 @@ def test_facilitator_command_rules(path):
     # 1. one mw call per Bash command, no chaining, no shell variables
     assert "one `mw` call per bash command" in sec.lower()
     assert "`;`" in sec and "`&&`" in sec and "`|`" in sec and "M=" in sec
+    # ...and calls that need nothing from each other share a message, which saves a round trip
+    assert "Send calls that do not depend on each other, for output or for order, together in one message" in sec
     # 2. the exact form: python3 is its own word, only the path is quoted
     assert 'python3 "' in sec and "separate word" in sec
     # 3. files are written with Write/Edit, never shell redirection or heredocs
@@ -289,6 +291,7 @@ def test_facilitator_command_rules(path):
 _SHELL_VAR = [re.compile(r"""\b\w+=(?:"[^"\n]*|'[^'\n]*|\S*)mw\.py"""),
               re.compile(r'python3\s+"?\$(?!\{CLAUDE_PLUGIN_ROOT\})')]
 MW_ONE_CALL = "One `mw` call per Bash command, with no chaining or shell variables."
+MW_TOGETHER = "Send `mw` calls that do not depend on each other, for output or for order, together in one message."
 
 
 def _mw_form_errors(body):
@@ -330,6 +333,8 @@ def test_skills_show_mw_only_in_the_exact_form(name):
     assert _mw_form_errors(body) == []
     if "mw.py" in body:
         assert MW_ONE_CALL in body
+        # onboarding makes a single call, so it has nothing to send with it
+        assert ("%s %s" % (MW_ONE_CALL, MW_TOGETHER) in body) == (name != "onboarding")
 
 
 # --- the guide ---

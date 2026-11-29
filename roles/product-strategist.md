@@ -8,6 +8,7 @@ mode: interview
 reads: [canon:PRODUCT.md, package:spec.md]
 artifacts: [canon:PRODUCT.md, package:product-strategist/]
 workspace: [package:product-strategist/]
+tools: [Read, Glob, Grep, Write, Edit]
 ---
 # Product Strategist
 

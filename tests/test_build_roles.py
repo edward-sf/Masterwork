@@ -28,6 +28,7 @@ def role(rid, tier="balanced", disciplines=None, drop=None, sections=None, **ove
         "reads": ["canon:PRODUCT.md#audience"],
         "artifacts": ["canon:DESIGN.md"],
         "workspace": [".masterwork/x/"],
+        "tools": ["Read", "Write"],
     }
     meta.update(over)
     if drop:
@@ -50,7 +51,7 @@ def test_build_generates_agent_with_model_and_preamble(tmp_path):
     roles, plugin = setup(tmp_path, role("security-engineer", tier="deep", disciplines=["Security Engineering"]))
     build(roles, plugin)
     meta, body = frontmatter.split((plugin / "agents/security-engineer.md").read_text(), "x")
-    assert meta == {"name": "security-engineer", "description": "d", "model": "opus"}
+    assert meta == {"name": "security-engineer", "description": "d", "model": "opus", "tools": "Read, Write"}
     assert body.startswith("<!-- Generated from roles/security-engineer.md")
     assert "PREAMBLE-MARKER" in body
     assert body.index("PREAMBLE-MARKER") < body.index("## Purpose")
@@ -62,6 +63,21 @@ def test_facilitator_goes_to_facilitator_dir(tmp_path):
     assert (plugin / "facilitator/FACILITATOR.md").exists()
     assert not (plugin / "agents/workshop-facilitator.md").exists()
     assert "workshop-facilitator" in json.loads((plugin / "scripts/masterwork/roster.json").read_text())["roles"]
+
+
+def test_the_facilitator_needs_no_tools_list_and_gets_none(tmp_path):
+    roles, plugin = setup(tmp_path, role("workshop-facilitator", drop="tools"))
+    build(roles, plugin)
+    meta, _ = frontmatter.split((plugin / "facilitator/FACILITATOR.md").read_text(), "x")
+    assert "tools" not in meta
+
+
+@pytest.mark.parametrize("tools", [[], "Read, Write", [""], ["Read, Write"]])
+def test_a_tools_list_must_name_tools_one_by_one(tmp_path, tools):
+    # an agent with no usable list would inherit every tool in the session
+    roles, plugin = setup(tmp_path, role("x", tools=tools))
+    with pytest.raises(RoleError, match="tools"):
+        build(roles, plugin)
 
 
 def test_roster_marks_dangerous(tmp_path):
@@ -81,7 +97,8 @@ def test_zero_roles_builds_empty_roster(tmp_path):
     assert check(roles, plugin) == []
 
 
-@pytest.mark.parametrize("missing", ["name", "description", "half", "disciplines", "tier", "mode", "reads", "artifacts", "workspace"])
+@pytest.mark.parametrize("missing", ["name", "description", "half", "disciplines", "tier", "mode", "reads", "artifacts", "workspace",
+                                     "tools"])
 def test_missing_attribute_rejected(tmp_path, missing):
     roles, plugin = setup(tmp_path, role("x", drop=missing))
     with pytest.raises(RoleError, match=missing):

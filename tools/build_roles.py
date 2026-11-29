@@ -71,6 +71,13 @@ def _validate(path: Path, meta: dict, body: str, tiers: Dict[str, str]) -> None:
             raise RoleError(path, "attribute '%s' must be a list of strings" % attr)
     if not meta["disciplines"]:
         raise RoleError(path, "attribute 'disciplines' needs at least one discipline")
+    if path.stem != FACILITATOR:  # the Facilitator is the main conversation, which no list limits
+        if "tools" not in meta:
+            raise RoleError(path, "missing attribute 'tools': an agent without one inherits every tool")
+        tools = meta["tools"]
+        if (not isinstance(tools, list) or not tools
+                or not all(isinstance(t, str) and t.strip() and "," not in t for t in tools)):
+            raise RoleError(path, "attribute 'tools' must be a list that names at least one tool, one per item")
     if meta["half"] not in HALVES:
         raise RoleError(path, "attribute 'half' must be one of %s, not %r" % ("|".join(HALVES), meta["half"]))
     if meta["mode"] not in MODES:
@@ -101,6 +108,8 @@ def _is_dangerous(disciplines: List[str]) -> bool:
 def _render(rid: str, meta: dict, body: str, preamble: str, tiers: Dict[str, str]) -> str:
     header = "<!-- Generated from roles/%s.md by tools/build_roles.py. Do not edit. -->" % rid
     out_meta = {"name": rid, "description": meta["description"], "model": tiers[meta["tier"]]}
+    if rid != FACILITATOR:
+        out_meta["tools"] = ", ".join(meta["tools"])
     text = "%s\n\n%s\n\n%s\n" % (header, preamble.strip(), body.strip())
     return frontmatter.join(out_meta, text)
 
