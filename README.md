@@ -11,7 +11,7 @@ You need Claude Code, and Python 3.9 or later on your path as `python3`. Git is 
 Inside Claude Code:
 
 ```
-/plugin marketplace add edward-sf/Workshop
+/plugin marketplace add edward-sf/Masterwork
 /plugin install masterwork@masterwork
 ```
 
