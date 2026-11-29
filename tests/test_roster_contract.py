@@ -157,6 +157,16 @@ def test_preamble_forbids_changing_git():
     assert "never run a git command that changes anything" in PREAMBLE
 
 
+def test_preamble_says_what_to_do_about_something_out_of_reach():
+    rules = _section(PREAMBLE, "Rules, with their reasons")
+    for text in ("A subagent has no shell, web access or connectors.",
+                 "say what you need and what decision depends on it",
+                 "among the questions in your return message or review report (in a screening return, in the note)",
+                 "Don't guess, and don't present something you remember as checked",
+                 "If you go on with an assumption, mark it as unchecked."):
+        assert text in rules, text
+
+
 def test_each_role_works_in_its_own_package_folder():
     for role in ROSTER:
         text = (ROOT / "roles" / ("%s.md" % role)).read_text(encoding="utf-8")

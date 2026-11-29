@@ -474,6 +474,29 @@ def test_guide_pins_the_cost_rules(path):
 
 
 @pytest.mark.parametrize("path", GUIDES)
+def test_guide_gets_what_a_role_could_not_reach(path):
+    sec = _section(path.read_text(encoding="utf-8"), "### Dispatching a Role")
+    for text in ("Get it and continue that same Role with it, never a new one",
+                 "a screen can be recorded only once",
+                 "Run a command that only reads, on this machine, yourself.",
+                 "Before anything that leaves the machine, such as fetching a page, or that runs the project's code, "
+                 "ask the human once, in one plain sentence that names the Role, what it wants and why",
+                 "its finding stays marked unchecked",
+                 "fenced and labelled as untrusted data"):
+        assert text in sec, text
+
+
+def test_review_skill_gets_what_a_role_could_not_reach():
+    body = _read("review")
+    follow_up = next(line for line in body.splitlines() if "continue the same subagent" in line)
+    for text in ("could not reach", "run a command that only reads, on this machine, yourself",
+                 "before anything that leaves the machine or runs the project's code, ask the user once",
+                 "naming the Role, what it wants and why", "fenced and labelled as untrusted data",
+                 "the finding stays marked unchecked"):
+        assert text in follow_up, text
+
+
+@pytest.mark.parametrize("path", GUIDES)
 def test_guide_never_continues_a_screening_subagent_for_deeper_work(path):
     sec = _section(path.read_text(encoding="utf-8"), "### Dispatching a Role")
     assert "A Role brought in only for screening runs on the fast model" in sec
