@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+The plan changed on 2026-11-28. What the plugin does changed in three small ways, listed under Roles and cost.
+
+### Plan
+
+- 1.0 is the main pipeline: expert review and proposal in the Workshop, and a Factory that builds what was shaped.
+- The releases are reordered. 0.2 is the Factory core, with the Standard format only. 0.3 adds the bug-fix and new-project paths, the Test-first format, a setup check, configuration, and economy mode. 0.4 adds the remaining formats.
+- The Factory will build in the user's working tree, one task at a time, and change nothing in git.
+- Git support and platform adapters, GitHub first, move out of v1 to a later major release after 1.0.
+
+### Evidence
+
+- A release now closes only when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 is not closed: see Evals under 0.1.0.
+- The scorecard gains two measures: blocking evals, and whether shaping pays.
+- The brief sets out a shaping comparison: the same changes built unshaped, on the light path and with the full team, against acceptance tests kept from the agents. It has not run.
+
+### Documents
+
+- The brief states what the author's portfolio needs from the plugin, and describes the evals as the repository's own runner performs them.
+- Both READMEs carry the plan.
+
+### Roles and cost
+
+- Each Role has a fixed list of tools: Read, Glob, Grep, Write and Edit. A Role no longer inherits every tool in the session, so it has no shell, web access or connectors.
+- `mw` calls that do not depend on each other are sent together in one message. Each call is still its own command.
+- Checked with two live calls: a Role has exactly those five tools, can search the project, and returns its report. It started at about 11,000 tokens in the eval runner's clean configuration, against about 38,000 in the hand trials, which ran in the author's own setup with every tool inherited. The two differences were not separated, so the saving from the tools list alone is not known.
+- The change to `mw` calls has not been measured.
+- A Role that needs something it cannot reach now says so, and does not guess. The Facilitator, or the main conversation in a one-Role review, gets it for the same Role, asking you first before anything leaves the machine or runs the project's code. These are instructions, and have not been measured with a live run.
+
+### Eval runner
+
+- `--model` chooses the main conversation's model. The default is `claude-sonnet-5-5`.
+- A run leaves out the maintainer's own Claude Code settings, hooks, plugins, instruction files, memory and connectors.
+- After a scenario's runs, a results file in `evals/results/` records the outcomes, tokens, cost, turns, duration, model, Claude Code version and commit.
+- A permission denial reported by any of a run's result events marks the run as an error. Before, only the last event was read.
+- The results files passed a privacy review by Masterwork's own Privacy Engineer, with three changes. A results file names only Masterwork and Claude Code's built-in plugins, and counts any other plugin or connector. Its file name carries the date and not the time of day. Before it is written, the runner looks through it for the home folder path and the git name and email of the person running the evals, and writes nothing to `evals/results/` if one is there.
+- Measured: one trivial call, to read the result event and see what the clean configuration loads. No blocking scenario has run with these changes.
+
 ## 0.1.0 - 2026-11-27
 
 Workshop core: ask an expert Role for a review, or shape a change with the Roles, build it with your own tools, and finish it. Local only, no network calls.

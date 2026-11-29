@@ -4,6 +4,10 @@ Masterwork is a Claude Code plugin that works as an Agentic Workshop and Factory
 
 Version 0.1 provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` script that keeps the state of your work, the commands below, and the one hook described below. There is no Factory yet: you build with your own tools.
 
+## What comes next
+
+Masterwork 1.0 is two things: expert review and proposal, which this version provides, and a Factory that builds what was shaped, which starts in 0.2. The Factory will build in your working tree and, like the rest of Masterwork, change nothing in git. Git support, and adapters for platforms such as GitHub, are planned for a later major release after 1.0. The plan by release is in the README of the plugin's repository.
+
 ## Quick start
 
 You need Claude Code, and Python 3.9 or later on your path as `python3`. Git is optional: Masterwork reads a repository where there is one.
@@ -48,7 +52,7 @@ There is no setup command. Masterwork's project documents appear the first time 
 
 ## Disclosures
 
-Masterwork makes no network calls in 0.1. It handles no credentials. The commands and Roles run inside your Claude Code session, so what they read is handled like anything else in that session.
+Masterwork itself makes no network calls in 0.1. It handles no credentials. The commands and Roles run inside your Claude Code session, so what they read is handled like anything else in that session. Roles have no web access. When one needs a page from outside, the Facilitator (in a one-Role review, your main conversation) is told to ask you before fetching it. That is an instruction: no code checks it.
 
 ### What Masterwork writes
 
@@ -57,7 +61,9 @@ Masterwork makes no network calls in 0.1. It handles no credentials. The command
 - `~/.masterwork/onboarded`, the tour marker, outside your project.
 - Python may also save its usual bytecode cache of the plugin's scripts.
 
-Masterwork never changes git. It runs no git command that changes anything, never edits your project's `.gitignore`, and writes no file of its own inside `.git/`. Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files` only, and refuses any other command before git is started. The Roles and the Facilitator may read git too, and are told never to change it. It also works in a folder that is not a git repository.
+Masterwork never changes git. It runs no git command that changes anything, never edits your project's `.gitignore`, and writes no file of its own inside `.git/`. Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files` only, and refuses any other command before git is started. The Facilitator may read git too, and is told never to change it. It also works in a folder that is not a git repository.
+
+Each Role subagent has a fixed list of tools: Read, Glob, Grep, Write and Edit. It has no shell, so it runs no command, `git` included, and it has no web access or connectors. The list does not limit which files it can read or write.
 
 Roles are told to write secrets, exploit detail and known unfixed weaknesses only under `.masterwork/`, to say where, and to keep them out of anything that finishing copies into your project. They are told never to copy personal data into any file, `.masterwork/` included: they describe it and say where it is.
 

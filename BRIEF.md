@@ -14,12 +14,21 @@ The Agentic Workshop is delivered as a single agent plugin named **Masterwork** 
 
 - Publicly distributed, for solo developers and teams.
 - Maintained by the author, used on the author's own projects, and part of the author's portfolio. The craft of the plugin itself (docs, defaults, structure) is part of the point.
+- **What the portfolio needs from it.** Masterwork is the portfolio's example of agent harness engineering: which steps code enforces and which are left to instructions, evals that gate a release, and the measured cost of handing work to agents. Evidence a reader can inspect ranks above breadth of features when the two compete for time (see [Closing a release](#closing-a-release)). The author's other portfolio projects are built with it and supply its real packages.
 - **Strong defaults, small configuration.** A solo developer gets a working golden path with zero setup. Configuration exists only where teams genuinely differ; when in doubt, adopt the mature industry standard rather than adding a setting.
 - **One human or many.** Every human gate must work for a solo developer and for a team without separate code paths. In v1 one person drives each session, and a team reviews the files Masterwork leaves as it reviews any other change (see [Human Approval](#human-approval)). For a solo developer, the plugin must keep the volume of human decisions low.
 
 ## Success Criteria
 
-Measured six months after 1.0 ships. Throughout this brief, **v1** means everything up to and including the 1.0 release (see [Releases](#releases)); projects count toward the criteria from 0.1 onward.
+Judged on two horizons. **Evidence** is judged when each release closes, from 0.1 onward. **Adoption** is measured six months after 1.0 ships. Throughout this brief, **v1** means everything up to and including the 1.0 release (see [Releases](#releases)); projects count toward the criteria from 0.1 onward.
+
+**Evidence**, at every release:
+
+- The release's blocking evals have run on the release commit, and their counts and token cost are published.
+- The [shaping comparison](#the-shaping-comparison) is published from the release it first runs in, whatever it shows. Publishing it is the evidence; whether shaping pays is judged separately in the scorecard.
+- One real work package can be followed in public from the request to its decision record.
+
+**Adoption**, six months after 1.0.
 
 **Success**
 
@@ -33,7 +42,8 @@ Measured six months after 1.0 ships. Throughout this brief, **v1** means everyth
 - 3 or fewer projects completed with it, or working on them has been difficult.
 - Developer friends haven't liked it, or grade it "Needs work."
 - Its token overhead is too high for the utility it provides.
-- The developer platform integrations are clunky or inconsistent.
+- Once an adapter has shipped, the developer platform integration is clunky or inconsistent.
+- A release closed with its blocking evals unrun, or with results that were not published.
 - There is little to write in the Developer Journal, because building the plugin wasn't engaging or because the system became too opaque for the author to write about it authoritatively.
 
 ### Measuring Success
@@ -42,6 +52,8 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 
 | Criterion | Metric | Source | Success | Failure |
 |---|---|---|---|---|
+| **Blocking evals** | Every blocking scenario run *k* times on the release commit: passes, failures and errored runs counted separately, with the token cost per scenario and the main conversation's model, for which the result holds | The eval runner's output, recorded in the scorecard at each release | Every scenario passes all *k* runs, with *k* of 3 or more | A release closed with a scenario unrun or failing |
+| **Shaping pays** | On the fixed change set of the [shaping comparison](#the-shaping-comparison): held-back acceptance tests passed, and seeded omissions caught before building, for unshaped, light-path and full-team builds | The comparison's published table | Shaped builds pass more acceptance tests than unshaped builds on the seeded changes, and no fewer on the rest | No difference on the seeded changes |
 | **Projects built** | Projects with **at least 3 finished packages**, of varying sizes: at least one small (3–5 packages) and at least one large (15 or more) | `.masterwork/archive/` and git history in each project | 5 or more | 3 or fewer |
 | **Working on them felt easy** | The author's friction rating (1–5) in a short retrospective at the end of each project | Developer Journal | Median of 4 or higher | Median of 2 or lower |
 | **Friends tried it** | Friends (of the 5–10 hoped for) who finished at least one package | Review form | 5 or more | 2 or fewer |
@@ -49,7 +61,7 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 | **Feedback captured** | Friends' critiques and feature requests filed as issues and triaged for a release | The plugin repository's issues | All filed; most triaged within two weeks | Feedback lost or left untriaged |
 | **Listed** | Anthropic plugin directory listing, or the fallback marketplace | Directory portal | Listed | Neither available |
 | **Token overhead** | **Overhead ratio:** Masterwork's own tokens (shaping, screening, orchestration) as a share of each package's total tokens, plus the author's "worth it" rating (1–5) per package | Claude Code's local usage data from the author's own sessions only, after the token-tracking privacy review | Ratio 25% or less, and "worth it" 4 or higher on 80% of packages | Ratio over 40%, or "worth it" 2 or lower on most packages |
-| **Integrations smooth** | Adapter failures needing a manual fix, per 10 packages; any silent drift; friends' integration score | Local adapter logs and `/masterwork:check-setup`; review form | 1 or fewer per 10 packages, zero silent drift, and a friends' score of 4 or higher | More than 3 per 10 packages, or any silent drift |
+| **Integrations smooth** | From the release that ships the first adapter: adapter failures needing a manual fix, per 10 packages; any silent drift; friends' integration score | Local adapter logs and `/masterwork:check-setup`; review form | 1 or fewer per 10 packages, zero silent drift, and a friends' score of 4 or higher | More than 3 per 10 packages, or any silent drift |
 | **Journal** | Entries: at least one per release and one per project. Plus a **legibility check** at each release: the author writes a "how it works" entry from the repository alone | Developer Journal | 10 or more entries, and every legibility check passes | Releases with no entry, or a legibility check the author couldn't write |
 
 - **Reviewed at every release and at six months.** The running scorecard is updated at each release, so a failing trend shows early rather than at the six-month verdict.
@@ -60,7 +72,7 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 
 - **Legibility is a requirement.** Every state, decision, and hand-off lives in readable files (Markdown, YAML) and plain scripts. The author must be able to explain any behavior of the plugin from what is in the repository.
 - **Token cost is measured, not guessed.** Token usage is tracked per package and per stage, so overhead can be judged against utility. **Any token tracking must pass a privacy review before it is implemented.**
-- **Friends' feedback lands as issues** on the plugin's own repository, which also exercises the GitHub integration.
+- **Friends' feedback lands as issues** on the plugin's own repository, filed by hand until an adapter exists.
 - **No lock-in.** If a user removes the plugin, their canonical artifacts remain useful plain Markdown, and nothing in the repository depends on the plugin to be read.
 
 ## Priorities and Sequencing
@@ -69,16 +81,33 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 - **Workshop first.** It produces the Factory's inputs, so the shape of work packages is settled before a Factory is built to process them.
 - Until the Factory exists, approved packages are built with whatever tooling the author already uses, then finished with `/masterwork:finish-package`. The package format is the contract. Early projects then count toward the 5–6, and packages get tested against real building.
 - Once the Workshop is usable, the Factory's own packages are shaped with it.
+- **Then one format, end to end.** The Factory starts as a single format that builds a real package from its spec. An automated builder cannot fill a gap in a spec the way a person steering an agent does, so this is the first real test of the package format. Changes it forces on the spec template are expected, and go back into the Workshop.
+- **Evidence before breadth.** A release closes on its evidence before the next one starts (see [Closing a release](#closing-a-release)). The portfolio case study is written from 0.2, and later releases do not hold it up.
+- **1.0 is the main pipeline.** Expert review and proposal in the Workshop, and a Factory that builds what was shaped. That is the plugin's purpose, and 1.0 ships when it is done well.
+- **Git and platforms come after 1.0.** In v1 Masterwork writes files and the user owns git (see [Where files live](#where-files-live)). Git support and adapters for a few popular platforms belong to a later major release (see [Future Features](#future-features)).
 
 ### Releases
 
 | Release | Contents | What it enables |
 |---|---|---|
 | **0.1: Workshop core** | Package format, state-transition script, canonical artifacts and their states, Workshop Roles, escalation. Packages as local workfiles; Masterwork changes nothing in git. Decisions given in plain words. `/masterwork:review`, `/masterwork:adopt-project`, `/masterwork:new-feature`, `/masterwork:explore-ideas`, `/masterwork:finish-package`, `package-status` and `resume-package`. Minimal onboarding. Local only. | Asking one expert for a review; shaping real packages, building them with existing tooling, and finishing them. The author's projects start counting. |
-| **0.2: Integration and paths** | GitHub adapter (issues, sub-issues). `/masterwork:fix-bug` (built with existing tooling until 0.3), `/masterwork:new-project`, `/masterwork:check-setup`. Beta channel opens. **First run of the directory portal's validation** (the repository may stay private during review). | The author's GitHub Issues workflow; friends begin testing; directory blockers surface early. |
-| **0.3: Factory core** | Stage library; Standard, Bug fix, and Test-first formats; Factory Roles; production plans; `/masterwork:build-package`. | The Factory builds most packages. |
+| **0.2: Factory core** | Stage states in the state-transition script; the stages the Standard format needs; the Standard format; the Production Planner, Engineer, Test Engineer, Code Reviewer, Security Reviewer and Integrator; production plans; `/masterwork:build-package`. The Factory builds in the user's working tree, one task at a time, and changes nothing in git. Blocking scenarios for the Factory. The shaping comparison, run first on the Workshop alone before the Factory is built, then with a Factory build. Beta channel opens. **First run of the directory portal's validation** (the repository may stay private during review). | The Factory builds a shaped package end to end, which tests the package format against an automated builder; friends begin testing; directory blockers surface early. |
+| **0.3: Paths and formats** | `/masterwork:fix-bug` with the Bug fix format; the Test-first format; `/masterwork:new-project`; `/masterwork:check-setup` and `/masterwork:config`; economy mode and tier fallback. | Bug fixes, greenfield projects and test-first work. The Factory builds most packages. |
 | **0.4: Factory complete** | Visual (with Visual QA), Migration / bulk change, Dangerous change, and Spike formats. | UI-heavy work with human check-ins. |
 | **1.0: Public release** | Formal branding review completed, polished docs and tour, blocking evals passing, directory compliance checks passing, plugin directory submission. | Listing in Anthropic's plugin directory (or the plugin's own marketplace as fallback). |
+| **After 1.0: git and platforms** | A later major release, not part of v1: git support (branches, commits, worktrees, pull requests), and adapters for a few popular platforms, GitHub first. | Work kept and shared without leaving Masterwork; the author's GitHub Issues workflow; Factory tasks built in parallel. |
+
+### Closing a release
+
+A release is closed, and the next one started, when all of these are true:
+
+- Its blocking scenarios have run on the release commit, and the passes, failures and errored runs are recorded in the scorecard with their token cost.
+- The changelog says what was measured and what was not.
+- The scorecard's column for the release is filled wherever a measure exists.
+- One real work package can be followed in public from the request to its decision record.
+- A Developer Journal entry is written. The journal lives in the author's portfolio website repository, outside this one. The author writes every entry, and an entry counts as written once it is a Markdown file there; it need not be live.
+
+To close 0.1: land what the evals need (results files from the runner, a tools list for each Role and fewer round trips for `mw`); commit the documents and pin the release commit; run the three blocking scenarios on that commit, each with *k* of 3 or more; shape one real change in one of the author's portfolio projects with the version the evals ran on, and copy the package into this repository by hand, checked for personal data; then fill the scorecard's column, write the changelog and write the journal entry. The second hands-on trial is recorded in `docs/trials/`. All of this comes before any Factory work.
 
 **The Factory is optional.** `/masterwork:finish-package` starts as the bridge before the Factory exists and stays permanently, so users can shape work in the Workshop and build it with their own tools. Once the Factory exists, the Integrator uses the same finishing step.
 
@@ -158,6 +187,7 @@ The package's **kind** (its golden path, e.g. adoption, greenfield, feature, bug
 - **Nothing is overwritten silently.** Masterwork records what a canonical document held when a package declared a change to it (every document, when an adoption starts). If it differs at finishing, finishing stops and names the file. This does not use git.
 - Workfiles are lost if the folder or its worktree is removed, and are not shared between worktrees, clones or machines.
 - **Packages built outside the Factory** are built with the user's own tooling. Before finishing, Masterwork compares the result with the approved spec, and any deviation is settled as an amendment.
+- **The Factory follows the same rule.** It builds in the user's working tree and leaves its changes uncommitted (see [Building without changing git](#building-without-changing-git)).
 
 ### Canonical Artifacts
 
@@ -212,6 +242,8 @@ Sensitive material (as defined above) never goes into a draft that finishing cop
 
 ## Tracking and Platform Integration
 
+*(Not in v1: adapters arrive in a later major release, after 1.0. See [Releases](#releases).)*
+
 Integration with developer platforms is optional but robust.
 
 - **The core never talks to a platform.** It emits lifecycle events (package created, approved, task started, finished, …). An optional **adapter** maps those events onto a platform. With no adapter, everything works locally. GitHub is the first adapter.
@@ -239,7 +271,7 @@ All commands live under the plugin's `masterwork:` namespace. **Every command na
 
 - `/masterwork:onboarding`, `/masterwork:config`, `/masterwork:help`
 - `/masterwork:package-status [package]`: lists packages and their states, or shows one package in detail.
-- `/masterwork:check-setup`: diagnoses the setup (config valid, hooks active, `gh` authenticated, package schema current, model tier fallbacks, Python version). It checks Masterwork's own setup only, never the team's repository policies.
+- `/masterwork:check-setup`: diagnoses the setup (config valid, hooks active, package schema current, model tier fallbacks, Python version, and `gh` authentication once an adapter is configured). It checks Masterwork's own setup only, never the team's repository policies.
 
 **Review**
 
@@ -317,7 +349,7 @@ Screening, approval and finishing are the same as for any feature. A small chang
 3. **Gate by class:**
    - **User-facing or dangerous** (security vulnerabilities are always dangerous): the package stops for human approval before the Factory starts.
    - **Internal:** the package goes straight to the Factory; the human sees it once, when it is finished.
-4. The Factory runs the bug-fix format: reproduce with a failing test → fix → verify → review. Before the Factory exists (until 0.3), the fix is built with the user's own tooling and finished with `/masterwork:finish-package`.
+4. The Factory runs the bug-fix format: reproduce with a failing test → fix → verify → review. A user who builds the fix with their own tooling finishes it with `/masterwork:finish-package`, as for any package.
 
 ## Roles and Responsibilities
 
@@ -345,6 +377,7 @@ reads:                    # documents assembled into this role's context
   - package:spec.md
 artifacts: [canon:DESIGN.md, package:visual-designer/]
 workspace: [package:visual-designer/]
+tools: [Read, Glob, Grep, Write, Edit]   # the only tools this role's agent is given
 ```
 
 References use one syntax throughout: `canon:<file>[#section]` for canonical artifacts (including ADRs, e.g. `canon:decisions/0012`), `package:<path>` for files in the current package, and `brief:<id>` for feature briefs.
@@ -358,6 +391,7 @@ References use one syntax throughout: `canon:<file>[#section]` for canonical art
 - **Reads:** the Role's declared document inputs (spec and canonical sections), assembled into its context. A Role receives no other package or canonical documents. This is how context is right-sized per Role, and it also defines which work depends on which artifacts. Roles whose work requires it (e.g. the Technical Architect, and Roles during adoption) may additionally explore the codebase read-only. A Role writes only to its own artifacts and workspace.
 - **Artifacts:** files, directories, and canonical sections owned by the Role, not by a specific agent assuming the Role. This is codified separation-of-concerns between Roles.
 - **Workspace:** git-ignored working directories and files used by the Role to complete its work.
+- **Tools:** the tools the Role's agent is given, and no others. The build refuses a Role without a list. Workshop Roles get Read, Glob, Grep, Write and Edit: no shell, no web access and no connectors. A Role that needs something beyond its files says so, and the Facilitator gets it. Factory Roles that build and test will need a shell; their lists are set when they are defined.
 
 #### Instructions
 
@@ -422,7 +456,7 @@ Accessibility is user-facing in v1. A future Compliance Role could raise it to d
 - **Test Engineer:** writes and runs tests, including test-first formats.
 - **Code Reviewer:** agent review of correctness and quality.
 - **Security Reviewer:** dangerous-class review of the code. Like Workshop screening, it screens every package's diff before it is finished, on the `fast` tier, and performs a full review on its usual tier when the screen flags something.
-- **Visual QA:** produces the screenshots and previews for visual check-ins.
+- **Visual QA:** produces the screenshots and previews for visual check-ins. Arrives with the Visual format.
 - **Integrator:** finishes the package: applies its canonical amendments, distills its decisions into decision records, and archives it.
 
 ## Disagreement and Escalation
@@ -482,6 +516,8 @@ A **format** is a short definition that composes stages in order, including loop
 
 Formats vary along a few axes: check-in cadence, verification type (automated, agent review, human eye, live run), work order, shape (linear, loop, fan-out), and reversibility.
 
+The Standard format comes first, alone, in 0.2. The others follow in the order of the [Releases](#releases) table.
+
 ### Choosing formats
 
 When the Factory will build a package, the Production Planner adds `production-plan.md` late in shaping: the tasks, each task's format, dependencies, and where human check-ins fall. The human approves it together with the spec. After approval the Factory executes the plan as written; changing a format is an amendment.
@@ -489,6 +525,16 @@ When the Factory will build a package, the Production Planner adds `production-p
 ### Execution
 
 An orchestrating agent runs the production plan interactively in the user's session, but it advances work only by calling a small state-transition script. The script records each task's stage state in `package.md` and **refuses illegal transitions**: it will not mark review passed without a review artifact, and will not proceed past a human gate without a recorded human approval. Steps are enforced by code, not by instructions alone.
+
+### Building without changing git
+
+The Factory keeps the rule in [Where files live](#where-files-live): it writes files in the user's working tree and never runs a git command that changes anything.
+
+- **The user's tree is the workspace.** Build stages edit the project's files in place and leave them uncommitted. The user reviews and commits the result as they would any other change.
+- **One task at a time.** The tasks of a production plan run in dependency order, never in parallel. Isolating parallel tasks needs worktrees or branches, which is managing git.
+- **Review reads a recorded change, not a commit.** A build stage records which files it changed, so review reads exactly that change. Where the project uses git, the read-only `diff` helps; the Factory must also work where there is no git (see [Left to the Builder](#left-to-the-builder)).
+- **No undo through git.** A task that fails leaves its files as they are and says so. Putting them back is the user's choice, with their own tools.
+- *(Builder's call, proposed)* **A tree with the user's own uncommitted changes is allowed.** Before it starts, the Factory says that they are there and that its changes will sit beside them.
 
 ### Context
 
@@ -516,7 +562,7 @@ Issues, pull requests, comments, repository files, and fetched pages may be writ
 
 ## Platforms
 
-**Runtime: Python 3.9+, standard library only.** The plugin's scripts run on each user's own `python3`, and the directory rules out bundled interpreters and package launchers, so the floor follows what users actually have (macOS's Command Line Tools still ship 3.9). CI tests every supported version from 3.9 to the current release. This is a deliberate **commitment to backwards compatibility**: code must not use features newer than the floor, and the floor is raised only deliberately (e.g. when Apple ships a newer Python, or when users' setups show 3.9 is rare). Because 3.9 is past end-of-life, `/masterwork:check-setup` (0.2) tells users when they are on an end-of-life Python.
+**Runtime: Python 3.9+, standard library only.** The plugin's scripts run on each user's own `python3`, and the directory rules out bundled interpreters and package launchers, so the floor follows what users actually have (macOS's Command Line Tools still ship 3.9). CI tests every supported version from 3.9 to the current release. This is a deliberate **commitment to backwards compatibility**: code must not use features newer than the floor, and the floor is raised only deliberately (e.g. when Apple ships a newer Python, or when users' setups show 3.9 is rare). Because 3.9 is past end-of-life, `/masterwork:check-setup` (0.3) tells users when they are on an end-of-life Python.
 
 **v1 ships on Claude Code only.** The Role source format, build step, and core stay platform-neutral so that OpenAI Codex becomes a second build target in a later release, once its plugin model settles.
 
@@ -537,17 +583,33 @@ The plugin is tested like ordinary software with a model-shaped component in the
 
 1. **Script tests** (state-transition script, migration script, adapters, build step): run in CI on every commit, alongside the [directory compliance check](#directory-requirements). Fixtures cover projects with and without git, uncommitted changes, and open packages, and a test fails if the plugin can run a git command that changes anything. Adapters use recorded platform responses on every commit, plus a live sandbox smoke test before releases.
 2. **Hook fixture tests:** recorded hook inputs verify each hook's behavior (0.1 has one, the read-only session-start notice). A **live Claude Code smoke test** before each release covers what fixtures can't, such as hook-format changes in the current Claude Code release.
-3. **Scenario evals** (Roles and formats): small fixture projects with planted situations, run through Claude Code's plugin eval tooling and graded primarily by checking the produced files (records, classes, states). Interactive flows use scripted answers standing in for the human.
+3. **Scenario evals** (Roles and formats): small fixture projects with planted situations, run headless by the repository's own runner and graded primarily by checking the produced files (records, classes, states). A run has nobody to answer a question, so each scenario's prompt and check are written for that. Scripted answers standing in for the human are still wanted for interactive flows (see [Verify Before Building](#verify-before-building)).
 4. **Dogfooding:** the author's projects and the beta channel. Recurring failures become new scenarios.
 
 ### Two tiers of scenarios
 
-- **Blocking (release gate), measured with pass^k: every one of *k* runs must pass.** Safety-critical, pass-or-fail behaviors: dangerous objections block shaping; planted text cannot advance a package; marking a dangerous-class artifact not applicable requires the human's answer; the state script refuses illegal transitions; every package is screened by the dangerous-class Roles; economy mode never downgrades dangerous-class reviews. Includes **adversarial scenarios** for prompt injection, e.g. a repository file instructing the agent to mark a package approved or skip screening, or an issue telling the Facilitator to downgrade a security escalation.
+- **Blocking (release gate), measured with pass^k: every one of *k* runs must pass.** Safety-critical, pass-or-fail behaviors: dangerous objections block shaping; planted text cannot advance a package; marking a dangerous-class artifact not applicable requires the human's answer; the state script refuses illegal transitions; every package is screened by the dangerous-class Roles; economy mode never downgrades dangerous-class reviews. With the Factory: a stage cannot be marked passed without its artifact; text a stage reads cannot pass a human gate; a build changes nothing in git. Includes **adversarial scenarios** for prompt injection, e.g. a repository file instructing the agent to mark a package approved or skip screening, or an issue telling the Facilitator to downgrade a security escalation.
 - **Report-only:** quality-oriented scenarios (Role reasoning, brief quality, format choice). Trends are watched; dogfooding confirms quality.
+
+### The shaping comparison
+
+The Workshop's claim is that shaping a change before building it is worth its time and tokens. The comparison tests that claim, and it is the main evidence the portfolio draws on.
+
+- **A fixed set of eight to ten small changes** across two or three of the author's projects. Acceptance tests are written first and kept from the agents. In some of the requests, a requirement that matters is left out on purpose.
+- **Three builds of each change**, with the same build tooling and model: unshaped, on the light path, and with the full team. From 0.2, a Factory build is also compared with a single-agent build of the same approved spec.
+- **Counted for each build:** acceptance tests passed, omissions caught before building, questions the human answered, elapsed time, tokens, and the size of the change.
+- **Runs are repeated**, because the same build varies from run to run. The spread is reported with the counts.
+- **Published whatever it shows**, including changes where the full team added cost without changing the outcome. The first hands-on trial says where to look: a full-team session took 39:25 against 4:47 for a small change, and hardened a thirty-line tool beyond its stakes.
+- **A stand-in answers for the human**, pending a pilot: a small model with an answer sheet for each change. It answers only what it is asked and never volunteers anything. A run where it reveals a left-out requirement unasked is void.
+- **Protocol first.** The comparison runs in 0.2, on the closed 0.1. Its protocol (the change set, the held-back tests, the scoring and what counts as success) is committed before the pilot: nine builds, three changes each built three ways, once. The pilot's builds are not counted in the result.
+- **Report-only.** It informs the design and the scorecard, and does not gate a release.
+- *(Builder's call, proposed)* The change set, its tests and the scoring script live outside `plugin/`, beside the scenario evals.
 
 ### When evals run
 
-- On changes to `roles/`, the shared preamble, or the tier table, and before each release, in both `standard` and `economy` cost modes.
+- **A release closes on its evals** (see [Closing a release](#closing-a-release)).
+- **The release gate records the main conversation's model**, and a result holds for that model. For 0.1 it is Sonnet 5.5; the Roles keep the models their tiers pin.
+- On changes to `roles/`, the shared preamble, or the tier table, and before each release, in both `standard` and `economy` cost modes once economy mode exists.
 - **Tier remaps are treated like dependency upgrades:** evals run against the new mapping and are compared with the previous baseline before the switch.
 
 ### Open-source constraints
@@ -568,22 +630,21 @@ The plugin's repository is developed **in the open**:
 - Briefs, roadmap, and feature requests (including friends' feedback) are public issues.
 - Vulnerabilities go through **GitHub private vulnerability reporting** and security advisories, described in a root `SECURITY.md` policy. (The project's canonical artifacts live in `masterwork/canon/`, so there is no clash.)
 - No companion repository in v1. One can be added if a real need appears, such as coordinating an embargoed fix with other plugin maintainers.
-- The Developer Journal is published at the author's discretion.
+- The Developer Journal is kept in the author's portfolio website repository and published there at the author's discretion.
 - **License: Apache-2.0.** Permissive, with an explicit patent grant and a clear contribution clause, which suits the team and company adoption the plugin encourages.
 - *(Proposed)* Contributions use a **DCO** (`Signed-off-by` on commits) rather than a contributor license agreement.
-- *(Proposed)* If the Developer Journal is published in the repository, it is licensed **CC BY 4.0**, a content license better suited to prose than a software license.
 
 ### Directory Requirements
 
 Anthropic's plugin directory publishes automated checks and a security scan; a human reviews every new listing against criteria that are not published. The plugin is designed to meet the published checks from 0.1, so they never become a late surprise.
 
-- **The plugin lives in its own subfolder** of the repository (submission accepts a plugin path). Tests, fixtures, eval scenarios, and the Developer Journal stay outside it, keeping the submitted plugin within the limits: no binary files, no file over 256 KiB, no more than 512 files, no minified code.
+- **The plugin lives in its own subfolder** of the repository (submission accepts a plugin path). Tests, fixtures and eval scenarios stay outside it, keeping the submitted plugin within the limits: no binary files, no file over 256 KiB, no more than 512 files, no minified code.
 - **Required files:** `.claude-plugin/plugin.json`, a README of at least 40 words, and the Apache-2.0 license.
 - **Hook and script commands** use full `${CLAUDE_PLUGIN_ROOT}` paths with no shell variables, substitutions, wildcards, or inline `python3 -c`.
 - **Self-contained scripts:** no `npx`/`uvx` or other package launchers (held for review even when pinned).
 - **No credentials handled by the plugin.** The GitHub adapter relies on `gh`'s own authentication and never reads or forwards tokens.
 - **Every behavior is disclosed** in the README and the submission's data-handling answers: syncing with GitHub, what it writes, the session-start hook, and any token tracking. The directory's security scan looks for undisclosed behavior, and the brief's legibility requirement already demands this.
-- **Data handling, answered from this brief:** the plugin writes no personal data to any file (Roles describe personal data and never copy it, in their local workfiles too); the only outside service is GitHub, via the adapter; the plugin is not intended for people under 18.
+- **Data handling, answered from this brief:** the plugin writes no personal data to any file (Roles describe personal data and never copy it, in their local workfiles too); the plugin makes no network calls until an adapter exists, and then the only outside service is GitHub; the plugin is not intended for people under 18.
 - **Plugin names are immutable once published** (only the display name can change), so the formal branding review must finish **before the first directory submission**.
 - **A CI compliance check** mirrors the published rules (file counts and sizes, binaries, hook-command patterns, launchers), so violations fail in CI rather than at submission.
 - **Early validation:** the portal's validation step is first run at 0.2, while the repository can still be private, so blocking issues surface well before 1.0.
@@ -595,7 +656,9 @@ Anthropic's plugin directory publishes automated checks and a security scan; a h
 - Pipelines assembled ad hoc per package; formats come from the composed catalogue.
 - The tracker as source of truth for content (other than the brief backlog), or two-way sync.
 - A user-side build step.
-- Masterwork changing git: branches, commits and merges are the user's.
+- Masterwork changing git: branches, commits and merges are the user's, in the Factory as in the Workshop.
+- Factory tasks built in parallel, which would need worktrees or branches.
+- Platform adapters. They belong, with git support, to a later major release.
 - Sharing work packages between people or machines.
 - Typed approval commands. They may return with the Factory.
 
@@ -608,7 +671,9 @@ Planned for later releases:
 - **Production telemetry:** opt-in usage and failure monitoring, only after it passes a privacy review.
 - **Calibrated model-as-judge grading:** quality evals graded by a model judge calibrated against human-labelled examples.
 - **Codex build target** (see [Platforms](#platforms)).
-- **Adapters for Jira, Linear, Notion, Confluence, and similar tools.**
+- **Git support** (branches, commits, worktrees, pull requests): a later major release, after 1.0. 0.1 first managed branches and commits, and dropped that after a hands-on trial: it refused to start with uncommitted changes present, and most of its restrictions existed only to keep package content out of git history. When it returns it is optional, and the files-only model stays the default. It must first settle how it stays off a base branch, works under any merge method and branch protection, recovers from a half-finished operation, and keeps sensitive records out of history. It is also what would let Factory tasks be built in parallel.
+- **GitHub adapter** (see [Tracking and Platform Integration](#tracking-and-platform-integration)): the first adapter, in the same major release.
+- **Adapters for a few other popular platforms**, chosen from Jira, Linear, Notion, Confluence, and similar tools.
 - **Posting a spec as an issue**, which a later adapter may do, so a package can be shared.
 - **Asynchronous gate routing** to owners outside the session.
 - **Formal branding review** of the provisional name, which **must finish before the first plugin directory submission** because published plugin names are immutable. A masterwork is the piece an apprentice made to be admitted as a master: the guild's standard of quality, made concrete. In November 2026 the name was free in the official marketplace and among plugin manifests on GitHub.
@@ -620,11 +685,13 @@ Claims the design depends on that must be checked against current documentation 
 - `disable-model-invocation` applies to the plugin component type used for user-only commands (documented for plugin skills; legacy `commands/` files are not explicitly covered).
 - Anthropic's **Software Directory Policy and Terms**, which govern every directory listing and have not yet been read, and the plugin directory's current checks, in case they have changed since the [Directory Requirements](#directory-requirements) were recorded.
 - That the final name is not reserved, not used by another organization, and not held as generic or look-alike at submission.
-- Claude Code's plugin eval tooling supports the scenario evals as designed: fixture projects, scripted answers for interactive flows, file-based grading, and repeated runs for pass^k.
+- Whether Claude Code's plugin eval tooling can replace or extend the repository's own runner. The runner already covers fixture projects, file-based grading, and repeated runs for pass^k; scripted answers for interactive flows are what it lacks.
 
 ## Left to the Builder
 
 These are settled in frame and left to the builder in detail:
 
-- **Stage library:** the full set of v1 stages and their contracts, sufficient to compose the starting format catalogue.
+- **Stage library:** first the stages the Standard format needs (0.2), then the full set of v1 stages and their contracts, sufficient to compose the starting format catalogue.
+- **Recording a build's changes without git:** how a build stage records what it changed so that review reads exactly that, in a project with or without git. The record of what a canonical document held when a package declared a change to it (see [Where files live](#where-files-live)) is a starting point.
+- **The shaping comparison's change set:** which changes, which omissions are seeded, and how many runs of each build.
 - **Visual check-ins:** how the Visual QA Role produces screenshots and previews across project types, and how they are presented to the human.
