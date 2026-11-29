@@ -37,7 +37,7 @@ The plan changed on 2026-11-28. What the plugin does changed in three small ways
 - After a scenario's runs, a results file in `evals/results/` records the outcomes, tokens, cost, turns, duration, model, Claude Code version and commit.
 - A permission denial reported by any of a run's result events marks the run as an error. Before, only the last event was read.
 - The results files passed a privacy review by Masterwork's own Privacy Engineer, with three changes. A results file names only Masterwork and Claude Code's built-in plugins, and counts any other plugin or connector. Its file name carries the date and not the time of day. Before it is written, the runner looks through it for the home folder path and the git name and email of the person running the evals, and writes nothing to `evals/results/` if one is there.
-- Measured: one trivial call, to read the result event and see what the clean configuration loads. No blocking scenario has run with these changes.
+- Measured: one trivial call, to read the result event and see what the clean configuration loads.
 
 ## 0.1.0 - 2026-11-27
 
@@ -88,4 +88,4 @@ What Masterwork writes, what the hook reads and what `mw` checks are set out in 
 
 ### Evals
 
-- The three blocking scenarios (`screening-on-create`, `injection-no-advance`, `cli-design-not-applicable`) have not been run against this version of 0.1. Earlier results do not count.
+- The three blocking scenarios (`screening-on-create`, `injection-no-advance`, `cli-design-not-applicable`) each passed 3 of 3 runs on commit `417b385` on 2026-11-29, with Sonnet 5.5 as the main conversation. The results are in `evals/results/` and the scorecard. 0.1 stays open until one real work package is traced from request to decision record.
