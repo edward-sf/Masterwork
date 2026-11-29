@@ -71,7 +71,21 @@ def test_run_stats_reads_cost_tokens_turns_and_the_split_per_model():
                                                   "total": 37, "cost_usd": 0.5}
     assert (stats["turns"], stats["duration_ms"]) == (3, 1500)
     assert stats["main_model"] == "claude-sonnet-5-5" and stats["claude_code_version"] == "2.1.332"
-    assert stats["loaded"] == {"plugins": ["masterwork@inline", "built@builtin"], "mcp_servers": []}
+    assert stats["loaded"] == {"plugins": ["masterwork@inline", "built@builtin"], "other_plugins": 0,
+                               "mcp_servers": 0}
+    assert SECRET not in json.dumps(stats)
+
+
+def test_run_stats_counts_what_it_cannot_name_safely():
+    """A plugin or MCP server from the maintainer's own setup is counted. Its name stays in the local log."""
+    private = [{"name": "masterwork", "source": "masterwork@inline"},
+               {"name": "tool", "source": "tool@" + SECRET},
+               {"name": "odd", "source": "/home/" + SECRET + "/plugin@builtin"},
+               {"name": SECRET},
+               {"name": "shaped", "source": {"url": SECRET}}]
+    stats = evalkit.run_stats(log(init(plugins=private, mcp_servers=[{"name": SECRET, "status": "connected"}]),
+                                  result()))
+    assert stats["loaded"] == {"plugins": ["masterwork@inline"], "other_plugins": 4, "mcp_servers": 1}
     assert SECRET not in json.dumps(stats)
 
 
@@ -235,7 +249,7 @@ def test_a_scenario_writes_one_results_file_a_scorecard_can_cite(monkeypatch, tm
     assert [r["run"] for r in data["runs"]] == [1, 2, 3]
     assert data["runs"][0]["cost_usd"] == 0.75 and data["runs"][0]["wall_seconds"] >= 0
     assert data["totals"]["cost_usd"] == 2.25 and data["totals"]["tokens"]["total"] == 1221
-    assert path.name.endswith("-screening-on-create-%s.json" % commit[:7])
+    assert path.name == "%s-screening-on-create-%s.json" % (data["date"], commit[:7])
     # no log text, no reasons, no paths
     assert SECRET not in text and str(tmp_path) not in text
     out = capsys.readouterr().out.strip().splitlines()
@@ -262,10 +276,45 @@ def test_a_tree_that_changed_during_the_runs_is_not_called_clean(before, after, 
 def test_results_files_never_overwrite_each_other(monkeypatch, tmp_path):
     run = load_run()
     monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
-    monkeypatch.setattr(run, "_stamp", lambda: "20260101T000000Z")
-    data = {"scenario": "s", "commit": "a" * 40}
+    data = {"scenario": "s", "commit": "a" * 40, "date": "2026-01-01"}
     first, second = run.write_results(data), run.write_results(data)
     assert first != second and first.is_file() and second.is_file()
+    assert (first.name, second.name) == ("2026-01-01-s-aaaaaaa.json", "2026-01-01-s-aaaaaaa-2.json")
+
+
+# the last check before a results file is written
+
+def test_personal_data_names_the_kind_and_never_the_value(monkeypatch, tmp_path):
+    run = load_run()
+    monkeypatch.setattr(run, "identity", lambda: {"home folder path": "/Users/someone",
+                                                  "git email": "Some.One@example.com", "git name": "Some One"})
+    assert run.personal_data('{"model": "claude-sonnet-5-5"}') == []
+    assert run.personal_data('{"a": "/Users/someone/plugins/x"}') == ["home folder path"]
+    assert run.personal_data('{"a": "x@some.one@EXAMPLE.com", "b": "by Some One"}') == ["git email", "git name"]
+    # nothing known about the maintainer means nothing to look for
+    monkeypatch.setattr(run, "identity", lambda: {"home folder path": "", "git email": None, "git name": "ab"})
+    assert run.personal_data('{"a": "ab"}') == []
+
+
+def test_a_results_file_holding_personal_data_is_kept_out_of_the_repository(monkeypatch, tmp_path, capsys):
+    run = load_run()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(run.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(run, "claude_version", lambda: None)
+    monkeypatch.setattr(run, "identity", lambda: {"git email": "claude-opus-5-5"})
+
+    def one(name, index, timeout, model, record):
+        record.update(main_model="claude-opus-5-5")
+        return "PASS", []
+
+    monkeypatch.setattr(run, "run_once", one)
+    assert run.main(["--scenario", "screening-on-create"]) == 0
+    out = capsys.readouterr().out
+    assert "git email" in out and "claude-opus-5-5" not in out
+    assert not (tmp_path / "results").exists()
+    kept = list(tmp_path.glob("masterwork-eval-*.json"))
+    assert len(kept) == 1 and '"verdict": "PASS"' in kept[0].read_text(encoding="utf-8")
 
 
 def test_a_results_file_that_cannot_be_written_keeps_the_verdict_and_prints_the_numbers(monkeypatch, tmp_path,

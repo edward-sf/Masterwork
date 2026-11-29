@@ -135,17 +135,26 @@ def _models(result: Optional[dict]) -> dict:
     return found
 
 
+# Masterwork as the runner loads it, and the plugins that are part of Claude Code itself
+_KNOWN_PLUGIN = re.compile(r"\A(masterwork@inline|[A-Za-z0-9][A-Za-z0-9._-]*@builtin)\Z")
+
+
 def _loaded(init: Optional[dict]) -> Optional[dict]:
-    """The plugins and MCP servers the session loaded, by name. Their paths are left out."""
+    """What the session loaded, in a form that is safe to publish.
+
+    Masterwork and Claude Code's built-in plugins are named. Any other plugin, and every MCP server,
+    comes from the maintainer's own setup or their organization's, so it is counted and never named:
+    its name stays in the run's local log. A count above zero says the run was not clean.
+    """
     if init is None:
         return None
-
-    def names(key: str, field: str) -> List[str]:
-        items = init.get(key)
-        return [str(i.get(field) or i.get("name")) for i in items if isinstance(i, dict)] \
-            if isinstance(items, list) else []
-
-    return {"plugins": names("plugins", "source"), "mcp_servers": names("mcp_servers", "name")}
+    plugins = init.get("plugins")
+    plugins = plugins if isinstance(plugins, list) else []
+    sources = [p.get("source") if isinstance(p, dict) else None for p in plugins]
+    known = [s for s in sources if isinstance(s, str) and _KNOWN_PLUGIN.match(s)]
+    servers = init.get("mcp_servers")
+    return {"plugins": known, "other_plugins": len(plugins) - len(known),
+            "mcp_servers": len(servers) if isinstance(servers, list) else 0}
 
 
 def run_stats(log: str) -> dict:

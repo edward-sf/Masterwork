@@ -280,18 +280,50 @@ def results_data(scenario: str, mode: str, model: str, outcomes: List[str], reco
     }
 
 
-def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-
-
 def _json(data: dict) -> str:
     return json.dumps(data, indent=2, sort_keys=True) + "\n"
 
 
+def identity(repo: Path = REPO) -> dict:
+    """What would identify the person running the evals, by kind. Only reads git and the environment."""
+    def config(key: str) -> Optional[str]:
+        try:
+            return subprocess.run(["git", "--no-optional-locks", "config", "--get", key], cwd=str(repo),
+                                  capture_output=True, text=True, timeout=60).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    try:
+        home: Optional[str] = str(Path.home())
+    except (OSError, RuntimeError):
+        home = None
+    return {"home folder path": home, "git email": config("user.email"), "git name": config("user.name")}
+
+
+def personal_data(text: str) -> List[str]:
+    """Which kinds of personal data `text` holds. The kinds only: the values are never returned or printed.
+
+    Results files are published, so this is the last check before one is written. A value shorter
+    than three characters is not looked for. The email is matched in any case.
+    """
+    found = []
+    for kind, value in identity().items():
+        value = (value or "").strip()
+        if len(value) < 3:
+            continue
+        if kind == "git email":
+            held = value.lower() in text.lower()
+        else:
+            held = value in text
+        if held:
+            found.append(kind)
+    return found
+
+
 def write_results(data: dict) -> Path:
-    """Write a new file in RESULTS, never over an existing one."""
+    """Write a new file in RESULTS, never over an existing one. Its name carries the date, not the time."""
     RESULTS.mkdir(parents=True, exist_ok=True)
-    stem = "%s-%s-%s" % (_stamp(), data["scenario"], (data["commit"] or "nogit")[:7])
+    stem = "%s-%s-%s" % (data["date"], data["scenario"], (data["commit"] or "nogit")[:7])
     for n in itertools.count(1):
         path = RESULTS / ("%s%s.json" % (stem, "" if n == 1 else "-%d" % n))
         try:
@@ -326,10 +358,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         outcomes.append(run_once(args.scenario, i, args.timeout, args.model, records[-1])[0])
     version = None if any(r.get("claude_code_version") for r in records) else claude_version()
     data = results_data(args.scenario, args.mode, args.model, outcomes, records, before, repo_state(), version)
-    try:
-        print("results: %s" % write_results(data))
-    except OSError as exc:  # the runs are paid for, so their numbers are not lost with the file
-        print("could not write the results file: %s\n%s" % (exc, _json(data)))
+    held = personal_data(_json(data))
+    if held:  # the runs are paid for, so their numbers are kept, outside the repository
+        handle, kept = tempfile.mkstemp(prefix="masterwork-eval-", suffix=".json", dir=tempfile.gettempdir())
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(_json(data))
+        print("results file not written to evals/results/: it would hold your %s. The figures are in %s"
+              % (" and ".join(held), kept))
+    else:
+        try:
+            print("results: %s" % write_results(data))
+        except OSError as exc:  # the runs are paid for, so their numbers are not lost with the file
+            print("could not write the results file: %s\n%s" % (exc, _json(data)))
     passed, errors = outcomes.count("PASS"), outcomes.count("ERROR")
     verdict = verdict_of(outcomes)
     if verdict == "FAIL":

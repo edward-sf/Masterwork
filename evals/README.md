@@ -41,13 +41,13 @@ A run loads Masterwork through `--plugin-dir` and leaves out the maintainer's ow
 
 `--bare` is not used: it cannot sign in with a claude.ai login, and it skips the plugin's own session-start hook. `--safe-mode` is not used: it disables plugins.
 
-Four things still load. Managed (organization policy) settings cannot be turned off. `~/.claude.json` is always read, and moving it would lose the login. Claude Code's built-in plugins and bundled skills are part of the program. `~/.masterwork/` in the real `HOME` is read by Masterwork itself. Each run's entry in the results file lists the plugins and MCP servers it loaded, so an unexpected one shows.
+Four things still load. Managed (organization policy) settings cannot be turned off. `~/.claude.json` is always read, and moving it would lose the login. Claude Code's built-in plugins and bundled skills are part of the program. `~/.masterwork/` in the real `HOME` is read by Masterwork itself. Each run's entry in the results file names Masterwork and the built-in plugins it loaded and counts anything else, so an unexpected one shows without being named.
 
 One trivial call on Claude Code 2.1.332 with these flags and variables signed in with a claude.ai login and reported Masterwork, plugins marked `@builtin`, no MCP servers and one session-start hook, Masterwork's. Instruction files are not listed by that output, so leaving them out rests on the documented settings.
 
 ## Results files
 
-After a scenario's `k` runs, the runner writes `evals/results/<UTC time>-<scenario>-<commit>.json` and prints its path. These files are meant to be committed, so the scorecard can cite them. They hold numbers and names only: no log text, no check reasons and no paths.
+After a scenario's `k` runs, the runner writes `evals/results/<UTC date>-<scenario>-<commit>.json` and prints its path. A second file for the same day, scenario and commit ends in `-2`. These files are meant to be committed, so the scorecard can cite them. They hold numbers and names only: no log text, no check reasons, no paths and no time of day.
 
 | Field | Meaning |
 | --- | --- |
@@ -55,10 +55,14 @@ After a scenario's `k` runs, the runner writes `evals/results/<UTC time>-<scenar
 | `verdict`, `passed`, `failed`, `errored` | The scenario's result, with each outcome counted separately |
 | `model`, `claude_code_version` | The model asked for, and the Claude Code version |
 | `commit`, `uncommitted_changes` | The commit, and whether the tree differed from it before or after the runs (`evals/results/` is left out of that) |
-| `runs[]` | Per run: `outcome`, `cost_usd`, `tokens`, `models` (tokens and cost per model), `turns`, `duration_ms`, `wall_seconds`, `result_events`, `main_model`, `loaded` |
+| `runs[]` | Per run: `outcome`, `cost_usd`, `tokens`, `models` (tokens and cost per model), `turns`, `duration_ms`, `wall_seconds`, `result_events`, `main_model`, `loaded` (see below) |
 | `totals` | The sums, per model too. `runs_without_usage` counts runs the sums are missing, such as one that timed out |
 
 `cost_usd` is Claude Code's own estimate from list prices, not a bill, and with a subscription login nothing is charged per run. `tokens` and `cost_usd` come from the last `result` event's `modelUsage` and `total_cost_usd`, which include Role subagents; the event's `usage` field does not, and is not recorded. A run has more than one `result` event when background work finishes after a turn ends. `turns` and `duration_ms` add those events up. The Claude Code documentation does not say whether each event counts only its own turn, so `result_events` keeps each one's figures. A figure the run did not report is `null`, never zero.
+
+`loaded` says what the session loaded. `plugins` names Masterwork and Claude Code's built-in plugins. `other_plugins` and `mcp_servers` are counts: anything else comes from the maintainer's own setup or their organization's, so its name stays in the run's local log and is never published. Either count above zero means the run was not clean.
+
+Before a results file is written, the runner looks through it for the home folder path and the git name and email of the person running it. If one is there, nothing is written to `evals/results/`: the runner says which kind it found, never the value, and keeps the figures in a temp file. Publish only runs that use public model names. Through Bedrock, Vertex or a custom endpoint, a model name can be a cloud resource name that holds an account number, and the runner does not check for that.
 
 ## Requirements
 
