@@ -282,7 +282,9 @@ _TOUCHES_ITEM = ("task %s: item %d under Touches: %s: a Touches item must start 
                  "no part ending in a dot or a space, and no space just inside the backticks")
 _TOUCHES_CLOSED = ("task %s: item %d under Touches is inside .masterwork/, masterwork/ or .git/, in any capitals; "
                    "a task may not change those, so name the project's own files instead")
-_HIDDEN = "line %d: this line has a character that does not print (U+%04X); remove it"
+HIDDEN = "line %d: this line has a character that does not print (U+%04X); remove it"
+HEADER_NUMBER_SIGN = ("line %d: # in the header: a header line may not hold the # character (a number sign); remove "
+                      "it, or put the words in the body")
 _MARKUP = ("line %d: %s: this line has markup a reader would not see (an HTML tag or comment, a link, an image, a "
            "link definition or a character reference); show such text only inside a fenced block, or remove it")
 _MISREAD = ("line %d: %s: this line would be read as something other than it looks (a heading underline, a block "
@@ -366,8 +368,8 @@ def _does_not_print(char: str) -> bool:
     return category in ("Cf", "Co", "Cs", "Zl", "Zp")
 
 
-def _hidden_characters(lines: List[str], report: Report) -> None:
-    """A character that does not print, anywhere in the file, named by its line and its code point."""
+def _hidden(lines: List[str]):
+    """Each character that does not print, as (line number, code point), once for each line it is on."""
     for number, line in enumerate(lines, 1):
         if line.isascii() and line.replace("\t", "").isprintable():
             continue
@@ -375,7 +377,36 @@ def _hidden_characters(lines: List[str], report: Report) -> None:
         for char in line:
             if char not in seen and _does_not_print(char):
                 seen.add(char)
-                report.add(_HIDDEN % (number, ord(char)))
+                yield number, ord(char)
+
+
+def _hidden_characters(lines: List[str], report: Report) -> None:
+    """A character that does not print, anywhere in the file, named by its line and its code point."""
+    for number, code in _hidden(lines):
+        report.add(HIDDEN % (number, code))
+
+
+def hidden_characters(text: str) -> List[Tuple[int, int]]:
+    """Every character in a text that does not print, as (line number, code point). A stage file is held to
+    the same rule as a plan."""
+    return list(_hidden(_lines(text)))
+
+
+def header_number_signs(text: str) -> List[int]:
+    """The numbers of the header lines that hold a #, counted as the header's reader counts them (by LF).
+
+    No valid value in a header needs one, and a comment there is text a person shown the body never sees.
+    """
+    lines = text.split("\n")
+    if not lines or lines[0].rstrip("\r") != frontmatter.DELIM:
+        return []
+    found = []
+    for number, line in enumerate(lines[1:], 2):
+        if line.rstrip("\r") == frontmatter.DELIM:
+            return found
+        if "#" in line:
+            found.append(number)
+    return []  # a header that is never closed is reported as unreadable, not line by line
 
 
 def _fence(line: str) -> Optional[Tuple[str, int, str]]:
@@ -702,10 +733,20 @@ def _close(reading: Optional[_Reading], cards: Dict[str, Card], report: Report) 
     cards[task] = reading.card
 
 
+def _citable_roles() -> Set[str]:
+    """The Roles whose own files a card may cite.
+
+    Not the Facilitator, and not a Role that works a stage: its files are written after the plan was agreed,
+    so nobody agreed them.
+    """
+    return {rid for rid, entry in escalation.load_roster().items() if rid != escalation.FACILITATOR
+            and not any(item.startswith("package:factory/") for item in entry.get("artifacts", []))}
+
+
 def _body(root: Path, slug: str, lines: List[str], first: int, ids: List[str], report: Report) -> Dict[str, Card]:
     """Check the body, one pass over its lines, reading headings and fences as a Markdown reader sees them."""
     order = {task: n for n, task in enumerate(ids)}
-    roles = set(escalation.load_roster()) - {escalation.FACILITATOR}
+    roles = _citable_roles()
     files = {entry.file for entry in escalation.template_index()}
     spec = _Spec(root, slug)
     cards: Dict[str, Card] = {}
@@ -793,6 +834,8 @@ def _check(root: Path, slug: str, text: str) -> Tuple[Report, Optional[Plan]]:
     shown = rel(root, path(root, slug))
     report = Report()
     _hidden_characters(_lines(text), report)
+    for number in header_number_signs(text):
+        report.add(HEADER_NUMBER_SIGN % number)
     try:
         meta, body = frontmatter.split(text, shown)
     except yamlsub.YamlSubsetError as exc:
@@ -816,6 +859,42 @@ def _check(root: Path, slug: str, text: str) -> Tuple[Report, Optional[Plan]]:
     if report.total:
         return report, None
     return report, Plan([Task(t["id"], t["format"], list(t.get("depends_on") or [])) for t in meta["tasks"]], cards)
+
+
+def card_text(root: Path, slug: str, task: str) -> str:
+    """One task's card exactly as the plan holds it: from its heading up to the next card's, or the end.
+
+    Nothing of the header, the overview or another card is in it. Read the way the plan's body is checked,
+    so a heading inside a fenced block ends nothing.
+    """
+    missing = MasterworkError("the production plan of package %s has no card for that task" % slug)
+    data = _read(root, slug)
+    if data is None or not is_id(task):
+        raise missing
+    try:
+        _, body = frontmatter.split(data.decode("utf-8"), PLAN_FILE)
+    except yamlsub.YamlSubsetError:
+        raise missing
+    pieces = re.split(r"(\r\n|\n|\r)", body)  # a line, its ending, a line, its ending, ...
+    lines, endings = pieces[0::2], pieces[1::2] + [""]
+    start, end = None, len(lines)
+    fence: Optional[Tuple[str, int]] = None
+    for number, line in enumerate(lines):
+        if fence is not None:
+            fence = None if _fence_closes(line, fence) else fence
+            continue
+        fence = _fence_opens(line, strict=True)
+        heading = None if fence else _heading(line)
+        if heading is None or heading[0] != 2:
+            continue
+        if start is not None:
+            end = number
+            break
+        if heading[1] == task:
+            start = number
+    if start is None:
+        raise missing
+    return "".join(line + ending for line, ending in zip(lines[start:end], endings[start:end]))
 
 
 def examine(root: Path, slug: str) -> Report:

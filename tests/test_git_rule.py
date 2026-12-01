@@ -65,10 +65,21 @@ def test_the_instruction_pattern_allows(text):
     assert not CHANGES_GIT.search(text)
 
 
+def _held():
+    """The generated text of each Role that is written and not shipped yet: held to the same rule now."""
+    import build_roles
+
+    rendered = build_roles.render_all(PLUGIN.parent / "roles")
+    return {"held:%s" % rid: rendered[rid] for rid in sorted(build_roles.HELD)}
+
+
 def test_instruction_text_never_changes_git_or_asks_for_a_commit():
     files = _instructions()
     assert len(files) > 20, "the search no longer finds the instruction files"
-    found = ["%s:%d" % (f.relative_to(PLUGIN).as_posix(), n)
-             for f in files for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+    texts = {f.relative_to(PLUGIN).as_posix(): f.read_text(encoding="utf-8") for f in files}
+    held = _held()
+    assert sorted(held) == ["held:code-reviewer", "held:engineer", "held:test-engineer"]
+    texts.update(held)
+    found = ["%s:%d" % (name, n) for name, text in texts.items() for n, line in enumerate(text.splitlines(), 1)
              if CHANGES_GIT.search(line)]
     assert found == []

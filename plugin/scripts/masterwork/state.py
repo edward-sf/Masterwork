@@ -70,6 +70,9 @@ def _check_approval(root: Path, m: package.Manifest) -> List[str]:
     problems += ["amendment conflicts with open package %s (%s overlaps %s)" % (other, ours, theirs)
                  for other, ours, theirs in conflicts.find(root, m.slug)]
     problems += escalation.unapproved_removals(root, m)
+    unread = screening.plan_read_problem(root, m)  # a plan is agreed only as the Security Engineer read it
+    if unread:
+        problems.append(unread)
     return problems
 
 
@@ -101,6 +104,7 @@ def amend(root: Path, slug: str, reason: str) -> package.Manifest:
         raise GuardError("a reason is required")
     m.state, m.approved_spec_sha256, m.approved_plan_sha256 = "shaping", None, None
     m.production = {}  # last_step is kept: a file left from this run can never satisfy a later one
+    m.plan_read = None  # like screening: whatever is agreed next is read again
     m.screening = {r: (v if v == "n/a" else "pending") for r, v in m.screening.items()}
     package.save(root, m)
     append_log(root, slug, "Amendment — back to shaping — %s" % reason)

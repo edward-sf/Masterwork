@@ -375,3 +375,69 @@ def test_ownership_comes_only_from_the_plugin_roster(feature_pkg, monkeypatch):
         (folder / "roster.json").write_text(planted)
     with pytest.raises(GuardError, match="no Role owns it"):
         escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["package:spec.md"], "q", [])
+
+
+# --- stage files: owned by the Role of their stage, once that Role is in the roster ---
+
+import json  # noqa: E402
+
+STAGE_ROLES = {"engineer": "build", "test-engineer": "test", "code-reviewer": "review"}
+
+
+@pytest.fixture
+def with_stage_roles(tmp_path, monkeypatch, roster):
+    """The roster as it will be once the three building Roles are released."""
+    for rid, stage in STAGE_ROLES.items():
+        roster[rid] = {"name": rid, "half": "factory", "disciplines": ["Software Engineering"], "dangerous": False,
+                       "tier": "balanced", "mode": "proposal", "reads": [],
+                       "artifacts": ["package:factory/*/%s.md" % stage, "package:%s/" % rid]}
+    path = tmp_path / "roster.json"
+    path.write_text(json.dumps({"schema_version": 1, "roles": roster}), encoding="utf-8")
+    monkeypatch.setattr(escalation, "ROSTER_PATH", path)
+    return roster
+
+
+def test_each_stage_file_is_owned_by_its_stage_role(with_stage_roles, index):
+    for rid, stage in STAGE_ROLES.items():
+        for task in ("store", "export-format", "a1"):
+            ref = refs.parse("package:factory/%s/%s.md" % (task, stage))
+            assert escalation._owner_of(with_stage_roles, index, ref) == rid, ref
+        assert escalation._owner_of(with_stage_roles, index, refs.parse("package:%s/notes.md" % rid)) == rid
+    assert escalation.classify(with_stage_roles, index, ["technical-architect"],
+                               ["package:factory/store/build.md"]) == "internal"
+
+
+@pytest.mark.parametrize("path", [
+    "factory/", "factory/store/", "factory/store", "factory/build.md", "factory/store/x/build.md",
+    "factory/Store/build.md", "factory/-store/build.md", "factory/*/build.md", "factory/store/card.md",
+    "factory/store/before-3.json", "factory/store/changes-3.json", "factory/store/outside-3.json",
+    "factory/store/unrecorded-3.json", "factory/store/package-review.md", "factory/package/human-approval.md",
+    "factory/store/build.md.bak", "factory/store/Build.md", "other/store/build.md", "x/factory/store/build.md"])
+def test_the_stage_pattern_owns_only_a_task_id_part(with_stage_roles, path):
+    assert escalation._package_owner(with_stage_roles, refs.Ref("package", path)) is None, path
+
+
+def test_the_shipped_roster_owns_no_stage_file_yet(roster):
+    for stage in ("build", "test", "review"):
+        assert escalation._package_owner(roster, refs.Ref("package", "factory/store/%s.md" % stage)) is None
+    assert not [item for entry in roster.values() for item in entry["artifacts"] if "*" in item]
+
+
+def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feature_pkg, with_stage_roles):
+    with pytest.raises(GuardError) as exc:
+        escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["package:spec.md"], "q", [])
+    said = str(exc.value)
+    assert said.startswith(
+        "package:spec.md cannot be settled, because no Role owns it: name package:production-plan.md, or "
+        "package:factory/<task>/<stage>.md, where <stage> is build, review or test, or a path under a Role "
+        "directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, code-reviewer, "
+        "engineer, ")
+    assert "*" not in said
+
+
+def test_the_refusal_is_unchanged_while_no_stage_role_ships(feature_pkg):
+    with pytest.raises(GuardError) as exc:
+        escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["package:spec.md"], "q", [])
+    assert str(exc.value).startswith(
+        "package:spec.md cannot be settled, because no Role owns it: name package:production-plan.md, or a path "
+        "under a Role directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, ")

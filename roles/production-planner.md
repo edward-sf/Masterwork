@@ -133,6 +133,7 @@ The header:
 
 - `schema_version: 1`, then `tasks`, in the order they are built.
 - Each task has an `id`, and a `format`, which is the name of one of the shipped formats your task hands you. A task may have `depends_on`, a list of ids of earlier tasks. No other key.
+- No `#` anywhere in the header: it takes no comment, and nothing in it needs the character.
 - The id `package` is taken: it names the final checks.
 
 A card is headed `## <task id>` and has these four parts, each as a heading, once, in this order:
@@ -156,7 +157,7 @@ What `mw` checks, and refuses:
 - Every task has exactly one card, the cards are in the order of the tasks, and nothing but blank lines stands between a card's heading and `### Task`.
 - No `##` or `###` heading appears anywhere else. Before the first card, a `#` title and plain text are allowed. After it, no `#` heading at all.
 - Under Needs and Touches every line is one list item that starts with `- ` and fits on one line. Each item starts with a reference or a path in backticks, and a note may follow on the same line.
-- A Needs item is one of: `package:spec.md` or `package:spec.md#<section>`, where the section is a `##` heading of the spec in lowercase with hyphens (`## Who it's for` is `who-its-for`); `canon:<FILE>` or `canon:<FILE>#<section>`; `canon:decisions/<NNNN>`; or `package:<role-id>/<path>`, a Role's own file, which takes no section. Every card cites the spec at least once. A card never cites the plan, the decision log, a decision draft, `package.md`, a drafted document under `package:canon/` or a plan that was set aside.
+- A Needs item is one of: `package:spec.md` or `package:spec.md#<section>`, where the section is a `##` heading of the spec in lowercase with hyphens (`## Who it's for` is `who-its-for`); `canon:<FILE>` or `canon:<FILE>#<section>`; `canon:decisions/<NNNN>`; or `package:<role-id>/<path>`, a Role's own file, which takes no section. Every card cites the spec at least once. A card never cites the plan, the decision log, a decision draft, `package.md`, a drafted document under `package:canon/`, a plan that was set aside, or a file written while a task is built, tested or reviewed.
 - A Touches item is a path from the top of the project, a file or a folder ending in `/`. Touches lists paths only. No `~`, `..`, colon, wildcard or backslash, and nothing inside `.masterwork/`, `masterwork/` or `.git/`.
 
 Some innocent text is refused too, because a reader would see it differently from the file. Outside a fenced block, write no HTML, no comments, no links, no images, no character references and no hidden characters. In practice:

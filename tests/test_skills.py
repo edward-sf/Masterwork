@@ -675,11 +675,44 @@ def test_guide_every_plan_gets_a_security_read_before_the_person_is_asked(path):
                  "check.",
                  "If the Security Engineer is already in this package for a full review, continue it with the plan",
                  '`model: "haiku"`', "`package:spec.md` and `package:production-plan.md`",
-                 "A flagged read becomes a full review", "Log the outcome as a decision",
+                 "A flagged read becomes a full review",
                  "never with `mw screening record`",
-                 "If the plan changes after the read, the Security Engineer reads it again before the human sees "
-                 "it"):
+                 "So if the plan changes after the read, the Security Engineer reads it again, and you record the "
+                 "new read, before the human sees it"):
         assert text in flat, text
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_records_the_plan_read_before_the_person_is_asked(path):
+    sec = _plan_section(path)
+    flat = _flat(sec)
+    _in_order(sec, ["The security read", "mw screening plan-read <name> clear '<note>'", "Show the plan"])
+    for text in ("As soon as the Security Engineer has read the plan, and before the human sees it, record the "
+                 "read with `mw screening plan-read <name> clear '<note>'`, or `flagged` if it found something",
+                 "When a flagged plan has had its full review, record `reviewed` the same way",
+                 "The note is one line in your own words, with nothing from the plan in it",
+                 "`mw` refuses approval without a read of the plan as it is now"):
+        assert text in flat, text
+    whole = _flat(path.read_text(encoding="utf-8"))
+    assert ("redo the security read of the plan and record it, and show it again with the spec. After an amend the "
+            "earlier read no longer counts, even for a plan that did not change") in whole
+
+
+def test_no_shipped_instruction_names_a_held_role():
+    """Nothing that ships points at a Role that is written and held: not by id, and not by name."""
+    import build_roles
+
+    shipped = ([SKILLS / name / "SKILL.md" for name in sorted(EXPECTED)] + [GENERATED_MD]
+               + sorted((PLUGIN / "agents").glob("*.md")))
+    assert len(shipped) == 18
+    pattern = re.compile(r"masterwork:(?:%s)\b|`(?:%s)`|(?<!Security )(?<!Privacy )\bEngineer\b|\bTest Engineer\b"
+                         r"|\bCode Reviewer\b" % ("|".join(sorted(build_roles.HELD)), "|".join(sorted(build_roles.HELD))))
+    found = ["%s:%d" % (_label(path), n) for path in shipped
+             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1) if pattern.search(line)]
+    assert found == []
+    for text in ("the Engineer builds", "`engineer`", "masterwork:code-reviewer", "a Test Engineer"):
+        assert pattern.search(text)
+    assert not pattern.search("the Security Engineer and the Privacy Engineer")
 
 
 @pytest.mark.parametrize("path", GUIDES)
@@ -715,8 +748,8 @@ def test_guide_asks_about_the_spec_and_the_plan_together(path):
     assert ("The spec and the plan are agreed. Masterwork can't carry the plan out in this version, so it waits here "
             "until the build step arrives") in approval
     assert ("If the spec or a section a card cites changed, continue the Production Planner with the change, check "
-            "the plan with `mw production status <name>`, redo the security read of the plan, and show it again "
-            "with the spec.") in approval
+            "the plan with `mw production status <name>`, redo the security read of the plan and record it, and "
+            "show it again with the spec.") in approval
     building = _flat(_section(text, "### Building and finishing"))
     _in_order(building, ["`mw` refuses", ASK_WHEN_BUILT_WITH_A_PLAN, "`mw package amend <name> --reason",
                          "`mw production set-aside <name>`", "The plan is put aside, not deleted, and we carry on "

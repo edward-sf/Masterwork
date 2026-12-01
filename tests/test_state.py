@@ -28,6 +28,12 @@ def ready(root, slug="export-csv"):
         screening.record(root, slug, r, "clear", "ok")
 
 
+def read_plan(root, slug="export-csv"):
+    """Record a clear security read of the plan, when the package has one: approval needs it."""
+    if (package.dir_for(root, slug) / "production-plan.md").exists():
+        screening.plan_read(root, slug, "clear", "ok")
+
+
 def edit_spec(root, slug, text):
     f = package.dir_for(root, slug) / "spec.md"
     f.write_text(text, encoding="utf-8")
@@ -126,6 +132,7 @@ def test_approval_records_the_plan_hash(feature_pkg):
 def test_a_plan_with_problems_blocks_approval(feature_pkg):
     write_plan(feature_pkg, PLAN.replace("format: standard", "format: nope"))
     ready(feature_pkg)
+    read_plan(feature_pkg)
     msg = refusal(feature_pkg, "export-csv")
     assert msg.startswith("production-plan.md cannot be used yet.") and "task a: its format is not one" in msg
     m = package.load(feature_pkg, "export-csv")
@@ -209,6 +216,7 @@ def test_cli_advance_and_amend(feature_pkg):
 
 def to_approved(root, slug="export-csv"):
     ready(root, slug)
+    read_plan(root, slug)
     state.advance(root, slug, "approved")
 
 
@@ -315,3 +323,85 @@ def test_one_human_decision_covers_only_its_own_artifact(adoption_pkg):
 def test_non_dangerous_artifacts_need_no_escalation(adoption_pkg):
     adoption_ready(adoption_pkg, DESIGN="not-applicable", EXPERIENCE="not-applicable")
     assert state.advance(adoption_pkg, "adopt", "approved").state == "approved"
+
+
+# --- a plan is agreed only with its security read ---
+
+NO_READ = ("the production plan has not had its security read. After the Security Engineer reads it, run "
+           "mw screening plan-read export-csv <clear|flagged> '<note>'")
+CHANGED = ("the production plan changed after its security read, so the read no longer covers it. Have the Security "
+           "Engineer read the plan again, then run mw screening plan-read export-csv <clear|flagged> '<note>'")
+FLAGGED = ("the Security Engineer flagged the production plan. After a full review, run mw screening plan-read "
+           "export-csv reviewed '<note>'")
+
+
+def _approve(root):
+    with pytest.raises(GuardError) as exc:
+        state.advance(root, "export-csv", "approved")
+    assert package.load(root, "export-csv").state == "shaping"
+    return str(exc.value)
+
+
+def test_approval_is_refused_without_a_plan_read(feature_pkg):
+    write_plan(feature_pkg)
+    state.advance(feature_pkg, "export-csv", "shaping")
+    assert _approve(feature_pkg) == "; ".join(
+        ["privacy-engineer has not screened the package", "security-engineer has not screened the package", NO_READ])
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(feature_pkg, "export-csv", r, "clear", "ok")
+    assert _approve(feature_pkg) == NO_READ
+    assert run_mw(feature_pkg, "package", "advance", "export-csv", "approved") == (2, "refused: %s\n" % NO_READ)
+
+
+def test_approval_is_refused_after_the_plan_changed_since_its_read(feature_pkg):
+    f = write_plan(feature_pkg)
+    ready(feature_pkg)
+    screening.plan_read(feature_pkg, "export-csv", "clear", "n")
+    f.write_text(PLAN.replace("prose", "other prose"), encoding="utf-8")
+    assert _approve(feature_pkg) == CHANGED
+
+
+def test_a_flagged_read_blocks_until_reviewed(feature_pkg):
+    write_plan(feature_pkg)
+    ready(feature_pkg)
+    screening.plan_read(feature_pkg, "export-csv", "flagged", "n")
+    assert _approve(feature_pkg) == FLAGGED
+    screening.plan_read(feature_pkg, "export-csv", "reviewed", "n")
+    assert state.advance(feature_pkg, "export-csv", "approved").state == "approved"
+
+
+def test_a_new_read_allows_approval(feature_pkg):
+    f = write_plan(feature_pkg)
+    ready(feature_pkg)
+    screening.plan_read(feature_pkg, "export-csv", "clear", "n")
+    f.write_text(PLAN.replace("prose", "other prose"), encoding="utf-8")
+    assert _approve(feature_pkg) == CHANGED
+    screening.plan_read(feature_pkg, "export-csv", "clear", "n")
+    m = state.advance(feature_pkg, "export-csv", "approved")
+    assert m.approved_plan_sha256 == m.plan_read["sha256"] == plan.sha256(feature_pkg, "export-csv")
+
+
+def test_after_an_amend_the_plan_read_no_longer_counts(feature_pkg):
+    write_plan(feature_pkg)
+    ready(feature_pkg)
+    screening.plan_read(feature_pkg, "export-csv", "clear", "n")
+    state.advance(feature_pkg, "export-csv", "approved")
+    assert run_mw(feature_pkg, "package", "amend", "export-csv", "--reason", "more") == (
+        0, "package export-csv returned to shaping\nthe security read of the plan no longer counts, because the "
+           "package went back to shaping. The plan needs a new read.\n")
+    assert package.load(feature_pkg, "export-csv").plan_read is None
+    for r in ("security-engineer", "privacy-engineer"):
+        screening.record(feature_pkg, "export-csv", r, "clear", "ok")
+    assert _approve(feature_pkg) == NO_READ  # the plan is as it was, and still needs a new read
+
+
+def test_amending_a_package_with_no_read_says_nothing_about_one(feature_pkg):
+    to_approved(feature_pkg)
+    assert run_mw(feature_pkg, "package", "amend", "export-csv", "--reason", "more") == (
+        0, "package export-csv returned to shaping\n")
+
+
+def test_a_package_without_a_plan_needs_no_plan_read(feature_pkg):
+    to_approved(feature_pkg)
+    m = package.load(feature_pkg, "export-csv")
+    assert (m.state, m.plan_read) == ("approved", None)

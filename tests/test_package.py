@@ -129,7 +129,8 @@ def test_a_new_package_has_an_empty_production_record(initialized):
     meta, _ = frontmatter.split((package.dir_for(initialized, "x") / "package.md").read_text(encoding="utf-8"),
                                 "package.md")
     assert (meta["approved_plan_sha256"], meta["last_step"], meta["production"]) == (None, 0, {})
-    assert list(meta)[-3:] == ["approved_plan_sha256", "last_step", "production"]
+    assert list(meta)[-4:] == ["approved_plan_sha256", "last_step", "production", "plan_read"]
+    assert meta["plan_read"] is None
 
 
 def _set_version(root, slug, version):
@@ -190,7 +191,7 @@ def test_manifest_round_trip_and_key_order(initialized):
     keys = [ln.split(":")[0] for ln in text.splitlines()[1:] if ln and not ln.startswith((" ", "-", "#"))]
     assert keys[:13] == ["schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends",
                          "baselines", "screening", "escalations", "approved_spec_sha256", "tracker"]
-    assert keys[13:16] == ["approved_plan_sha256", "last_step", "production"]
+    assert keys[13:17] == ["approved_plan_sha256", "last_step", "production", "plan_read"]
     assert "class: ruling" in text
 
 
@@ -329,3 +330,30 @@ def test_brief_then_first_package_on_a_fresh_repo(git_repo):
                        "--brief", "B-0001")
     assert code == 0, out
     assert briefs.get(git_repo, "B-0001").package == "first" and git_state(git_repo) == before
+
+
+def test_a_version_3_manifest_without_the_plan_read_field_loads(initialized):
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    f = package.dir_for(initialized, "x") / "package.md"
+    meta, body = frontmatter.split(f.read_text(encoding="utf-8"), "package.md")
+    assert meta["schema_version"] == 3 and meta["plan_read"] is None
+    del meta["plan_read"]  # as written before the field existed
+    f.write_text(frontmatter.join(meta, body), encoding="utf-8")
+    m = package.load(initialized, "x")
+    assert m.plan_read is None
+    package.save(initialized, m)
+    assert frontmatter.split(f.read_text(encoding="utf-8"), "package.md")[0]["plan_read"] is None
+
+
+@pytest.mark.parametrize("value", [
+    "plan_read: clear", "plan_read: []", "plan_read:\n  outcome: clear",
+    "plan_read:\n  outcome: maybe\n  sha256: %s" % ("a" * 64), "plan_read:\n  outcome: clear\n  sha256: short",
+    "plan_read:\n  outcome: clear\n  sha256: %s" % ("A" * 64),
+    "plan_read:\n  outcome: clear\n  sha256: %s\n  more: 1" % ("a" * 64)])
+def test_a_plan_read_field_of_the_wrong_kind_is_a_malformed_manifest(initialized, value):
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    f = package.dir_for(initialized, "x") / "package.md"
+    lines = [(value if ln.startswith("plan_read:") else ln) for ln in f.read_text().splitlines()]
+    f.write_text("\n".join(lines) + "\n")
+    code, out = run_mw(initialized, "package", "status", "x")
+    assert code == 1 and out.startswith("package.md: ") and "plan_read" in out

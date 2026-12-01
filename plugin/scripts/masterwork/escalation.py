@@ -88,13 +88,37 @@ def _owned(roster: dict) -> List[tuple]:
     return owned
 
 
+def _is_task_id(part: str) -> bool:
+    return bool(re.match(package.SLUG_RE, part)) and "\n" not in part
+
+
+def stage_of_pattern(path: str) -> Optional[str]:
+    """The stage a roster path of the form factory/*/<stage>.md names; None for any other path.
+
+    The * stands for exactly one task. It is the one pattern the roster may hold, and the build allows no other.
+    """
+    parts = path.split("/")
+    if len(parts) == 3 and parts[0] == "factory" and parts[1] == "*" and parts[2].endswith(".md") \
+            and _is_task_id(parts[2][:-len(".md")]):
+        return parts[2][:-len(".md")]
+    return None
+
+
 def _package_owner(roster: dict, ref: refs.Ref) -> Optional[str]:
-    """The Role whose roster `artifacts` list this package path exactly, or a folder that holds it; else None.
+    """The Role whose roster `artifacts` list this package path exactly, or a folder that holds it, or the
+    stage file of one task (factory/<task>/<stage>.md) for the Role of that stage; else None.
 
     The roster is the plugin's own file. Nothing in a project can add an owner.
     """
+    parts = ref.path.split("/")
     for path, rid in _owned(roster):
-        if ref.path == path or (path.endswith("/") and ref.path.startswith(path)):
+        stage = stage_of_pattern(path)
+        if stage is not None:
+            if len(parts) == 3 and parts[0] == "factory" and _is_task_id(parts[1]) and parts[2] == stage + ".md":
+                return rid
+        elif "*" in path:
+            continue  # no other pattern owns anything
+        elif ref.path == path or (path.endswith("/") and ref.path.startswith(path)):
             return rid
     return None
 
@@ -105,7 +129,11 @@ def _check_package_refs(roster: dict, parsed: List[refs.Ref]) -> None:
         if ref.kind != "package" or _package_owner(roster, ref) is not None:
             continue
         owned = _owned(roster)
-        files = ["package:%s" % path for path, _ in owned if not path.endswith("/")]
+        files = ["package:%s" % path for path, _ in owned if not path.endswith("/") and "*" not in path]
+        stages = sorted(filter(None, (stage_of_pattern(path) for path, _ in owned)))
+        if stages:  # one phrase for every stage file, and never a literal *
+            listed = stages[0] if len(stages) == 1 else "%s or %s" % (", ".join(stages[:-1]), stages[-1])
+            files.append("package:factory/<task>/<stage>.md, where <stage> is %s" % listed)
         folders = sorted(path[:-1] for path, _ in owned if path.endswith("/"))
         raise GuardError("%s cannot be settled, because no Role owns it: name %sa path under a Role directory, "
                          "package:<role-id>/<path>, where <role-id> is one of %s"

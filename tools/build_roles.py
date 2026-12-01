@@ -11,7 +11,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "plugin" / "scripts"))
@@ -28,6 +28,16 @@ LIST_ATTRS = ("disciplines", "reads", "artifacts", "workspace")
 REF_ATTRS = ("reads", "artifacts")
 ROSTER = Path("scripts/masterwork/roster.json")
 FACILITATOR_FILE = Path("facilitator/FACILITATOR.md")
+KNOWN_TOOLS = ("Read", "Glob", "Grep", "Write", "Edit", "Bash")  # any other name is refused
+SHELL = "Bash"
+SHELL_HALF = "factory"  # a Workshop Role has no shell
+STAGE_FILE = re.compile(r"^package:factory/\*/[a-z0-9][a-z0-9-]{0,48}\.md$")  # the one form a * may take
+
+# Roles that are written, validated and tested here, and not shipped: the build writes no agent file and no
+# roster entry for them. Claude Code gives a plugin no way to keep an agent out of its automatic choice of
+# helper, so the three Roles that build a task stay out of the plugin until a build command exists to direct
+# them. Releasing them is one change: empty this set, rebuild, and bring the tests that pin it up to date.
+HELD = frozenset({"engineer", "test-engineer", "code-reviewer"})
 
 
 class RoleError(MasterworkError):
@@ -78,6 +88,13 @@ def _validate(path: Path, meta: dict, body: str, tiers: Dict[str, str]) -> None:
         if (not isinstance(tools, list) or not tools
                 or not all(isinstance(t, str) and t.strip() and "," not in t for t in tools)):
             raise RoleError(path, "attribute 'tools' must be a list that names at least one tool, one per item")
+        unknown = [t for t in tools if t not in KNOWN_TOOLS]
+        if unknown:
+            raise RoleError(path, "attribute 'tools' names a tool the build does not know (%s); the tools a Role "
+                            "may have are %s" % (", ".join(unknown), ", ".join(KNOWN_TOOLS)))
+        if SHELL in tools and meta.get("half") != SHELL_HALF:
+            raise RoleError(path, "attribute 'tools': a Workshop Role has no shell; only a Role of the Factory "
+                            "half may list %s" % SHELL)
     if meta["half"] not in HALVES:
         raise RoleError(path, "attribute 'half' must be one of %s, not %r" % ("|".join(HALVES), meta["half"]))
     if meta["mode"] not in MODES:
@@ -87,6 +104,11 @@ def _validate(path: Path, meta: dict, body: str, tiers: Dict[str, str]) -> None:
                         % ("|".join(sorted(tiers)), meta["tier"]))
     for attr in REF_ATTRS:
         for item in meta[attr]:
+            if "*" in item:
+                if attr != "artifacts" or not STAGE_FILE.match(item):
+                    raise RoleError(path, "attribute '%s': a * is allowed only in an artifact of the form "
+                                    "package:factory/*/<stage>.md, where it stands for one task" % attr)
+                continue
             try:
                 refs.parse(item)
             except ValueError as exc:
@@ -114,32 +136,55 @@ def _render(rid: str, meta: dict, body: str, preamble: str, tiers: Dict[str, str
     return frontmatter.join(out_meta, text)
 
 
-def _generate(roles_dir: Path) -> Dict[Path, str]:
-    """Return every generated file, keyed by its path relative to the plugin dir."""
+def _sources(roles_dir: Path) -> Tuple[Dict[str, str], str, List[Tuple[str, dict, str]]]:
+    """The tiers, the preamble, and every Role source, validated: (id, attributes, body) in id order."""
     tiers = _load_tiers(roles_dir)
     preamble_path = roles_dir / "_preamble.md"
     try:
         preamble = preamble_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise RoleError(preamble_path, "cannot read preamble: %s" % exc)
-    files: Dict[Path, str] = {}
-    roster: Dict[str, Any] = {}
+    found = []
     for path in sorted(roles_dir.glob("*.md")):
         if path.name.startswith("_"):
             continue
-        rid = path.stem
         try:
             meta, body = frontmatter.split(path.read_text(encoding="utf-8"), str(path))
         except (OSError, MasterworkError) as exc:
             raise RoleError(path, str(exc))
-        _validate(path, meta, body, tiers)
+        _validate(path, meta, body, tiers)  # a held Role is validated exactly like any other
+        found.append((path.stem, meta, body))
+    return tiers, preamble, found
+
+
+def _entry(meta: dict) -> Dict[str, Any]:
+    return {"name": meta["name"], "half": meta["half"], "disciplines": meta["disciplines"],
+            "dangerous": _is_dangerous(meta["disciplines"]), "tier": meta["tier"],
+            "mode": meta["mode"], "reads": meta["reads"], "artifacts": meta["artifacts"]}
+
+
+def render_all(roles_dir: Path) -> Dict[str, str]:
+    """Every Role's generated text, keyed by Role id, held Roles included. Nothing is written."""
+    tiers, preamble, found = _sources(roles_dir)
+    return {rid: _render(rid, meta, body, preamble, tiers) for rid, meta, body in found}
+
+
+def roster_all(roles_dir: Path) -> Dict[str, Any]:
+    """The roster as it would be with no Role held: every Role's entry, keyed by Role id."""
+    return {rid: _entry(meta) for rid, meta, _ in _sources(roles_dir)[2]}
+
+
+def _generate(roles_dir: Path) -> Dict[Path, str]:
+    """Return every generated file, keyed by its path relative to the plugin dir. A held Role gets none."""
+    tiers, preamble, found = _sources(roles_dir)
+    files: Dict[Path, str] = {}
+    roster: Dict[str, Any] = {}
+    for rid, meta, body in found:
+        if rid in HELD:
+            continue
         target = FACILITATOR_FILE if rid == FACILITATOR else Path("agents") / (rid + ".md")
         files[target] = _render(rid, meta, body, preamble, tiers)
-        roster[rid] = {
-            "name": meta["name"], "half": meta["half"], "disciplines": meta["disciplines"],
-            "dangerous": _is_dangerous(meta["disciplines"]), "tier": meta["tier"],
-            "mode": meta["mode"], "reads": meta["reads"], "artifacts": meta["artifacts"],
-        }
+        roster[rid] = _entry(meta)
     files[ROSTER] = json.dumps({"schema_version": 1, "roles": roster}, indent=2, sort_keys=True) + "\n"
     return files
 

@@ -555,8 +555,8 @@ def test_a_character_that_does_not_print_is_refused_by_line_and_code_point(featu
 
 
 def test_a_character_that_does_not_print_is_refused_in_the_header_too(feature_pkg):
-    msg = problems(feature_pkg, HEAD.replace("schema_version: 1", "schema_version: 1  # a note\u200b") + CARD)
-    assert msg.split("\n")[1:] == ["  - " + L17 % (2, 0x200B)]
+    msg = problems(feature_pkg, HEAD.replace("schema_version: 1", "schema_version: 1\u200b") + CARD)
+    assert msg.split("\n")[1:2] == ["  - " + L17 % (2, 0x200B)]
 
 
 def test_tab_line_feed_and_carriage_return_are_allowed(feature_pkg):
@@ -791,3 +791,64 @@ def test_mw_never_asks_for_input():
     asking = [f.name for f in sorted(scripts.rglob("*.py"))
               if "input(" in f.read_text(encoding="utf-8") or "getpass" in f.read_text(encoding="utf-8")]
     assert asking == []
+
+
+# --- the header takes no comment; one card can be taken out whole; a stage Role's folder is not cited ---
+
+L22 = ("line %d: # in the header: a header line may not hold the # character (a number sign); remove it, or put the "
+       "words in the body")
+
+
+def test_a_comment_in_the_header_is_refused_by_line(feature_pkg):
+    head = HEAD.replace("schema_version: 1", "schema_version: 1  # %s" % MARKER).replace(
+        "    format: standard", "    format: standard\n# %s" % MARKER)
+    msg = problems(feature_pkg, head + CARD)
+    assert msg.split("\n")[1:] == ["  - " + L22 % 2, "  - " + L22 % 6]
+    assert MARKER not in msg
+    assert plan.examine(feature_pkg, SLUG).problems == [L22 % 2, L22 % 6]
+
+
+def test_a_number_sign_in_the_body_is_not_a_header_comment(feature_pkg):
+    loaded = loads(feature_pkg, CARD.replace("Build it.", "Build it, see issue # 12 # and so on."))
+    assert list(loaded.cards) == ["store"]
+
+
+def test_card_text_is_exactly_the_cards_section(feature_pkg):
+    first = card("store", task="Build it.\n\n```\n## api\n### Needs\n```\nMore.", done="- Tests pass.")
+    second = card("api", task="The second.", done="- It works.\n")
+    write_plan(feature_pkg, HEAD_TWO + "# A title\n\nAn overview.\n\n" + first + "\n" + second)
+    assert plan.card_text(feature_pkg, SLUG, "store") == first + "\n"
+    assert plan.card_text(feature_pkg, SLUG, "api") == second
+    assert plan.card_text(feature_pkg, SLUG, "store").startswith("## store\n\n### Task\nBuild it.")
+    for text in (plan.card_text(feature_pkg, SLUG, "store"), plan.card_text(feature_pkg, SLUG, "api")):
+        assert "schema_version" not in text and "An overview." not in text  # never the header, never the overview
+
+
+def test_card_text_keeps_the_files_own_line_endings(feature_pkg):
+    text = (HEAD + CARD).replace("\n", "\r\n")
+    write_plan(feature_pkg, text).write_bytes(text.encode("utf-8"))
+    assert plan.card_text(feature_pkg, SLUG, "store") == CARD.replace("\n", "\r\n")
+
+
+def test_card_text_is_refused_for_a_task_the_plan_does_not_have(feature_pkg):
+    write_plan(feature_pkg, HEAD + CARD)
+    for task in ("api", MARKER, "package", ""):
+        with pytest.raises(MasterworkError) as exc:
+            plan.card_text(feature_pkg, SLUG, task)
+        assert MARKER not in str(exc.value)
+
+
+def test_a_card_may_not_cite_a_stage_roles_folder(feature_pkg, tmp_path, monkeypatch):
+    import json
+
+    from masterwork import escalation
+
+    roster = dict(escalation.load_roster())
+    roster["engineer"] = {"artifacts": ["package:factory/*/build.md", "package:engineer/"], "reads": []}
+    path = tmp_path / "roster.json"
+    path.write_text(json.dumps({"roles": roster}), encoding="utf-8")
+    monkeypatch.setattr(escalation, "ROSTER_PATH", path)
+    msg = problems(feature_pkg, HEAD + card("store", needs=(
+        "`package:spec.md`", "`package:engineer/store/notes.md` what the build left",
+        "`package:technical-architect/design.md` the design")))
+    assert msg.split("\n")[1:] == ["  - " + L11 % (2, "unknown Role")]

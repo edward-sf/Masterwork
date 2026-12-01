@@ -43,11 +43,12 @@ def refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
                              % link.relative_to(root))
 
 
-def read_bounded(root: Path, path: Path) -> bytes:
-    """The bytes of a real, regular, UTF-8 file inside the project, of at most MAX_READ bytes.
+def read_bounded(root: Path, path: Path, limit: int = MAX_READ) -> bytes:
+    """The bytes of a real, regular, UTF-8 file inside the project, of at most `limit` bytes (MAX_READ, unless
+    the file is a record `mw` wrote itself, which may be larger).
 
     Nothing is read through a link, a file that is not a regular file is never opened, and no more than
-    MAX_READ + 1 bytes are ever read. The link check and the read are separate steps, not one.
+    `limit` + 1 bytes are ever read. The link check and the read are separate steps, not one.
     """
     try:
         if symlink_on_path(root, path) is not None:
@@ -61,20 +62,59 @@ def read_bounded(root: Path, path: Path) -> bytes:
         raise Unreadable("missing")
     if not stat.S_ISREG(info.st_mode):
         raise Unreadable("not-regular")
-    if info.st_size > MAX_READ:
+    if info.st_size > limit:
         raise Unreadable("too-large")
     try:
         with open(str(path), "rb") as f:
-            data = f.read(MAX_READ + 1)
+            data = f.read(limit + 1)
     except OSError:
         raise Unreadable("missing")
-    if len(data) > MAX_READ:
+    if len(data) > limit:
         raise Unreadable("too-large")
     try:
         data.decode("utf-8")
     except UnicodeDecodeError:
         raise Unreadable("not-utf8")
     return data
+
+
+class Unwritable(Exception):
+    """A file `write_own` did not write. `reason`: link, not-regular or failed. `path` is the file, or the
+    part of its path that is in the way."""
+
+    def __init__(self, reason: str, path: Path):
+        super().__init__(reason)
+        self.reason, self.path = reason, path
+
+
+def write_own(root: Path, path: Path, data: bytes) -> None:
+    """Write a file that only `mw` writes, inside the project: whole, or not at all.
+
+    Nothing is written through a link, and nothing that is not a regular file is replaced. The bytes go to
+    a new file beside the target, which then takes its place in one step, so no reader sees half a file.
+    """
+    link = symlink_on_path(root, path)
+    if link is not None:
+        raise Unwritable("link", link)
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        raise Unwritable("link", path)  # leads outside the project
+    if os.path.lexists(str(path)) and not stat.S_ISREG(os.lstat(str(path)).st_mode):
+        raise Unwritable("not-regular", path)
+    beside = path.with_name(".%s.%d.tmp" % (path.name, os.getpid()))
+    try:
+        os.makedirs(str(path.parent), exist_ok=True)
+        handle = os.open(str(beside), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)  # never an existing file or link
+        try:
+            with os.fdopen(handle, "wb") as f:
+                f.write(data)
+            os.replace(str(beside), str(path))
+        except BaseException:
+            os.unlink(str(beside))  # only the file made just above
+            raise
+    except OSError:
+        raise Unwritable("failed", path)
 
 
 @dataclass

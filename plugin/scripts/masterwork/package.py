@@ -18,7 +18,8 @@ TEMPLATES = project.TEMPLATES / "package"
 SCREENERS = ("security-engineer", "privacy-engineer")
 KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends", "baselines",
              "screening", "escalations", "approved_spec_sha256", "tracker",
-             "approved_plan_sha256", "last_step", "production")
+             "approved_plan_sha256", "last_step", "production", "plan_read")
+PLAN_READ_OUTCOMES = ("clear", "flagged", "reviewed")
 
 
 @dataclass
@@ -53,6 +54,8 @@ class Manifest:
     approved_plan_sha256: Optional[str] = None
     last_step: int = 0  # the newest step number issued to a production stage; it never goes down
     production: dict = field(default_factory=dict)  # identifiers, stage names, counters and hashes only
+    # The Security Engineer's read of the production plan: its outcome and the hash of the plan that was read.
+    plan_read: Optional[dict] = None
     body: str = ""
 
 
@@ -91,14 +94,25 @@ def _parse(text: str, slug: str) -> Manifest:
         raise MasterworkError("package.md: last_step must be a whole number (package %s)" % slug)
     if production is not None and not isinstance(production, dict):
         raise MasterworkError("package.md: production must be a mapping (package %s)" % slug)
+    read = meta.get("plan_read")  # absent in a manifest written before the field existed
+    if read is not None and not _is_plan_read(read):
+        raise MasterworkError("package.md: plan_read must be null, or an outcome and the plan's hash (package %s)"
+                              % slug)
     return Manifest(
         approved_plan_sha256=plan_hash, last_step=last_step, production=dict(production or {}),
+        plan_read=None if read is None else dict(read),
         schema_version=meta.get("schema_version", 1), slug=meta["slug"], title=meta["title"],
         kind=meta["kind"], state=meta["state"], owner=meta.get("owner"),
         brief=meta.get("brief"), amends=list(meta.get("amends") or []), baselines=dict(baselines),
         screening=dict(meta.get("screening") or {}), escalations=esc,
         approved_spec_sha256=meta.get("approved_spec_sha256"),
         tracker=dict(meta.get("tracker") or {}), body=body)
+
+
+def _is_plan_read(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == {"outcome", "sha256"}
+            and value["outcome"] in PLAN_READ_OUTCOMES and isinstance(value["sha256"], str)
+            and len(value["sha256"]) == 64 and not value["sha256"].strip("0123456789abcdef"))
 
 
 def _is_open(root: Path, slug: str) -> bool:
@@ -181,6 +195,7 @@ def save(root: Path, m: Manifest) -> None:
         m.schema_version = SCHEMA_VERSION
     values = {
         "approved_plan_sha256": m.approved_plan_sha256, "last_step": m.last_step, "production": m.production,
+        "plan_read": None if m.plan_read is None else dict(m.plan_read),
         "schema_version": m.schema_version, "slug": m.slug, "title": m.title, "kind": m.kind,
         "state": m.state, "owner": m.owner, "brief": m.brief, "amends": list(m.amends),
         "baselines": dict(m.baselines), "screening": dict(m.screening),

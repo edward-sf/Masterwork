@@ -15,6 +15,18 @@ NOTE_HELP = ("what the person was asked and what they answered, on one line (up 
 SET_ASIDE_HELP = ("set-aside [<package>]: move production-plan.md into the package's production-planner folder,\n"
                   "so the package has no plan. Allowed only while the package is being shaped; to do it for\n"
                   "an agreed package, amend it first with mw package amend. Nothing is deleted.")
+PLAN_READ_HELP = (
+    "plan-read [<package>] <clear|flagged|reviewed> <note>\n"
+    "Records the Security Engineer's read of the production plan. mw works out the plan's hash itself.\n"
+    "reviewed is allowed only after flagged, for the same plan.\n"
+    "Changing the plan, or amending the package, means the read no longer counts.\n"
+    "The note is one line in the Facilitator's own words, naming Roles or \"the human\", never people, with no "
+    "personal data, secrets or plan text.")
+PASS_HELP = (
+    "mw checks that the stage's file has the form its stage needs.\n"
+    "For a build, it also checks that files under the card's Touches changed, that no agent settings file outside "
+    "them did, and, where there is git, that no other file did.\n"
+    "It does not check that the work is right.")
 PRODUCTION_HELP = ("step: the number issued each time a stage begins; the stage's file must quote it\n"
                    "attempt: how many times a task has gone back to an earlier stage")
 
@@ -87,6 +99,11 @@ def _build_parser() -> argparse.ArgumentParser:
     _named(srec, "role", "clear|flagged", "note")
     srev = scr_sub.add_parser("reviewed", help="mark a flagged screen as fully reviewed")
     _named(srev, "role", "note")
+    _named(scr_sub.add_parser("plan-read", description=PLAN_READ_HELP,
+                              formatter_class=argparse.RawDescriptionHelpFormatter,
+                              help="record the Security Engineer's read of a package's production plan; approval "
+                                   "needs one that is clear or reviewed, for the plan as it is now"),
+           "clear|flagged|reviewed", "note")
     onb = sub.add_parser("onboarding", help="the user's onboarding marker")
     onb_sub = onb.add_subparsers(dest="action", metavar="<action>")
     onb_sub.required = True
@@ -107,7 +124,8 @@ def _build_parser() -> argparse.ArgumentParser:
     prod_sub = prod.add_subparsers(dest="action", metavar="<action>")
     prod_sub.required = True
     _named(prod_sub.add_parser("start", help="start production of an approved package that has a production plan"))
-    _named(prod_sub.add_parser("pass", help="accept a stage's file and move to the next stage"), "task", "stage")
+    _named(prod_sub.add_parser("pass", description=PASS_HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
+                               help="accept a stage's file and move to the next stage"), "task", "stage")
     pfail = prod_sub.add_parser("fail", help="record that a check failed and go back")
     _named(pfail, "task", "stage")
     pfail.add_argument("--reopen", help=REOPEN_HELP)
@@ -245,6 +263,10 @@ def _screening(args: argparse.Namespace, root: Path) -> int:
         role, outcome, note = words
         screening.record(root, slug, role, outcome, note)
         print("recorded %s: %s" % (role, outcome))
+    elif args.action == "plan-read":
+        outcome, note = words
+        screening.plan_read(root, slug, outcome, note)
+        print("recorded %s plan read: %s" % (screening.READER, outcome))
     else:
         role, note = words
         screening.reviewed(root, slug, role, note)
@@ -313,19 +335,24 @@ def _package(args: argparse.Namespace, root: Path) -> int:
         name, _ = _words(args)  # with no name and no current package, list them all
         slug = package.current(root) if name is None else package.resolve(root, name)
         print(package.describe(root, slug))
-        if slug is not None:  # one more line, only for a package approved with a plan or in production
-            line = production.status_line(root, package.load(root, slug))
-            if line is not None:
-                print(line)
+        if slug is not None:  # more lines, only for a package that has a plan or is in production
+            m = package.load(root, slug)
+            for line in (screening.plan_read_line(root, m), production.status_line(root, m)):
+                if line is not None:
+                    print(line)
         return 0
     slug, words = _target(args, root)
     if args.action == "advance":
         m = state.advance(root, slug, words[0])
         print("package %s is now %s" % (m.slug, m.state))
     elif args.action == "amend":
-        was_running = package.load(root, slug).state == "in-production"
+        before = package.load(root, slug)
+        was_running, was_read = before.state == "in-production", before.plan_read is not None
         m = state.amend(root, slug, args.reason)
         print("package %s returned to shaping" % m.slug)
+        if was_read:
+            print("the security read of the plan no longer counts, because the package went back to shaping. The "
+                  "plan needs a new read.")
         if was_running:
             print("production was reset; the files in %s/factory/ were left where they are."
                   % package.dir_for(root, slug).relative_to(root).as_posix())
