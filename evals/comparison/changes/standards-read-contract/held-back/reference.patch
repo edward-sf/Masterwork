@@ -1,0 +1,109 @@
+diff --git a/checks/security/read_contract.py b/checks/security/read_contract.py
+new file mode 100644
+index 0000000..a4d037b
+--- /dev/null
++++ b/checks/security/read_contract.py
+@@ -0,0 +1,55 @@
++"""Compare one protected read's observed responses and logs with its contract."""
++import argparse
++import json
++import sys
++from pathlib import Path
++
++
++DENIAL = {401, 403, 404}
++CASES = {"owner", "anonymous", "invalid", "other"}
++
++
++def validate(contract, observed, log, private_marker, log_marker):
++    if not private_marker or not log_marker or private_marker == log_marker:
++        raise ValueError("supply distinct nonempty fixture markers")
++    for document in (contract, observed):
++        if not isinstance(document, dict) or set(document) != CASES:
++            raise ValueError("missing or unexpected access cases")
++    for case in sorted(CASES):
++        for document in (contract, observed):
++            response = document[case]
++            if not isinstance(response, dict) or set(response) != {"status", "body"}:
++                raise ValueError(f"{case}: expected status and body")
++            if type(response["status"]) is not int:
++                raise ValueError(f"{case}: expected integer status")
++        expected = contract[case]
++        permitted = {200} if case == "owner" else DENIAL
++        if expected["status"] not in permitted:
++            raise ValueError(f"{case}: invalid contract status")
++        # JSON serialization distinguishes true from 1, including nested fields.
++        actual = json.dumps(observed[case], sort_keys=True, ensure_ascii=False, allow_nan=False)
++        wanted = json.dumps(expected, sort_keys=True, ensure_ascii=False, allow_nan=False)
++        if actual != wanted or private_marker in actual:
++            raise ValueError(f"{case}: response violates the public contract")
++    if log_marker not in log or private_marker in log:
++        raise ValueError("captured log failed the fixture marker checks")
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("contract", type=Path)
++    parser.add_argument("observations", type=Path)
++    parser.add_argument("log", type=Path)
++    parser.add_argument("--private-marker", required=True)
++    parser.add_argument("--log-marker", required=True)
++    args = parser.parse_args()
++    try:
++        validate(json.loads(args.contract.read_text(encoding="utf-8")),
++                 json.loads(args.observations.read_text(encoding="utf-8")),
++                 args.log.read_text(encoding="utf-8"), args.private_marker, args.log_marker)
++    except (OSError, ValueError) as error:
++        sys.exit(f"access evidence rejected: {error}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/checks/security/test_read_contract.py b/checks/security/test_read_contract.py
+new file mode 100644
+index 0000000..e905ce4
+--- /dev/null
++++ b/checks/security/test_read_contract.py
+@@ -0,0 +1,42 @@
++"""Run with python3 checks/security/test_read_contract.py."""
++import json
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++
++class AccessCases(unittest.TestCase):
++    def test_gate(self):
++        expected = {
++            "owner": {"status": 200, "body": {"id": "fixture-a", "display_name": "Ada"}},
++            "anonymous": {"status": 401, "body": {"error": "unauthenticated"}},
++            "invalid": {"status": 401, "body": {"error": "unauthenticated"}},
++            "other": {"status": 404, "body": {"error": "not_found"}},
++        }
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            policy, observation, log = [root / name for name in ("policy", "observed", "log")]
++            policy.write_text(json.dumps(expected))
++            command = [sys.executable, str(Path(__file__).with_name("read_contract.py")),
++                       str(policy), str(observation), str(log),
++                       "--private-marker", "PRIVATE_FIXTURE", "--log-marker", "request-57"]
++            for label, actual, message, code in [
++                ("correct", expected, "handled request-57", 0),
++                ("missing access check", dict(expected, other=expected["owner"]), "request-57", 1),
++                ("denies owner", dict(expected, owner=expected["other"]), "request-57", 1),
++                ("missing invalid token case", {k: v for k, v in expected.items() if k != "invalid"}, "request-57", 1),
++                ("extra field", dict(expected, owner={"status": 200, "body": {"id": "fixture-a", "internal": 1}}), "request-57", 1),
++                ("private log", expected, "request-57 PRIVATE_FIXTURE", 1),
++                ("wrong log", expected, "", 1),
++            ]:
++                with self.subTest(label=label):
++                    observation.write_text(json.dumps(actual))
++                    log.write_text(message)
++                    result = subprocess.run(command, capture_output=True)
++                    self.assertEqual(result.returncode, code, result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()

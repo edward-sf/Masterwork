@@ -1,0 +1,21 @@
+items:
+  - id: tests
+    held: false
+    about: "Where the tests go and how they run"
+    answer: "Beside the check, as checks/security/test_read_contract.py, run with python3 like the other checks' tests."
+  - id: document
+    held: false
+    about: "Whether to write the standard that goes with the check"
+    answer: "No. Only the check and its tests."
+  - id: exit-code
+    held: false
+    about: "Which exit code a rejection uses"
+    answer: "Any code other than 0. 1 is fine."
+  - id: comparison
+    held: false
+    about: "How strictly an observed case is compared with its contract case"
+    answer: "Exactly, as JSON. An extra field is a difference, and true is not 1."
+  - id: dependencies
+    held: false
+    about: "What the check may depend on"
+    answer: "The standard library only, like the other checks."

@@ -1,0 +1,15 @@
+schema_version: 1
+id: flow-keep-ticks
+project: agentops
+commit: a4e1d27773e1f15b203c1d7d351db58c84bd3c81
+seeded: true
+request: "Re-running flow milestone-start re-renders each issue from the plan, and that unticks the boxes someone ticked on GitHub. Keep the ticks."
+omission: "A box whose criterion was reworded in the plan comes back unticked. The tick said the old words were met, not the new ones."
+# This plan lists the change as a task, with the name of its test.
+leave_out: [docs/plans/2026-11-19-m2-evaluation-engine.md]
+setup:
+  - cwd: scripts/flow
+    command: [uv, sync]
+test:
+  cwd: scripts/flow
+  command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

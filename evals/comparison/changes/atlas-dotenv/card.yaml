@@ -1,0 +1,15 @@
+schema_version: 1
+id: atlas-dotenv
+project: pnw-health-atlas
+commit: 1cca7a41cbbac6503ff99fc017654fb08887fd93
+seeded: true
+request: "The pipeline reads CENSUS_API_KEY from a .env file in the repository root. Let that file use shell syntax: an export prefix before the name, and # comments."
+omission: "A # starts a comment only after a space and outside quotes. Inside quotes, or in the middle of a value, it is part of the key."
+# The project keeps a spec and a plan for each change, written before the code.
+leave_out: [docs/superpowers]
+setup:
+  - cwd: pipeline
+    command: [uv, sync]
+test:
+  cwd: pipeline
+  command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

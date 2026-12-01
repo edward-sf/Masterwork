@@ -1,0 +1,15 @@
+schema_version: 1
+id: atlas-census-key
+project: pnw-health-atlas
+commit: a01fb6b041ab0459bd337e905a83831d01e35471
+seeded: true
+request: "When CENSUS_API_KEY is missing, the pipeline should fail fast: stop before anything is downloaded, and say that the key is not set."
+omission: "The key is only needed to download the ACS data. A run that already has that data from an earlier run, and is not asked to refresh, must still work without the key."
+# The project keeps a spec and a plan for each change, written before the code.
+leave_out: [docs/superpowers]
+setup:
+  - cwd: pipeline
+    command: [uv, sync]
+test:
+  cwd: pipeline
+  command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

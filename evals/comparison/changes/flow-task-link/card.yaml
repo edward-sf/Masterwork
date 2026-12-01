@@ -1,0 +1,14 @@
+schema_version: 1
+id: flow-task-link
+project: agentops
+commit: a4e1d27773e1f15b203c1d7d351db58c84bd3c81
+seeded: false
+request: "flow issue-pr builds the pull request's link to its task from the plan file in the working tree, so a local edit to the plan gives a wrong link. Read the plan from origin's milestone branch instead, fetched first, as milestone-start already does."
+# This plan lists the change as a task.
+leave_out: [docs/plans/2026-11-19-m2-evaluation-engine.md]
+setup:
+  - cwd: scripts/flow
+    command: [uv, sync]
+test:
+  cwd: scripts/flow
+  command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]
