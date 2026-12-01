@@ -1,0 +1,8 @@
+[project]
+name = "pnote"
+version = "0.1.0"
+description = "A tiny command-line note keeper"
+requires-python = ">=3.9"
+
+[project.scripts]
+pnote = "pnote.cli:main"

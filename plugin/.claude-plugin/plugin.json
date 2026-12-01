@@ -1,0 +1,10 @@
+{
+  "name": "masterwork",
+  "version": "0.1.0",
+  "description": "An Agentic Workshop and Factory: expert Roles review your work or shape it before you build. Writes files, never changes git.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Edward Simpson-Fitzgibbon"
+  },
+  "repository": "https://github.com/edward-sf/Masterwork"
+}

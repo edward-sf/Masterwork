@@ -1,0 +1,13 @@
+{
+  "name": "masterwork",
+  "owner": {
+    "name": "Edward Simpson-Fitzgibbon"
+  },
+  "plugins": [
+    {
+      "name": "masterwork",
+      "source": "./plugin",
+      "description": "An Agentic Workshop and Factory: expert Roles review your work or shape it before you build. Writes files, never changes git."
+    }
+  ]
+}

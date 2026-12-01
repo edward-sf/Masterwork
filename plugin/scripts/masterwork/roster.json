@@ -1,0 +1,158 @@
+{
+  "roles": {
+    "accessibility-specialist": {
+      "artifacts": [
+        "canon:ACCESSIBILITY.md",
+        "package:accessibility-specialist/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Accessibility"
+      ],
+      "half": "workshop",
+      "mode": "proposal",
+      "name": "Accessibility Specialist",
+      "reads": [
+        "canon:ACCESSIBILITY.md",
+        "canon:EXPERIENCE.md",
+        "canon:DESIGN.md",
+        "package:spec.md"
+      ],
+      "tier": "balanced"
+    },
+    "experience-designer": {
+      "artifacts": [
+        "canon:EXPERIENCE.md",
+        "package:experience-designer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Experience Design",
+        "Content Design"
+      ],
+      "half": "workshop",
+      "mode": "proposal",
+      "name": "Experience Designer",
+      "reads": [
+        "canon:EXPERIENCE.md",
+        "canon:PRODUCT.md",
+        "package:spec.md"
+      ],
+      "tier": "balanced"
+    },
+    "privacy-engineer": {
+      "artifacts": [
+        "canon:PRIVACY.md",
+        "package:privacy-engineer/"
+      ],
+      "dangerous": true,
+      "disciplines": [
+        "Privacy Engineering"
+      ],
+      "half": "workshop",
+      "mode": "proposal",
+      "name": "Privacy Engineer",
+      "reads": [
+        "canon:PRIVACY.md",
+        "canon:ARCHITECTURE.md",
+        "package:spec.md"
+      ],
+      "tier": "deep"
+    },
+    "product-strategist": {
+      "artifacts": [
+        "canon:PRODUCT.md",
+        "package:product-strategist/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Product Strategy"
+      ],
+      "half": "workshop",
+      "mode": "interview",
+      "name": "Product Strategist",
+      "reads": [
+        "canon:PRODUCT.md",
+        "package:spec.md"
+      ],
+      "tier": "deep"
+    },
+    "security-engineer": {
+      "artifacts": [
+        "canon:SECURITY.md",
+        "package:security-engineer/"
+      ],
+      "dangerous": true,
+      "disciplines": [
+        "Security Engineering"
+      ],
+      "half": "workshop",
+      "mode": "proposal",
+      "name": "Security Engineer",
+      "reads": [
+        "canon:SECURITY.md",
+        "canon:ARCHITECTURE.md",
+        "package:spec.md"
+      ],
+      "tier": "deep"
+    },
+    "technical-architect": {
+      "artifacts": [
+        "canon:ARCHITECTURE.md",
+        "package:technical-architect/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Software Architecture"
+      ],
+      "half": "workshop",
+      "mode": "proposal",
+      "name": "Technical Architect",
+      "reads": [
+        "canon:ARCHITECTURE.md",
+        "package:spec.md"
+      ],
+      "tier": "deep"
+    },
+    "visual-designer": {
+      "artifacts": [
+        "canon:DESIGN.md",
+        "package:visual-designer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Visual Design",
+        "Artistic Direction"
+      ],
+      "half": "workshop",
+      "mode": "proposal",
+      "name": "Visual Designer",
+      "reads": [
+        "canon:DESIGN.md",
+        "canon:PRODUCT.md",
+        "package:spec.md"
+      ],
+      "tier": "balanced"
+    },
+    "workshop-facilitator": {
+      "artifacts": [
+        "package:spec.md",
+        "package:decision-log.md",
+        "package:adrs/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Facilitation"
+      ],
+      "half": "workshop",
+      "mode": "interview",
+      "name": "Workshop Facilitator",
+      "reads": [
+        "package:spec.md",
+        "package:decision-log.md"
+      ],
+      "tier": "deep"
+    }
+  },
+  "schema_version": 1
+}

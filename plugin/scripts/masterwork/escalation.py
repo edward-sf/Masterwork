@@ -1,0 +1,278 @@
+"""Escalations: classification, recording, and resolution.
+
+The class of an escalation is computed here from the roster and the canon index. It is never
+accepted from the caller. Dangerous and user-facing escalations are resolved with the human's answer;
+internal ones are settled by the Role that owns the artifact.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import List, Set, Union
+
+from . import GuardError, MasterworkError, canon, package, project, refs
+from .package import Escalation
+
+ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
+CARD_TEMPLATE = project.TEMPLATES / "escalation-card.md"
+ARTIFACT_KINDS = ("canon", "package")
+RESOLVE_COMMAND = "mw escalation resolve %s %s --decision '<the human's answer>'"
+NEEDS_HUMAN = ("marking %s not applicable is a dangerous decision and requires a human decision: "
+               "open an escalation on canon:%s and have the human resolve it")
+
+
+def load_roster(path: Path = None) -> dict:
+    path = Path(path) if path is not None else ROSTER_PATH
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MasterworkError("cannot read the role roster %s: %s" % (path, exc))
+    roles = data.get("roles") if isinstance(data, dict) else None
+    if not isinstance(roles, dict):
+        raise MasterworkError("role roster %s has no 'roles' mapping" % path)
+    return roles
+
+
+def template_index() -> List[canon.CanonEntry]:
+    """Flags and ownership come from the index shipped with the plugin, never from a project file."""
+    return canon.load_index(project.TEMPLATES / "canon" / "index.md")
+
+
+def effective_index(root: Path, slug: str) -> List[canon.CanonEntry]:
+    drafted = package.dir_for(root, slug) / "canon" / "index.md"
+    return canon.load_index(drafted if drafted.is_file() else project.index_or_template(root))
+
+
+def _parse_artifacts(artifacts: List[str]) -> List[refs.Ref]:
+    parsed = []
+    for text in artifacts:
+        try:
+            ref = refs.parse(text)
+        except ValueError as exc:
+            raise GuardError(str(exc))
+        if ref.kind not in ARTIFACT_KINDS:
+            raise GuardError("artifact %r must be a canon: or package: reference" % text)
+        parsed.append(ref)
+    return parsed
+
+
+def _check_roles(roster: dict, roles: List[str]) -> None:
+    unknown = [r for r in roles if r not in roster]
+    if unknown:
+        raise GuardError("not in the roster: %s" % ", ".join(unknown))
+
+
+def _canon_entry(index: List[canon.CanonEntry], ref: refs.Ref) -> canon.CanonEntry:
+    for e in index:
+        if e.file == ref.path:
+            return e
+    raise GuardError("%s is not a canonical artifact: name one of %s exactly"
+                     % (ref, ", ".join(e.file for e in index)))
+
+
+def _check_package_refs(roster: dict, parsed: List[refs.Ref]) -> None:
+    """Every internal escalation needs a Role that can settle it: package: refs name a Role directory."""
+    for ref in parsed:
+        if ref.kind != "package":
+            continue
+        role, sep, rest = ref.path.partition("/")
+        if not sep or not rest or role not in roster:
+            raise GuardError("%s is not under a Role directory: name package:<role-id>/<path>, where "
+                             "<role-id> is one of %s" % (ref, ", ".join(sorted(roster))))
+
+
+def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], artifacts: List[str]) -> str:
+    _check_roles(roster, roles)
+    parsed = _parse_artifacts(artifacts)
+    entries = [_canon_entry(index, r) for r in parsed if r.kind == "canon"]
+    # A package: artifact is owned by the Role named in its first path segment, so the contested work
+    # takes that Role's class: dangerous for a dangerous Role, and user-facing for a Role that owns a
+    # user-facing canonical artifact. For user-facing, Roles merely taking part in the dispute do not
+    # count: that would make every dispute with a designer user-facing.
+    package_owners = {r.path.split("/", 1)[0] for r in parsed if r.kind == "package"}
+    involved = set(roles) | package_owners
+    if any(roster.get(r, {}).get("dangerous") for r in involved) or any(e.dangerous for e in entries):
+        return "dangerous"
+    owned_user_facing = {e.owner for e in index if e.user_facing}
+    if any(e.user_facing for e in entries) or package_owners & owned_user_facing:
+        return "user-facing"
+    return "internal"
+
+
+def _owner_of(index: List[canon.CanonEntry], ref: refs.Ref):
+    if ref.kind == "package":
+        return ref.path.split("/", 1)[0]
+    return _canon_entry(index, ref).owner
+
+
+def _paused(roster: dict, escalations: List[Escalation]) -> Union[List[str], str]:
+    live = [e for e in escalations if e.status == "open"]
+    if any(e.klass == "dangerous" for e in live):
+        return "*"
+    contested = [refs.parse(a) for e in live if e.klass == "user-facing" for a in e.artifacts]
+    paused = set()
+    for rid, role in roster.items():
+        reads = [refs.parse(r) for r in role.get("reads", [])]
+        if any(refs.overlap(r, c) for r in reads for c in contested):
+            paused.add(rid)
+    return sorted(paused)
+
+
+def paused_roles(root: Path, slug: str) -> Union[List[str], str]:
+    return _paused(load_roster(), package.load(root, slug).escalations)
+
+
+def require_no_dangerous(root: Path, slug: str) -> None:
+    """A dangerous objection blocks all further shaping until the human's answer is recorded."""
+    for e in package.load(root, slug).escalations:
+        if e.status == "open" and e.klass == "dangerous":
+            raise GuardError("dangerous escalation %s is open and blocks all shaping until the human's answer is "
+                             "recorded: %s" % (e.id, RESOLVE_COMMAND % (slug, e.id)))
+
+
+def _log_path(root: Path, slug: str) -> Path:
+    return package.dir_for(root, slug) / "decision-log.md"
+
+
+def _append_log(root: Path, slug: str, text: str) -> None:
+    f = _log_path(root, slug)
+    old = f.read_text(encoding="utf-8") if f.is_file() else ""
+    if old and not old.endswith("\n"):
+        old += "\n"
+    f.write_text(old + "\n" + text.rstrip("\n") + "\n", encoding="utf-8")
+
+
+def _card(esc: Escalation, positions: List[str], paused: Union[List[str], str]) -> str:
+    if paused == "*":
+        paused_text = "All Roles (dangerous escalation)."
+    elif paused:
+        paused_text = "Roles: %s." % ", ".join(paused)
+    else:
+        paused_text = "Nothing."
+    pos_text = "\n".join("- %s" % p for p in positions) or "- (none recorded)"
+    template = CARD_TEMPLATE.read_text(encoding="utf-8")
+    return template.format(id=esc.id, klass=esc.klass, question=esc.question,
+                           roles=", ".join(esc.roles), artifacts=", ".join(esc.artifacts),
+                           positions=pos_text, paused=paused_text)
+
+
+def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question: str,  # noqa: A001
+         positions: List[str]) -> Escalation:
+    roles, artifacts = list(roles), list(artifacts)
+    question = " ".join((question or "").split())
+    if not roles:
+        raise GuardError("an escalation needs at least one Role")
+    if not artifacts:
+        raise GuardError("an escalation needs at least one contested artifact")
+    if not question:
+        raise GuardError("an escalation needs a question")
+    m = package.load(root, slug)
+    package.require_shaping(m)
+    _check_package_refs(load_roster(), _parse_artifacts(artifacts))
+    klass = classify(load_roster(), template_index(), roles, artifacts)
+    number = max([int(e.id[2:]) for e in m.escalations if re.match(r"^E-\d+$", e.id or "")] + [0]) + 1
+    clean = [" ".join(p.split()) for p in positions]
+    clean = [p for p in clean if p]
+    esc = Escalation(id="E-%03d" % number, klass=klass, roles=roles, artifacts=artifacts,
+                     question=question, status="open", resolution=None, positions=clean)
+    m.escalations.append(esc)
+    _append_log(root, slug, _card(esc, clean,
+                                  _paused(load_roster(), m.escalations)))
+    package.save(root, m)
+    return esc
+
+
+def _find(m: package.Manifest, esc_id: str) -> Escalation:
+    for e in m.escalations:
+        if e.id == esc_id:
+            return e
+    raise GuardError("no escalation %s in package %s" % (esc_id, m.slug))
+
+
+def _open_card(m: package.Manifest, esc_id: str) -> Escalation:
+    esc = _find(m, esc_id)
+    if esc.status != "open":
+        raise GuardError("%s is already %s" % (esc_id, esc.status))
+    return esc
+
+
+def _close(root: Path, m: package.Manifest, esc: Escalation, decided_by: str, decision: str,
+           dissent: List[str]) -> Escalation:
+    """Log the decision with the positions it overrules, and resolve the card."""
+    lines = ["## %s resolved" % esc.id, "", "- Decided by: %s" % decided_by,
+             "- Decision: %s" % decision, "- Dissent:"]
+    lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
+    _append_log(root, m.slug, "\n".join(lines))
+    esc.status, esc.resolution = "resolved", decision
+    package.save(root, m)
+    return esc
+
+
+def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decision: str) -> Escalation:
+    decision = " ".join((decision or "").split())
+    if not decision:
+        raise GuardError("a decision is required")
+    m = package.load(root, slug)
+    esc = _open_card(m, esc_id)
+    if esc.klass != "internal":
+        raise GuardError("%s is %s: a human decides it. Record the human's answer with %s"
+                         % (esc_id, esc.klass, RESOLVE_COMMAND % (slug, esc_id)))
+    index = template_index()
+    for ref in _parse_artifacts(esc.artifacts):
+        owner = _owner_of(index, ref)
+        if owner != owner_role:
+            raise GuardError("%s does not own %s (owner: %s)" % (owner_role, ref, owner or "none"))
+    dissent = [p for p in esc.positions if not p.startswith(owner_role + ":")]
+    return _close(root, m, esc, owner_role, decision, dissent)
+
+
+def resolve(root: Path, slug: str, esc_id: str, decision: str) -> Escalation:
+    """Record the human's answer to a user-facing or dangerous card. Every position stays as dissent."""
+    decision = " ".join((decision or "").split())
+    if not decision:
+        raise GuardError("a decision is required")
+    m = package.load(root, slug)
+    esc = _open_card(m, esc_id)
+    if esc.klass == "internal":
+        raise GuardError("%s is internal: the Role that owns it settles it with mw escalation settle" % esc_id)
+    return _close(root, m, esc, "human", decision, esc.positions)
+
+
+def human_settled(esc: Escalation, file: str) -> bool:
+    """True if `esc` is a resolved dangerous escalation on canon:`file`; only a human's answer resolves one."""
+    return esc.klass == "dangerous" and "canon:%s" % file in esc.artifacts and esc.status == "resolved"
+
+
+def _not_applicable_in_project(root: Path) -> Set[str]:
+    """The files the project's own documents index marks not applicable; none without a readable index."""
+    index = project.paths(root).index
+    if not index.is_file():
+        return set()
+    try:
+        return {e.file for e in canon.load_index(index) if e.state == "not-applicable"}
+    except MasterworkError:
+        return set()
+
+
+def unapproved_removals(root: Path, m: package.Manifest) -> List[str]:
+    """One problem per dangerous artifact this package newly marks not applicable without a human decision.
+
+    The package's drafted index can be edited directly, so approval and finish recheck it against the
+    project's documents index instead of trusting that every change went through `mw canon set-state`.
+    """
+    drafted = package.dir_for(root, m.slug) / "canon" / "index.md"
+    if not drafted.is_file() and not project.paths(root).index.is_file():
+        return []
+    dangerous = {e.file for e in template_index() if e.dangerous}
+    marked = {e.file for e in effective_index(root, m.slug) if e.state == "not-applicable"} & dangerous
+    new = sorted(marked - _not_applicable_in_project(root))
+    return ["%s (it is not marked so in the project's documents index)" % (NEEDS_HUMAN % (f, f))
+            for f in new if not any(human_settled(e, f) for e in m.escalations)]
+
+
+def render_card(root: Path, slug: str, esc_id: str) -> str:
+    """The card text as written to decision-log.md."""
+    text = _log_path(root, slug).read_text(encoding="utf-8")
+    m = re.search(r"^## %s:.*?(?=^## |\Z)" % re.escape(esc_id), text, re.S | re.M)
+    return m.group(0).rstrip("\n") if m else ""
