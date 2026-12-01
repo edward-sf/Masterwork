@@ -9,6 +9,9 @@ leave_out: [docs/superpowers]
 setup:
   - cwd: pipeline
     command: [uv, sync]
+tests:
+  stated: 7
+  seeded: 0
 test:
   cwd: pipeline
   command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

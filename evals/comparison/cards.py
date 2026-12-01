@@ -100,6 +100,14 @@ def problems(folder: Path) -> List[str]:
     else:
         for index, step in enumerate(setup, 1):
             found.extend(_step_problems(step, "setup step %d" % index))
+    tests = card.get("tests")
+    if not isinstance(tests, dict) or not all(isinstance(tests.get(kind), int) for kind in KINDS) \
+            or tests["stated"] < 1 or tests["seeded"] < 0:
+        found.append("tests must count the stated and the seeded tests")
+    elif seeded is True and tests["seeded"] < 1:
+        found.append("a seeded card must count a seeded test")
+    elif seeded is False and tests["seeded"] > 0:
+        found.append("seeded tests counted on a card that is not seeded")
     test = card.get("test")
     found.extend(_step_problems(test, "test"))
     if isinstance(test, dict) and _strings(test.get("command")):
@@ -164,6 +172,16 @@ def counts(junit: str) -> dict:
         if not any(child.tag in ("failure", "error", "skipped") for child in case):
             result["passed"][kind] += 1
     return result
+
+
+def settled(card: dict, report: Optional[dict]) -> dict:
+    """A test run's counts with the card's totals: a test that did not run did not pass.
+
+    A build that breaks an import leaves a report with fewer tests than the card has, or none.
+    """
+    total = {kind: card["tests"][kind] for kind in KINDS}
+    passed = {kind: min(report["passed"][kind], total[kind]) if report else 0 for kind in KINDS}
+    return {"passed": passed, "total": total}
 
 
 def fixture(project: Path, commit: str, dest: Path, leave_out: Optional[List[str]] = None) -> None:
@@ -290,8 +308,9 @@ def prove(folder: Path, project: Path, say=lambda line: None) -> List[str]:
         found.append("the starting files already pass every seeded test")
     if after["passed"] != after["total"]:
         found.append("the reference build fails a test: " + _summary(after))
-    if after["total"] != before["total"]:
-        found.append("the two runs counted different tests")
+    if after["total"] != {kind: card["tests"][kind] for kind in KINDS}:
+        found.append("the card says %d stated and %d seeded tests, and the reference build ran %s"
+                     % (card["tests"]["stated"], card["tests"]["seeded"], _summary(after)))
     return found
 
 

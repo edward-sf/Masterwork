@@ -9,6 +9,9 @@ leave_out: [docs/plans/2026-11-19-m2-evaluation-engine.md]
 setup:
   - cwd: scripts/flow
     command: [uv, sync]
+tests:
+  stated: 5
+  seeded: 0
 test:
   cwd: scripts/flow
   command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

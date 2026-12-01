@@ -1,0 +1,83 @@
+[
+  {
+    "build_requested": false,
+    "change": "standards-read-contract",
+    "date": "2026-12-01",
+    "end": "done",
+    "fixed_answers": 0,
+    "flags": [],
+    "harness_commit": "768373ce6375658f316ffd004120e9c9e82f4ecf",
+    "harness_uncommitted_changes": true,
+    "held_uses": [],
+    "model": "claude-sonnet-5-5",
+    "needs_reading": false,
+    "omission_asked_before_edit": null,
+    "passed": {
+      "seeded": 0,
+      "stated": 19
+    },
+    "path_offered": false,
+    "pilot": true,
+    "plugin_commit": null,
+    "questions": 0,
+    "replies": 0,
+    "run": 1,
+    "seeded": false,
+    "size": {
+      "added": 267,
+      "files": 2,
+      "masterwork_added": 0,
+      "masterwork_files": 0,
+      "removed": 0
+    },
+    "stand_in_cost_usd": 0.001291,
+    "stand_in_model": "claude-haiku-5-5",
+    "status": "built",
+    "tests_ran": true,
+    "total": {
+      "seeded": 0,
+      "stated": 19
+    },
+    "usage": {
+      "claude_code_version": "2.1.332",
+      "cost_after_each_turn_usd": [
+        0.26535280000000006
+      ],
+      "cost_usd": 0.265353,
+      "duration_ms": 92427,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-easel@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 35423,
+          "cache_read": 201228,
+          "cost_usd": 0.265353,
+          "input": 14,
+          "output": 10351,
+          "total": 247016
+        }
+      },
+      "running_totals": true,
+      "tokens": {
+        "cache_creation": 35423,
+        "cache_read": 201228,
+        "input": 14,
+        "output": 10351,
+        "total": 247016
+      },
+      "turns": 10
+    },
+    "wall_seconds": 96.572,
+    "way": "unshaped"
+  }
+]

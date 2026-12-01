@@ -21,6 +21,9 @@ commit: {commit}
 seeded: {seeded}
 request: "Add a shout command that prints its words in capitals."
 {omission}setup: []
+tests:
+  stated: 1
+  seeded: {seeded_tests}
 test:
   cwd: .
   command: ["{python}", -m, pytest, "{{tests}}", "--junitxml", "{{report}}", -q, -p, "no:cacheprovider"]
@@ -82,7 +85,8 @@ def write_card(root: Path, commit: str, seeded: bool = True, name: str = "tiny-s
     tests.mkdir(parents=True)
     omission = 'omission: "The line ends with an exclamation mark."\n' if seeded else ""
     (folder / "card.yaml").write_text(CARD.format(id=name, commit=commit, seeded="true" if seeded else "false",
-                                                  omission=omission, python=sys.executable))
+                                                  omission=omission, python=sys.executable,
+                                                  seeded_tests=1 if seeded else 0))
     (folder / "answers.yaml").write_text(ANSWERS if seeded else ANSWERS.replace("held: true", "held: false"))
     (tests / "test_stated_shout.py").write_text(STATED_TEST)
     if seeded:
@@ -114,6 +118,8 @@ def test_a_card_is_read_with_its_answer_sheet(cards, tmp_path):
     ("prints its words", "prints its words, with an exclamation mark,", "request gives away"),
     ('"{report}", ', "", "{report}"),
     ('omission: "The line ends with an exclamation mark."\n', "", "omission"),
+    ("  stated: 1\n", "", "tests must count"),
+    ("  seeded: 1\n", "  seeded: 0\n", "seeded card must count a seeded test"),
 ])
 def test_a_faulty_card_is_reported(cards, tmp_path, old, new, reason):
     folder = write_card(tmp_path, "a" * 40)
@@ -235,3 +241,18 @@ def test_tests_the_starting_files_already_pass_are_reported(cards, project, tmp_
     (folder / "held-back" / "tests" / "test_seeded_shout.py").write_text(
         "def test_ending():\n    assert True\n")
     assert any("seeded test" in p for p in cards.prove(folder, project))
+
+
+def test_a_card_that_miscounts_its_tests_is_reported(cards, project, tmp_path):
+    folder = write_card(tmp_path, head(project))
+    card = folder / "card.yaml"
+    card.write_text(card.read_text().replace("  stated: 1\n", "  stated: 3\n"))
+    assert any("card says" in p for p in cards.prove(folder, project))
+
+
+def test_a_build_that_breaks_the_tests_is_counted_against_the_card(cards):
+    card = {"tests": {"stated": 3, "seeded": 2}}
+    report = {"passed": {"stated": 1, "seeded": 0}, "total": {"stated": 1, "seeded": 1}}
+    assert cards.settled(card, report) == {"passed": {"stated": 1, "seeded": 0},
+                                           "total": {"stated": 3, "seeded": 2}}
+    assert cards.settled(card, None)["passed"] == {"stated": 0, "seeded": 0}

@@ -161,3 +161,14 @@ def test_a_malformed_record_stops_the_report(score, tmp_path, capsys):
     path.write_text(json.dumps([dict(build("a", "full", 1, (3, 4)), way="factory")]), encoding="utf-8")
     assert score.main([str(path)]) == 2
     assert "way" in capsys.readouterr().err
+
+
+def test_a_pilot_record_is_never_counted(score, tmp_path, capsys):
+    records = comparison([0, 0, 0], [2, 2, 1], [4, 4, 4], [4, 4, 3])
+    pilot = [dict(r, pilot=True, passed={"stated": 4, "seeded": 2}) for r in records if r["way"] == "unshaped"]
+    path = tmp_path / "builds.json"
+    path.write_text(json.dumps(records + pilot), encoding="utf-8")
+    assert score.main([str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "full: success" in out
+    assert "6 pilot records left out" in out

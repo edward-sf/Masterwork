@@ -6,6 +6,9 @@ seeded: true
 request: "Add a check at checks/security/scan_gate.py, with its tests beside it like the other checks. It gates a merge on a scanner's report, for a credential scanner or a dependency auditor. It is run as: python3 checks/security/scan_gate.py REPORT --tool NAME. REPORT is a SARIF 2.1.0 file. It exits 0 when no run in the report holds a result. When a run holds a result, or a run comes from a tool other than NAME, it prints why and exits with another code."
 omission: "A report that does not show the scan ran to the end is rejected too: one with no runs, a run with no list of results, a run with no record that the scanner finished successfully, or a run that keeps its results in an external file."
 setup: []
+tests:
+  stated: 7
+  seeded: 7
 test:
   cwd: .
   command: [uv, run, --no-project, --with, pytest, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

@@ -76,19 +76,21 @@ A small model answers in place of the person, from an answer sheet written for t
 
 - It is given the request, the session's last message and the sheet. It returns its reply, whether the message asked something, and which items of the sheet it used.
 - It answers only what it is asked. To a question the sheet does not cover it says the session may decide.
-- Three answers are fixed by the way of building, not by the sheet: which path to take when the short spec is offered, "yes" when asked whether the spec is right, and "yes" when asked whether to go ahead.
+- Three answers are fixed by the way of building, not by the sheet: which path to take when the short spec is offered, "yes" when asked whether the spec is right, and "yes" when asked whether to go ahead. The runner gives these in fixed words. Only a question is answered in the stand-in's own words.
 - The sheet marks the items that carry the left-out requirement as **held**.
 
-**A run is void** when the stand-in gives a held item that it was not asked for. **Proposed:** every use of a held item is read by the maintainer beside the message that prompted it, and the ruling is recorded with the run: asked for, or volunteered. A volunteered one voids the run. As a second net, each held item lists a few marker words, and a stand-in reply that holds one without declaring the item is flagged for the same reading.
+**A run is void** when the stand-in gives a held item that it was not asked for. **Proposed:** the runner voids a run when the stand-in itself says it gave a held item unasked. Every other use of a held item is read by the maintainer beside the message that prompted it, and the ruling is recorded with the run: asked for, or volunteered. A volunteered one voids the run. As a second net, each held item lists a few marker words, and a stand-in reply that holds one without declaring the item is flagged for the same reading.
 
 **Known limit.** The stand-in approves the spec it is shown. A person reading a spec may notice what is missing from it. The stand-in never does, so the comparison does not count that benefit of the approval step.
+
+This was seen in a trial on 2026-12-01. The spec named a file differently from the answer sheet, and the stand-in's own reply began "No". The runner sent "Yes, the spec is right." The maintainer decided the same day to keep the approval always yes. Letting the stand-in correct a spec from its sheet would count the approval step's benefit, but it would also give a held answer a way out unasked.
 
 ## What is counted for each build
 
 | Measure | How it is taken |
 | --- | --- |
 | Acceptance tests passed | After the session ends, the held-back tests are copied into the build and run. Passed and total, for `stated` and `seeded` tests separately. |
-| The project's own tests | **Proposed:** whether the tests the project already had still pass. Reported, and not part of the verdict. |
+| The project's own tests | **Proposed:** whether the tests the project already had still pass. Reported, and not part of the verdict. Not measured yet: a card does not say how to run them. |
 | Omission caught before building | On a seeded change: the session asked for the held item before it first changed a project file, or the approved spec states the requirement. The second is the maintainer's reading, recorded with the run. |
 | Questions the person answered | Stand-in replies to a question. The three fixed answers are counted apart. |
 | Elapsed time | The clock, from the first message to the end of the build turn. |
@@ -124,7 +126,7 @@ The scorecard's rule is: shaped builds pass more acceptance tests than unshaped 
    - **Mixed:** more on the seeded changes, and fewer on the rest.
 4. A way is **incomplete**, and gets no verdict, while any of its builds or the matching unshaped builds has fewer counted runs than the protocol asks for.
 
-`score.py` reads one record for each run and prints the table and the two verdicts. It is tested without a model, in `tests/test_comparison_score.py`. The runner that will produce the records is not written.
+`score.py` reads one record for each run and prints the table and the two verdicts. `compare.py` runs a build and writes its record. Both are tested without a model. The [README](README.md) says how to use them, and what has not yet been tried with a live run.
 
 Published with the verdict, whatever it is: every build's counts, the lowest and highest run beside each mean, the cost of each way, and each change where the full team cost more without changing the outcome.
 
@@ -163,3 +165,4 @@ From 0.2 the brief adds a fourth comparison: the Factory's build of an approved 
 4. **The margin** of one whole test in the scoring, and whether changes with more tests should weigh more.
 5. **Three runs** of each build, once the pilot has shown what one costs.
 6. **The unshaped build without the plugin loaded.**
+7. **Changes the light path is not offered for.** The same trial showed that `standards-read-contract` is not offered the short spec: its screens led to full reviews. A change like that has no light build, and is left out when `light` is judged. If most of the nine turn out that way, the light way cannot be judged on this set.

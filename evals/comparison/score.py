@@ -9,7 +9,8 @@ Each file holds a JSON list of records. A record is one run of one change built 
      "status": "built" | "void" | "error" | "not-offered",
      "passed": {"stated": 3, "seeded": 1}, "total": {"stated": 4, "seeded": 2}}
 
-`passed` and `total` are the held-back acceptance tests, and only a built run has them. The rules
+`passed` and `total` are the held-back acceptance tests, and only a built run has them. A record
+marked `"pilot": true` is left out: the pilot's builds are not counted. The rules
 applied here are set out in PROTOCOL.md, under "Scoring, and what counts as success". Exit codes:
 0 scored, 2 a record is malformed or a file cannot be read. No model is called.
 """
@@ -153,10 +154,11 @@ def report(records: List[dict], runs: int = RUNS) -> str:
     return "\n".join(lines) + "\n"
 
 
-def load(paths: List[str]) -> Tuple[List[dict], List[str]]:
-    """The records in the files, and what is wrong with them."""
+def load(paths: List[str]) -> Tuple[List[dict], List[str], int]:
+    """The records in the files, what is wrong with them, and how many pilot records were left out."""
     records: List[dict] = []
     wrong: List[str] = []
+    pilot = 0
     for path in paths:
         try:
             with open(path, encoding="utf-8") as handle:
@@ -168,11 +170,14 @@ def load(paths: List[str]) -> Tuple[List[dict], List[str]]:
             wrong.append("%s: must hold a list of records" % path)
             continue
         for index, record in enumerate(data, 1):
+            if isinstance(record, dict) and record.get("pilot") is True:
+                pilot += 1
+                continue
             found = problems(record)
             wrong.extend("%s: record %d: %s" % (path, index, problem) for problem in found)
             if not found:
                 records.append(record)
-    return records, wrong
+    return records, wrong, pilot
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -180,12 +185,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("files", nargs="+", help="JSON files, each a list of records")
     parser.add_argument("--runs", type=int, default=RUNS, help="counted runs asked of each build")
     args = parser.parse_args(argv)
-    records, wrong = load(args.files)
+    records, wrong, pilot = load(args.files)
     if wrong:
         for line in wrong:
             print(line, file=sys.stderr)
         return 2
     print(report(records, args.runs), end="")
+    if pilot:
+        print("%d pilot records left out" % pilot)
     return 0
 
 
