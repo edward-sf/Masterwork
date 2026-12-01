@@ -34,7 +34,7 @@ Masterwork 1.0 is the main pipeline: expert review and proposal in the Workshop,
 
 Until that later release, Masterwork changes nothing in git, in the Factory as in the Workshop.
 
-A release closes when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: its three blocking scenarios passed on the release commit, and one real work package can be followed from its request to its decision records in `docs/packages/county-atlas/`. The brief also sets out a comparison of unshaped, light-path and full-team builds of the same changes, to measure whether shaping pays. It has not run yet, and will be published whatever it shows.
+A release closes when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: its three blocking scenarios passed on the release commit, and one real work package can be followed from its request to its decision records in `docs/packages/county-atlas/`. The brief also sets out a comparison of unshaped, light-path and full-team builds of the same changes, to measure whether shaping pays. Its pilot of nine builds ran on 2026-12-01 and is published in `evals/comparison/`. The comparison's counted runs are paused until its changes are redesigned.
 
 ## Layout
 
