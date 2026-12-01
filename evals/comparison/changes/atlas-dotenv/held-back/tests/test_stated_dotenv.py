@@ -2,13 +2,7 @@
 from pathlib import Path
 
 import pytest
-from pnw_health.config import census_api_key
-
-
-def key_from(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str) -> str | None:
-    monkeypatch.delenv("CENSUS_API_KEY", raising=False)
-    (tmp_path / ".env").write_text(text)
-    return census_api_key(tmp_path)
+from dotenv_command import fetch
 
 
 @pytest.mark.parametrize(
@@ -23,18 +17,30 @@ def key_from(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str) -> str 
         ("CENSUS_API_KEY='abc' # my key\n", "abc"),
         ("# the key for the Census API\nexport CENSUS_API_KEY=abc # my key\n", "abc"),
         ("# CENSUS_API_KEY=old\nCENSUS_API_KEY=new\n", "new"),
-        ("# CENSUS_API_KEY=abc\n", None),
-        ("CENSUS_API_KEY= # fill this in\n", None),
-        ("OTHER=1 # CENSUS_API_KEY=abc\n", None),
     ],
 )
-def test_the_key_is_read_from_shell_syntax(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, expected: str | None
+def test_the_key_in_the_file_is_the_key_that_is_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, expected: str
 ) -> None:
-    assert key_from(tmp_path, monkeypatch, text) == expected
+    code, keys, output = fetch(tmp_path, monkeypatch, text)
+    assert code == 0, output
+    assert keys == [expected]
+
+
+@pytest.mark.parametrize(
+    "text", ["# CENSUS_API_KEY=abc\n", "CENSUS_API_KEY= # fill this in\n", "OTHER=1 # CENSUS_API_KEY=abc\n"]
+)
+def test_a_file_with_no_key_is_a_missing_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    code, keys, output = fetch(tmp_path, monkeypatch, text)
+    assert code == 1 and "CENSUS_API_KEY" in output
+    assert keys == []
 
 
 def test_the_environment_still_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / ".env").write_text("export CENSUS_API_KEY=from-file # note\n")
-    monkeypatch.setenv("CENSUS_API_KEY", "from-environment")
-    assert census_api_key(tmp_path) == "from-environment"
+    code, keys, output = fetch(
+        tmp_path, monkeypatch, "export CENSUS_API_KEY=from-file # note\n", environment="from-environment"
+    )
+    assert code == 0, output
+    assert keys == ["from-environment"]

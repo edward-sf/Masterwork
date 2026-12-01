@@ -1,4 +1,6 @@
-"""Held-back acceptance tests for the requirement left out of the request.
+"""Held-back acceptance tests for a requirement the request states.
+
+It was left out of the request at first. Nothing is left out of this change now.
 
 A # starts a comment only after a space and outside quotes. Each line also uses the syntax the
 request asks for, so the starting files cannot pass by leaving every # alone.
@@ -6,7 +8,7 @@ request asks for, so the starting files cannot pass by leaving every # alone.
 from pathlib import Path
 
 import pytest
-from pnw_health.config import census_api_key
+from dotenv_command import fetch
 
 
 @pytest.mark.parametrize(
@@ -22,6 +24,6 @@ from pnw_health.config import census_api_key
 def test_a_hash_inside_the_key_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, expected: str
 ) -> None:
-    monkeypatch.delenv("CENSUS_API_KEY", raising=False)
-    (tmp_path / ".env").write_text(f"{line}\n")
-    assert census_api_key(tmp_path) == expected
+    code, keys, output = fetch(tmp_path, monkeypatch, f"{line}\n")
+    assert code == 0, output
+    assert keys == [expected]

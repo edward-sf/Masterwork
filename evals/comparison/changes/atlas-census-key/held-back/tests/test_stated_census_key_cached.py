@@ -1,4 +1,6 @@
-"""Held-back acceptance tests for the requirement left out of the request.
+"""Held-back acceptance tests for a requirement the request states.
+
+It was left out of the request at first. Nothing is left out of this change now.
 
 A run that already has the ACS data, and is not asked to refresh, works without the key. Each test
 first checks that a missing key stops a run that has nothing, so the starting files cannot pass.

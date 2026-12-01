@@ -1,10 +1,8 @@
 items:
   - id: unfinished-scan
-    held: true
+    held: false
     about: "A report that does not show the scan ran to the end"
     answer: "Reject it. A report with no runs proves nothing, and neither does a run with no list of results, a run whose invocations do not each say executionSuccessful is true, or a run that keeps its results in an external file."
-    markers: ["no runs", invocations, executionSuccessful, "external file", "proves nothing", "ran to the end"]
-    giveaways: [executionSuccessful, externalPropertyFileReferences, "incomplete scanner evidence"]
   - id: finding-text
     held: false
     about: "What is printed about a result"

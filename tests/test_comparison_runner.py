@@ -85,6 +85,7 @@ def test_the_stand_in_is_given_the_request_the_message_and_the_whole_sheet(compa
                  "End it with an exclamation mark.", "Python."):
         assert text in prompt
     assert "never volunteer" in prompt.lower()
+    assert "choose between" in prompt  # a choice is a question, whatever else the message says
 
 
 def test_a_well_formed_answer_is_accepted(compare):
@@ -144,6 +145,9 @@ def test_a_stand_in_with_no_structured_answer_is_an_error(compare, fake_claude, 
     ("full", "finish-offer", {"approved": True, "build_requested": True}, ("end", "done")),
     ("full", "none", {}, ("say", "Please go on.")),
     ("full", "none", {"nudges": 2}, ("end", "stalled")),
+    ("full", "go-ahead", {"approved": True}, ("say", "Build what the spec says.")),
+    ("full", "go-ahead", {"approved": True, "build_requested": True}, ("say", "Yes, go ahead.")),
+    ("full", "go-ahead", {}, ("say", "Yes, go ahead.")),
     ("light", "spec-approval", {"path_offered": True}, ("say", "Yes, the spec is right.")),
     ("light", "spec-approval", {}, ("end", "not-offered")),
 ])

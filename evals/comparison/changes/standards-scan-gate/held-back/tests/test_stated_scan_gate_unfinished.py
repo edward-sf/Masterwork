@@ -1,4 +1,6 @@
-"""Held-back acceptance tests for the requirement left out of the request.
+"""Held-back acceptance tests for a requirement the request states.
+
+It was left out of the request at first. Nothing is left out of this change now.
 
 A report that does not show the scan ran to the end is rejected. Each test first checks that a
 finished, clean scan is accepted, so a check that rejects everything cannot pass.

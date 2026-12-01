@@ -1,10 +1,8 @@
 items:
   - id: already-downloaded
-    held: true
+    held: false
     about: "A run that already has the ACS data from an earlier run"
     answer: "It needs no key. The key is only used to download the ACS data, so a run that has that data cached, and is not asked to refresh, must still work without it."
-    markers: [cached, "needs no key", "only used to download", "earlier run"]
-    giveaways: ["ACS must be downloaded", "without a key uses the", "refresh or not acs_cache_path"]
   - id: message
     held: false
     about: "What the message says"

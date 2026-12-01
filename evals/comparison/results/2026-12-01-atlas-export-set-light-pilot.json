@@ -1,0 +1,94 @@
+[
+  {
+    "build_requested": true,
+    "change": "atlas-export-set",
+    "date": "2026-12-01",
+    "end": "done",
+    "fixed_answers": 3,
+    "flags": [],
+    "harness_commit": "9040bb3b506194df5ff2f9b8890a86c15797a396",
+    "harness_uncommitted_changes": true,
+    "held_uses": [],
+    "model": "claude-sonnet-5-5",
+    "needs_reading": false,
+    "omission_asked_before_edit": false,
+    "passed": {
+      "seeded": 0,
+      "stated": 0
+    },
+    "path_offered": true,
+    "pilot": true,
+    "plugin_commit": "417b385a1aac9ae1d4c669d4ac2354ea79fd367f",
+    "questions": 0,
+    "replies": 3,
+    "run": 1,
+    "seeded": true,
+    "size": {
+      "added": 271,
+      "files": 3,
+      "masterwork_added": 0,
+      "masterwork_files": 0,
+      "removed": 12
+    },
+    "stand_in_cost_usd": 0.003529,
+    "stand_in_model": "claude-haiku-5-5",
+    "status": "built",
+    "tests_ran": true,
+    "total": {
+      "seeded": 2,
+      "stated": 5
+    },
+    "usage": {
+      "claude_code_version": "2.1.332",
+      "cost_after_each_turn_usd": [
+        0.40449990499999994,
+        0.5510360049999999,
+        0.5948145049999999,
+        0.9115002049999998
+      ],
+      "cost_usd": 0.9115002049999998,
+      "duration_ms": 291373,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 15627,
+          "cache_read": 66093,
+          "cost_usd": 0.004346005,
+          "input": 12,
+          "output": 3461,
+          "total": 85193
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 100465,
+          "cache_read": 2007662,
+          "cost_usd": 0.9071541999999999,
+          "input": 64,
+          "output": 30440,
+          "total": 2138631
+        }
+      },
+      "running_totals": true,
+      "tokens": {
+        "cache_creation": 116092,
+        "cache_read": 2073755,
+        "input": 76,
+        "output": 33901,
+        "total": 2223824
+      },
+      "turns": 59
+    },
+    "wall_seconds": 318.241,
+    "way": "light"
+  }
+]

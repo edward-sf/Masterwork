@@ -1,10 +1,8 @@
 items:
   - id: reworded
-    held: true
+    held: false
     about: "A ticked box whose criterion was reworded in the plan"
     answer: "It comes back unticked. The tick said the old words were met, not the new ones."
-    markers: [reworded, "old words", "comes back unticked", "text changed"]
-    giveaways: ["text changed in the plan", "comes back unticked", "criterion text matches"]
   - id: which-boxes
     held: false
     about: "Which boxes this covers"

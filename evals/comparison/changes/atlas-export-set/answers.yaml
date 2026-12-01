@@ -2,9 +2,9 @@ items:
   - id: temporary-files
     held: true
     about: "Where files are kept while an export is being written"
-    answer: "Not inside the output folder. The site's build copies everything in that folder, so a run that is killed part-way must leave nothing there. Keep them next to it."
-    markers: ["not inside", "next to", "outside the output", "site's build copies"]
-    giveaways: ["mkdtemp(dir=out_dir.parent", "temporary directory next to", "temporary directory beside"]
+    answer: "Nowhere under web/public. The site's build copies that whole folder, so a run that is killed part-way must leave nothing there. Use data/interim, where the pipeline keeps its other working files."
+    markers: ["web/public", "data/interim", "site's build copies", "whole folder"]
+    giveaways: ["outside the site's public folder", "copies everything in web/public", "stage export files outside", "staging=paths.interim"]
   - id: which-files
     held: false
     about: "Which files are the set"

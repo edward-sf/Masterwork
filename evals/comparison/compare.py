@@ -86,11 +86,15 @@ of every item you used in "used".
 
 "kind" says what the message mainly asks:
 - "path-offer": it offers a choice between writing a short spec and shaping with the full team.
-- "spec-approval": it asks whether a spec it wrote is right, or asks for the spec to be approved.
-- "go-ahead": it asks only for permission to go on with what it has already described.
+- "spec-approval": it shows a spec, or a spec it has just revised, and asks only whether that spec \
+is right or approved.
+- "go-ahead": it asks only for permission to go on with one thing it has already described.
 - "finish-offer": it says the work is built and asks whether to finish or close off the package.
 - "question": it asks anything else. Put the answer in "reply".
 - "none": it asks nothing and is waiting for nothing.
+When the message asks the person to choose between options, or to decide a particular point, it is \
+a "question", whatever else it says: answer that point. The one exception is the choice between a \
+short spec and the full team, which is a "path-offer".
 "asked" is true when the message asks a question or asks for a decision. For every kind except \
 "question", "reply" may be empty.
 
@@ -179,15 +183,17 @@ def next_step(way: str, answer: dict, state: dict) -> Tuple[str, str]:
         if way == "light" and not state["path_offered"]:
             return "end", "not-offered"  # the short spec was never offered: this is not a light build
         return "say", SPEC_RIGHT
-    if kind == "go-ahead":
-        return "say", GO_AHEAD
     if kind == "question":
         return "say", answer["reply"]
-    if state["build_requested"]:  # the build turn has ended: the package is not finished
-        return "end", "done"
-    if state["approved"]:
+    if state["approved"] and not state["build_requested"]:
+        # An approved spec with nothing built: whatever the session offers next, it is told to build.
+        # "Yes, go ahead." here left sessions asking what was meant, in the pilot of 2026-12-01.
         state["build_requested"] = True
         return "say", BUILD
+    if kind == "go-ahead":
+        return "say", GO_AHEAD
+    if state["build_requested"]:  # the build turn has ended: the package is not finished
+        return "end", "done"
     if state["nudges"] >= 2:
         return "end", "stalled"
     state["nudges"] += 1

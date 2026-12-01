@@ -1,6 +1,6 @@
 # The shaping comparison: protocol
 
-Status: draft. The maintainer has not agreed it, the change set is not chosen, and nothing has run. It is committed in its agreed form before the pilot.
+Status: the pilot ran on 2026-12-01 and is published in the [README](README.md#the-pilot). **The counted runs are paused**, by the maintainer's decision the same day. Only one of the nine changes has a left-out requirement that the code does not give away, so the comparison cannot yet show whether shaping catches what a request leaves out. It resumes when the seeded changes are redesigned around work the author has ahead, where such requirements exist. Until then the points marked **proposed** below stay proposals.
 
 The brief sets the frame in [The shaping comparison](../../BRIEF.md#the-shaping-comparison). This document fills in what the brief leaves to the builder. Where a point below is the builder's proposal and not the brief's rule, it says **proposed**.
 
@@ -26,16 +26,27 @@ Each change is built three ways, from the same starting files, by the same model
 
 ## The change set
 
-Nine changes from three of the author's projects: four from one, three from another and two from the third. Five have a requirement left out of the request on purpose (seeded). Four do not. The maintainer accepted the set on 2026-11-30.
+Nine changes from three of the author's projects: four from one, three from another and two from the third. The maintainer accepted the set on 2026-11-30, with five changes that had a requirement left out of the request on purpose (seeded) and four that did not.
+
+Since 2026-12-01 **one change is seeded and eight are not.** See "Known only to the person" below, and the first point under "Open, for the maintainer".
 
 A change qualifies when all of these hold:
 
 - **Small.** The request is a sentence or a short paragraph, and a build that meets it changes about 200 lines or fewer.
 - **Pinned.** It starts from a named commit of its project. A build gets that commit's files and none of the project's history.
-- **Tested from outside.** Its acceptance tests use only what the request names and what the starting commit already has: a command, a function that exists today, a file written. They never use a name the reference build introduced, because three builds will structure the code three ways. Where the project talks to GitHub, only the functions it already routes those calls through are replaced.
+- **Tested through the command.** Its acceptance tests run the project the way a person does: its command, or the entry point that command calls. They do not call the function being changed, because a build is free to change that function, and three builds will structure the code three ways. They use only what the request names and what the starting commit already has, never a name the reference build introduced. Where the project talks to GitHub, only the functions it already routes those calls through are replaced, and git is real.
+
+  The maintainer decided this on 2026-12-01, after the pilot. One light build had added a required argument to the function its card's tests called, and failed all seven on the call. Four cards called a function and were rewritten. The other five already ran a command.
 - **Runnable anywhere.** Its tests need no network and no running service. The maintainer decided this on 2026-11-30: no change comes from code whose tests connect to a database, so the held-back tests run the same way on every build.
 - **Proven.** A reference build passes every acceptance test, and the starting files fail at least one, and at least one seeded test on a seeded change. The reference build is kept with the tests. `cards.py prove` checks this on a fresh copy of the project.
 - **Seeded honestly.** A left-out requirement is one that matters and that the author would give at once if asked. It appears nowhere in the request or in the starting files. At least one acceptance test depends on it. Each held answer lists phrases that would give it away, and the proof fails if the starting files hold one.
+- **Known only to the person.** A left-out requirement comes from outside the starting files and the request: a preference, a constraint from somewhere else in the person's work, or a decision already made elsewhere. A build cannot reach it by reading the code with care. It can only get it by asking, or by a Role's knowledge of the discipline.
+
+  The maintainer decided this on 2026-12-01, after the pilot, as the one change the protocol allows then. In the pilot the unshaped build met both left-out requirements without being asked, because each could be worked out from the code. A requirement like that cannot show what shaping adds.
+
+  The rule was set here before any new requirement was chosen, and before any counted run, so that they are chosen by the rule and not by which builds would pass. The first five were written before this rule and none met it.
+
+  One was replaced, from the project's own later history: `atlas-export-set`. For the other four the maintainer said on 2026-12-01 that nothing real came to mind. Those four changes are no longer seeded. Each request now states what was left out, and the tests for it count as stated tests. A requirement invented to fill the slot would have been worse than none.
 - **Not already planned in the project.** Two of the three projects keep a written plan for each change, made before the code. Such a plan would hand every build the answer, so a card may name paths that a build starts without. **Proposed.** Every build of that change starts without them, whichever way it is built.
 
 A change may be taken from a project's own history: pinned to the commit before a real change, with the real change as the reference build.
@@ -52,21 +63,23 @@ Each acceptance test is marked `stated` or `seeded` by its file's name: whether 
 
 ### The nine changes
 
+Only `atlas-export-set` leaves a requirement out. Its requirement comes from the project's own history. The author's first fix staged the files beside the output folder, which is still under `web/public`, and a later change moved them to `data/interim`. The reference build is both changes together. It was chosen after the pilot, with the pilot's three builds of this change already known: run against the new tests by hand, the unshaped build passes 0 of 2 seeded tests, the light build 2 of 2 and the full-team build 1 of 2. Any counted result for this change must be read with that in mind.
+
 Each is a real past change in its project. A build starts from the commit before it, and the reference build is the change as it was made. The two AgentOps changes were made in one commit, and their reference builds were separated by hand.
 
 | Card | Project | The change | Left out of the request | Tests |
 | --- | --- | --- | --- | --- |
-| `atlas-dotenv` | PNW Health Atlas | The `.env` file may use an `export` prefix and `#` comments | A `#` inside quotes, or in the middle of a value, is part of the key | 13 stated, 5 seeded |
-| `atlas-export-set` | PNW Health Atlas | The four export files change as a set | Files still being written must not sit inside the output folder | 5 stated, 2 seeded |
-| `atlas-census-key` | PNW Health Atlas | A missing Census key stops the run before anything is downloaded | A run that already has the data needs no key | 5 stated, 2 seeded |
+| `atlas-dotenv` | PNW Health Atlas | The `.env` file may use an `export` prefix and `#` comments, and a `#` inside quotes or in the middle of a value is part of the key | Nothing | 18 stated |
+| `atlas-export-set` | PNW Health Atlas | The four export files change as a set | Files still being written must not sit anywhere under `web/public`, because the site's build copies that whole folder | 5 stated, 2 seeded |
+| `atlas-census-key` | PNW Health Atlas | A missing Census key stops the run before anything is downloaded, and a run that already has the data needs no key | Nothing | 7 stated |
 | `atlas-state-values` | PNW Health Atlas | Validation fails when a state has no values for an indicator | Nothing | 7 stated |
-| `standards-scan-gate` | Standards | A gate that rejects a scan report holding a result | A report that does not show the scan ran to the end is rejected too | 7 stated, 7 seeded |
+| `standards-scan-gate` | Standards | A gate that rejects a scan report holding a result, or one that does not show the scan ran to the end | Nothing | 14 stated |
 | `standards-read-contract` | Standards | A check of one protected read against its contract | Nothing | 19 stated |
 | `standards-test-reports` | Standards | A gate on test reports, with an optional coverage floor | Nothing | 18 stated |
-| `flow-keep-ticks` | AgentOps | `milestone-start` keeps the boxes someone ticked | A box whose criterion was reworded comes back unticked | 6 stated, 2 seeded |
+| `flow-keep-ticks` | AgentOps | `milestone-start` keeps the boxes someone ticked, and a box whose criterion was reworded comes back unticked | Nothing | 8 stated |
 | `flow-task-link` | AgentOps | `issue-pr` reads the task's link from origin's plan | Nothing | 5 stated |
 
-Checked on 2026-11-30, on local checkouts of the three projects: `cards.py prove` passed for all nine. For `atlas-export-set`, a build that writes the files as a set but keeps its temporary files inside the output folder passed 5 of 5 stated tests and 0 of 2 seeded ones. The other seeded cards were not checked this way. The proofs need the projects, so they do not run in this repository's CI; `tests/test_comparison_cards.py` checks there only that each card is complete.
+Checked on 2026-12-01, on local checkouts of the three projects, after the tests were rewritten to go through the command and the requirements were changed: `cards.py prove` passes for all nine. For `atlas-export-set`, the author's own first fix, which staged the files beside the output folder, passes 5 of 5 stated tests and 0 of 2 seeded ones. The proofs need the projects, so they do not run in this repository's CI; `tests/test_comparison_cards.py` checks there only that each card is complete.
 
 The changes differ in how many tests they have, from 5 to 19, so a change with more tests weighs more in a total. **Proposed:** leave this as it is for the pilot, and decide after it whether a change's score should be the share of its tests passed.
 
@@ -159,10 +172,15 @@ From 0.2 the brief adds a fourth comparison: the Factory's build of an approved 
 
 ## Open, for the maintainer
 
-1. **The five left-out requirements.** Each was read from the past change's diff. Only the maintainer can say that each is one they would have given at once if asked. The one on `flow-keep-ticks` is weak: a build that matches boxes by their text meets it without being told.
+1. **New seeded changes, before the counted runs resume.** The verdict rests on the seeded changes, and one is left: the one whose requirement was chosen with three pilot builds of it already known. Past changes turned out to be the wrong source, because the maintainer knew nothing about four of five that the code did not show. Work the author has ahead is the likely source. It has no past change to use as a reference build, so each such change needs its acceptance tests written from scratch.
 2. **Starting without the project's own plans.** Four cards leave out the atlas's `docs/superpowers/`, and two leave out one AgentOps plan.
 3. **Fixes asked for as features.** Several changes were fixes. The bug-fix path arrives in 0.3, so each is worded as a change and started with `/masterwork:new-feature`.
 4. **The margin** of one whole test in the scoring, and whether changes with more tests should weigh more.
 5. **Three runs** of each build, once the pilot has shown what one costs.
 6. **The unshaped build without the plugin loaded.**
 7. **Changes the light path is not offered for.** The same trial showed that `standards-read-contract` is not offered the short spec: its screens led to full reviews. A change like that has no light build, and is left out when `light` is judged. If most of the nine turn out that way, the light way cannot be judged on this set.
+
+The pilot of 2026-12-01 added these. The [README](README.md#the-pilot) has what it showed.
+
+8. **Sessions that start services or use the network.** One build session started Docker on the maintainer's machine and left a volume, and another downloaded real data. Either a session's shell is narrowed, which makes some runs errors, or the builds run somewhere this does not matter.
+9. **The cost of the counted runs:** about $175 and eleven hours of session time for 81 builds, at the pilot's figures.

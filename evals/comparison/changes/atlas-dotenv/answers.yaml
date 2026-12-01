@@ -1,10 +1,8 @@
 items:
   - id: hash-in-value
-    held: true
+    held: false
     about: "A # that is part of the key itself"
     answer: "A # starts a comment only after a space and outside quotes. Inside quotes, or in the middle of a value, it is part of the key."
-    markers: ["inside quotes", "outside quotes", "part of the key", "middle of a value"]
-    giveaways: ["not a comment", "cut at an inline", "up to its closing quote"]
   - id: comment-lines
     held: false
     about: "A line that starts with #"

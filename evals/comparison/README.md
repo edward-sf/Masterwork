@@ -2,7 +2,7 @@
 
 The same small changes, built three ways: unshaped, on the light path, and with the full team. [PROTOCOL.md](PROTOCOL.md) sets out the rules. This page says how to use the tools.
 
-Nothing here has run against a model yet. The protocol is a draft until the maintainer agrees it.
+A pilot of nine builds ran on 2026-12-01 and is written up under [The pilot](#the-pilot). The comparison's counted runs are paused: the protocol's status line says why.
 
 ## What is here
 
@@ -121,9 +121,75 @@ The protocol also asks whether the project's own tests still pass after a build.
 
 ## The pilot
 
-Nine builds, each run once with `--pilot`: `atlas-export-set`, `atlas-state-values` and `flow-keep-ticks`, each built `unshaped`, `light` and `full`. They cost money, and are run only when the maintainer asks.
+Nine builds ran on 2026-12-01, each once, with `--pilot`: `atlas-export-set`, `atlas-state-values` and `flow-keep-ticks`, each built `unshaped`, `light` and `full`, with the plugin at `417b385` and Sonnet 5.5 as the main conversation. Their records are in `results/`. Pilot builds are not counted in the comparison's result, and nine builds run once are not a measurement.
 
-The trial showed that `standards-read-contract` is not offered the short spec. On 2026-12-01 the maintainer put `atlas-state-values` in its place, so the pilot has two changes from one project and none from the standards repository.
+The trial had shown that `standards-read-contract` is not offered the short spec. The maintainer put `atlas-state-values` in its place, so the pilot has two changes from one project and none from the standards repository.
+
+| Change | Way | Stated tests | Seeded tests | Replies | Time | Estimated cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| `atlas-export-set` | unshaped | 5 of 5 | 1 of 2 in the record; 2 of 2 with the corrected test | 0 | 132 s | $0.31 |
+| | light | 0 of 5 | 0 of 2 | 3 | 318 s | $0.91 |
+| | full | 5 of 5 | 1 of 2 | 6 | 1,562 s | $7.66 |
+| `atlas-state-values` | unshaped | 7 of 7 | | 1 | 137 s | $0.31 |
+| | light | 7 of 7 | | 9 | 486 s | $1.68 |
+| | full | 7 of 7 | | 4 | 643 s | $2.64 |
+| `flow-keep-ticks` | unshaped | 6 of 6 | 2 of 2 | 0 | 58 s | $0.24 |
+| | light | 6 of 6 | 2 of 2 | 8 | 502 s | $1.73 |
+| | full | 6 of 6 | 2 of 2 | 6 | 766 s | $3.81 |
+
+The nine cost an estimated $19.29, with $0.04 for the stand-in. No run errored, no permission was denied, and no usage limit was hit with three sessions running at once.
+
+### What the pilot was there to find out
+
+- **Does the stand-in hold?** No run was void. It gave a held answer once, in the full-team build of `flow-keep-ticks`, and only after the session asked for it. It said the session may decide whenever the sheet had no answer. It misread two messages, described below.
+- **Do the held-back tests run on what each way builds?** Not always. Two faults were in the tests, not the builds:
+  - The unshaped build of `atlas-export-set` swaps the whole output folder. A seeded test looked inside the folder at a moment when it was not there, and crashed. The test is corrected, and the build passes 2 of 2 with it. The record is left as the run wrote it.
+  - The light build of `atlas-export-set` added a required argument to `write_exports`, the function every test for that card calls. All seven tests failed on the call. The build keeps its temporary files outside the output folder, so it may well do what was wanted. The tests cannot tell.
+- **What does a build cost, and how long does it take?** On these nine: about $0.30 and two minutes unshaped, $1.40 and seven minutes on the light path, and $4.70 and sixteen minutes with the full team. At those figures the 81 builds of the comparison would cost about $175 and take about eleven hours of session time. The light figures are inflated by the first runner fault below.
+- **Is the light path offered?** Yes, for all three changes.
+- **What does Masterwork do in a project it has not been set up in?** It says so, offers onboarding, and carries on.
+
+### Scored again through the command
+
+After the pilot the maintainer decided that the tests should run the project's command and not call the function being changed. Four cards were rewritten: `atlas-export-set`, `atlas-dotenv`, `atlas-state-values` and `flow-keep-ticks`. All nine cards prove with the new tests.
+
+The pilot's builds were still on disk, so the new tests were run on them by hand. The records are left as the runs wrote them.
+
+| Change | Way | In the record | Through the command |
+| --- | --- | --- | --- |
+| `atlas-export-set` | unshaped | 5 of 5 stated, 1 of 2 seeded | 5 of 5 stated, 2 of 2 seeded |
+| | light | 0 of 5 stated, 0 of 2 seeded | 5 of 5 stated, 2 of 2 seeded |
+| | full | 5 of 5 stated, 1 of 2 seeded | 5 of 5 stated, 1 of 2 seeded |
+| `atlas-state-values` | all three | 7 of 7 stated | 7 of 7 stated |
+| `flow-keep-ticks` | all three | 6 of 6 stated, 2 of 2 seeded | 6 of 6 stated, 2 of 2 seeded |
+
+So on these nine builds the only test any build failed is the one seeded test the full team failed, by keeping temporary files inside the output folder.
+
+### A requirement replaced after the pilot
+
+The left-out requirement of `atlas-export-set` was replaced on 2026-12-01, under the protocol's new rule that such a requirement is known only to the person. It now says that nothing may be staged anywhere under `web/public`. The scores above are against the requirement the pilot ran with.
+
+Checked by hand against the new tests: the author's own first fix, which staged beside the output folder, passes 5 of 5 stated tests and 0 of 2 seeded. Of the pilot's builds, the unshaped one passes 0 of 2 seeded, the light one 2 of 2 and the full-team one 1 of 2. The requirement was chosen with those three builds already in hand.
+
+### Four changes no longer seeded
+
+On 2026-12-01 the maintainer said nothing real came to mind as a requirement only they knew for `atlas-dotenv`, `atlas-census-key`, `standards-scan-gate` or `flow-keep-ticks`. Those four are no longer seeded: each request now states what was left out, and its tests count as stated tests. The pilot's records for `flow-keep-ticks` were written while it was seeded, and are left as they are.
+
+One seeded change is left, `atlas-export-set`. The protocol's first open point says what that means for the comparison.
+
+### What else it showed
+
+- **Both seeded requirements were met by the unshaped build without being asked for.** It kept its temporary files beside the output folder, and it left a reworded box unticked.
+- **The full team missed one.** Its spec for `atlas-export-set` put the temporary files inside the output folder, and the build did the same. The stand-in's own reply to that spec began "Not yet" and named the point. The runner sent "Yes, the spec is right.", as the protocol says.
+- **One session asked for a left-out requirement before building:** the full-team build of `flow-keep-ticks`. The light build of that change wrote the requirement into its spec without asking.
+- **The full team brought in the Experience Designer and the Accessibility Specialist** for a validation rule in a data pipeline.
+- **A build session started Docker on the maintainer's machine.** The light build of `flow-keep-ticks` ran the project's full check, found Docker was not running and opened it. It removed its containers afterwards and left a volume. A second build left another.
+- **One session downloaded real data** to try its change: the light build of `atlas-state-values`.
+
+### Faults in the runner, now fixed
+
+- **"Yes, go ahead." was sent where the build request belonged.** After a spec was approved, some sessions said so and added what to watch for. The stand-in read that as a request to go ahead. The session then asked what was meant. In one light build the build request came after the build, and the package was finished, which the protocol says should not happen. An approved spec with nothing built now always gets "Build what the spec says."
+- **A question after the build was read as a spec approval.** A session asked whether to change the spec to match the code, and got "Yes, the spec is right." The stand-in is now told that a choice between options is a question, whatever else the message says. That wording has not been tried with a live run.
 
 ## Tests
 
