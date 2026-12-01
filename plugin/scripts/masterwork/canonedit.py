@@ -38,7 +38,7 @@ def record_baseline(root: Path, slug: str, file: str) -> None:
         raise GuardError("%s is not a project document: name one of %s exactly"
                          % (file, ", ".join(package.document_names())))
     m = package.load(root, slug)
-    if m.state not in ("draft", "shaping", "approved"):
+    if m.state not in ("draft", "shaping", "approved", "in-production"):
         raise GuardError("package %s is %s: a starting point is recorded only for an open package"
                          % (slug, m.state))
     m.baselines[file] = package.document_sha256(root, file)

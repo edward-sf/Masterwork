@@ -117,11 +117,63 @@ def test_privacy_not_applicable_in_the_project_index_sets_screening_na(initializ
     assert package.load(initialized, "x").screening == {"security-engineer": "pending", "privacy-engineer": "n/a"}
 
 
-def test_manifest_schema_version_is_2_and_has_no_base(initialized):
+def test_manifest_schema_version_is_3_and_has_no_base(initialized):
     run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
     text = (package.dir_for(initialized, "x") / "package.md").read_text(encoding="utf-8")
     meta, _ = frontmatter.split(text, "package.md")
-    assert meta["schema_version"] == 2 and "base" not in meta
+    assert meta["schema_version"] == 3 and "base" not in meta
+
+
+def test_a_new_package_has_an_empty_production_record(initialized):
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    meta, _ = frontmatter.split((package.dir_for(initialized, "x") / "package.md").read_text(encoding="utf-8"),
+                                "package.md")
+    assert (meta["approved_plan_sha256"], meta["last_step"], meta["production"]) == (None, 0, {})
+    assert list(meta)[-3:] == ["approved_plan_sha256", "last_step", "production"]
+
+
+def _set_version(root, slug, version):
+    f = package.dir_for(root, slug) / "package.md"
+    meta, body = frontmatter.split(f.read_text(encoding="utf-8"), "package.md")
+    meta["schema_version"] = version
+    if version < 3:  # a version 2 file has none of the production keys
+        for key in ("approved_plan_sha256", "last_step", "production"):
+            del meta[key]
+    f.write_text(frontmatter.join(meta, body), encoding="utf-8")
+    return f
+
+
+def test_a_version_2_package_loads_works_and_is_saved_as_version_3(initialized):
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    f = _set_version(initialized, "x", 2)
+    m = package.load(initialized, "x")
+    assert (m.schema_version, m.approved_plan_sha256, m.last_step, m.production) == (2, None, 0, {})
+    assert run_mw(initialized, "package", "advance", "x", "shaping") == (0, "package x is now shaping\n")
+    meta, _ = frontmatter.split(f.read_text(encoding="utf-8"), "package.md")
+    assert meta["schema_version"] == 3 and meta["production"] == {} and meta["state"] == "shaping"
+
+
+def test_a_package_from_a_newer_masterwork_is_turned_away_before_anything_changes(initialized):
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    f = _set_version(initialized, "x", 4)
+    before = f.read_bytes()
+    for command in (("package", "advance", "x", "shaping"), ("package", "abandon", "x"),
+                    ("production", "start", "x"), ("screening", "record", "x", "security-engineer", "clear", "n")):
+        assert run_mw(initialized, *command) == (
+            1, ".masterwork/packages/x/package.md: schema_version 4 is newer than this Masterwork supports (3); "
+               "update the plugin\n")
+    assert f.read_bytes() == before and f.is_file()
+
+
+@pytest.mark.parametrize("key, value", [("last_step", "true"), ("last_step", "-1"), ("last_step", "many"),
+                                        ("production", "[]"), ("approved_plan_sha256", "12")])
+def test_a_production_field_of_the_wrong_kind_is_a_malformed_manifest(initialized, key, value):
+    run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
+    f = package.dir_for(initialized, "x") / "package.md"
+    lines = [("%s: %s" % (key, value) if ln.startswith(key + ":") else ln) for ln in f.read_text().splitlines()]
+    f.write_text("\n".join(lines) + "\n")
+    code, out = run_mw(initialized, "package", "status", "x")
+    assert code == 1 and out.startswith("package.md: ") and key in out
 
 
 def test_manifest_round_trip_and_key_order(initialized):
@@ -138,6 +190,7 @@ def test_manifest_round_trip_and_key_order(initialized):
     keys = [ln.split(":")[0] for ln in text.splitlines()[1:] if ln and not ln.startswith((" ", "-", "#"))]
     assert keys[:13] == ["schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends",
                          "baselines", "screening", "escalations", "approved_spec_sha256", "tracker"]
+    assert keys[13:16] == ["approved_plan_sha256", "last_step", "production"]
     assert "class: ruling" in text
 
 

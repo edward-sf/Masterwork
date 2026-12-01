@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import git_state, run_mw
-from masterwork import GuardError, canon, canonedit, escalation, package, screening, state
+from masterwork import GuardError, canon, canonedit, escalation, package, plan, screening, state
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 
@@ -86,16 +86,90 @@ def test_illegal_transition_names_allowed(feature_pkg):
 
 
 def test_states(feature_pkg):
-    assert state.STATES == ("draft", "shaping", "approved", "finished", "abandoned")
+    assert state.STATES == ("draft", "shaping", "approved", "in-production", "finished", "abandoned")
 
 
-@pytest.mark.parametrize("to", ["finished", "approved"])
+@pytest.mark.parametrize("to", ["finished", "approved", "in-production"])
 def test_finished_package_cannot_advance(feature_pkg, to):
     to_approved(feature_pkg)
     assert refusal(feature_pkg, "export-csv", to) == (
-        "cannot move package export-csv from approved to %s; allowed next: none (finish it with "
-        "mw package finish export-csv)" % to)
+        "cannot move package export-csv from approved to %s; allowed next: none (start production with "
+        "mw production start export-csv if it has a plan, or finish it with mw package finish export-csv)" % to)
     assert package.load(feature_pkg, "export-csv").state == "approved"
+
+
+# --- the production plan is fixed at approval, with the spec ---
+
+PLAN = "---\nschema_version: 1\ntasks:\n  - id: a\n    format: standard\n---\nprose\n"
+
+
+def write_plan(root, text=PLAN, slug="export-csv"):
+    f = package.dir_for(root, slug) / "production-plan.md"
+    f.write_text(text, encoding="utf-8")
+    return f
+
+
+def test_approval_records_that_there_was_no_plan(feature_pkg):
+    to_approved(feature_pkg)
+    assert package.load(feature_pkg, "export-csv").approved_plan_sha256 is None
+    state.assert_plan_frozen(feature_pkg, package.load(feature_pkg, "export-csv"))
+
+
+def test_approval_records_the_plan_hash(feature_pkg):
+    write_plan(feature_pkg)
+    to_approved(feature_pkg)
+    m = package.load(feature_pkg, "export-csv")
+    assert m.approved_plan_sha256 == plan.sha256(feature_pkg, "export-csv") and len(m.approved_plan_sha256) == 64
+    state.assert_plan_frozen(feature_pkg, m)
+
+
+def test_a_plan_with_problems_blocks_approval(feature_pkg):
+    write_plan(feature_pkg, PLAN.replace("format: standard", "format: nope"))
+    ready(feature_pkg)
+    msg = refusal(feature_pkg, "export-csv")
+    assert msg.startswith("production-plan.md cannot be used yet.") and "task a: its format is not one" in msg
+    m = package.load(feature_pkg, "export-csv")
+    assert (m.state, m.approved_spec_sha256, m.approved_plan_sha256) == ("shaping", None, None)
+
+
+def _frozen_refusal(root):
+    with pytest.raises(GuardError) as exc:
+        state.assert_plan_frozen(root, package.load(root, "export-csv"))
+    return str(exc.value)
+
+
+def test_a_plan_edited_after_approval_is_refused(feature_pkg):
+    f = write_plan(feature_pkg)
+    to_approved(feature_pkg)
+    f.write_text(PLAN + "more prose\n")
+    assert _frozen_refusal(feature_pkg) == (
+        "production-plan.md changed since the spec was approved. Put it back as it was, or amend the package with "
+        "mw package amend export-csv --reason '<why>' and get the spec approved again.")
+
+
+def test_a_plan_deleted_after_approval_is_refused(feature_pkg):
+    f = write_plan(feature_pkg)
+    to_approved(feature_pkg)
+    f.unlink()
+    assert _frozen_refusal(feature_pkg) == (
+        "production-plan.md was there when the spec was approved, but it is gone. Put it back as it was, or amend "
+        "the package with mw package amend export-csv --reason '<why>' and get the spec approved again without a "
+        "plan.")
+
+
+def test_a_plan_added_after_approval_is_refused(feature_pkg):
+    to_approved(feature_pkg)
+    write_plan(feature_pkg)
+    assert _frozen_refusal(feature_pkg) == (
+        "production-plan.md was not there when the spec was approved, so it was added afterwards. Remove it, or "
+        "amend the package with mw package amend export-csv --reason '<why>' and get the spec approved again with "
+        "the plan.")
+
+
+def test_amend_clears_the_plan_hash(feature_pkg):
+    write_plan(feature_pkg)
+    to_approved(feature_pkg)
+    assert state.amend(feature_pkg, "export-csv", "more").approved_plan_sha256 is None
 
 
 def test_changes_are_written_to_disk_without_a_commit(feature_pkg):

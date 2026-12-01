@@ -1,0 +1,11 @@
+# The closing sequence: run once for the whole package, after its last task, as the task named "package".
+# on_fail: reopen sends named tasks, and every task that depends on them, back to their first stage.
+schema_version: 1
+id: closing
+stages:
+  - id: package-review
+    kind: check
+    on_fail: reopen
+  - id: human-approval
+    kind: gate
+    on_fail: reopen

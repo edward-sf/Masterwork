@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from . import GuardError, MasterworkError, briefs, escalation, frontmatter, package, project, state
+from . import GuardError, MasterworkError, briefs, escalation, frontmatter, package, production, project, state
 
 _ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
 
@@ -19,18 +19,6 @@ _ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
 class Result:
     written: List[Path]
     archive: Path
-
-
-def _refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
-    """Refuse a path that is, or lies under, a symbolic link: finishing stays inside the project."""
-    for path in paths:
-        current = root
-        for part in path.relative_to(root).parts:
-            current = current / part
-            if current.is_symlink():
-                raise GuardError("%s is a symbolic link: finishing reads and writes only real files and folders; "
-                                 "replace it with a real file or folder, then ask to finish again"
-                                 % current.relative_to(root))
 
 
 def _refuse_changed(root: Path, m: package.Manifest, drafts: Iterable[Path]) -> None:
@@ -176,16 +164,21 @@ def finish(root: Path, slug: str) -> Result:
     stays open.
     """
     m = package.load(root, slug)
-    if m.state != "approved":
+    if m.state not in ("approved", "in-production"):
         raise GuardError("package %s is %s: only an approved package can be finished" % (slug, m.state))
     state.assert_spec_frozen(root, m)
+    project.refuse_symlinks(root, [package.dir_for(root, slug)])  # before the plan is read: nothing through a link
+    # Whether the package has a plan is what approval recorded, never whether the file exists now.
+    state.assert_plan_frozen(root, m)
+    production.before_finish(root, m)  # a plan must have been run to its final approval, on unchanged files
     open_esc = [e.id for e in m.escalations if e.status == "open"]
     if open_esc:
         raise GuardError("open escalation %s must be settled before finishing" % ", ".join(open_esc))
     p = project.paths(root)
     pdir = package.dir_for(root, slug)
     canon_drafts = sorted((pdir / "canon").glob("*.md"))
-    _refuse_symlinks(root, [pdir / "canon", pdir / "adrs", *canon_drafts, *sorted((pdir / "adrs").glob("*.md"))])
+    project.refuse_symlinks(root, [pdir / "canon", pdir / "adrs", *canon_drafts,
+                                   *sorted((pdir / "adrs").glob("*.md"))])
     removals = escalation.unapproved_removals(root, m)
     if removals:
         raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
@@ -193,7 +186,7 @@ def finish(root: Path, slug: str) -> Result:
     adr_texts = _plan_adrs(root, m)  # validates every draft before anything is written
     first = bool(canon_drafts or adr_texts) and not project.is_initialized(root)
     setup = [p.config, p.index, p.decisions] if first else []
-    _refuse_symlinks(root, [*setup, *(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
+    project.refuse_symlinks(root, [*setup, *(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
     _refuse_changed(root, m, canon_drafts)  # after the link check, so no link is read through
 
     before: Dict[Path, Optional[bytes]] = {}  # every file about to be written, in order, with its old bytes

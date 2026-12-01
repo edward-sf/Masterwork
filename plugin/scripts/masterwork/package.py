@@ -11,12 +11,14 @@ from typing import Dict, List, Optional
 from . import GuardError, MasterworkError, briefs, canon, frontmatter, project
 
 KINDS = ("feature", "adoption")
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+UPGRADED_FROM = 2  # read as the newest version and saved as it; anything older is left as it is
 SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,48}$"
 TEMPLATES = project.TEMPLATES / "package"
 SCREENERS = ("security-engineer", "privacy-engineer")
 KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends", "baselines",
-             "screening", "escalations", "approved_spec_sha256", "tracker")
+             "screening", "escalations", "approved_spec_sha256", "tracker",
+             "approved_plan_sha256", "last_step", "production")
 
 
 @dataclass
@@ -47,6 +49,10 @@ class Manifest:
     escalations: List[Escalation] = field(default_factory=list)
     approved_spec_sha256: Optional[str] = None
     tracker: dict = field(default_factory=dict)
+    # The plan's hash at approval, or None when the package was approved with no production plan.
+    approved_plan_sha256: Optional[str] = None
+    last_step: int = 0  # the newest step number issued to a production stage; it never goes down
+    production: dict = field(default_factory=dict)  # identifiers, stage names, counters and hashes only
     body: str = ""
 
 
@@ -78,7 +84,15 @@ def _parse(text: str, slug: str) -> Manifest:
     baselines = meta.get("baselines") or {}
     if not isinstance(baselines, dict) or any(v is not None and not isinstance(v, str) for v in baselines.values()):
         raise MasterworkError("package.md: baselines must map each document to its hash or null (package %s)" % slug)
+    plan_hash, last_step, production = meta.get("approved_plan_sha256"), meta.get("last_step", 0), meta.get("production")
+    if plan_hash is not None and not isinstance(plan_hash, str):
+        raise MasterworkError("package.md: approved_plan_sha256 must be a hash or null (package %s)" % slug)
+    if not isinstance(last_step, int) or isinstance(last_step, bool) or last_step < 0:
+        raise MasterworkError("package.md: last_step must be a whole number (package %s)" % slug)
+    if production is not None and not isinstance(production, dict):
+        raise MasterworkError("package.md: production must be a mapping (package %s)" % slug)
     return Manifest(
+        approved_plan_sha256=plan_hash, last_step=last_step, production=dict(production or {}),
         schema_version=meta.get("schema_version", 1), slug=meta["slug"], title=meta["title"],
         kind=meta["kind"], state=meta["state"], owner=meta.get("owner"),
         brief=meta.get("brief"), amends=list(meta.get("amends") or []), baselines=dict(baselines),
@@ -152,11 +166,21 @@ def resolve(root: Path, name: Optional[str]) -> str:
 def load(root: Path, slug: str) -> Manifest:
     """The open package's manifest. Every command about a package comes through here."""
     _require_open(root, slug)
-    return _parse((dir_for(root, slug) / "package.md").read_text(encoding="utf-8"), slug)
+    f = dir_for(root, slug) / "package.md"
+    m = _parse(f.read_text(encoding="utf-8"), slug)
+    version = m.schema_version
+    if isinstance(version, int) and not isinstance(version, bool) and version > SCHEMA_VERSION:
+        # before any change: an older Masterwork would drop what it does not know when it saves
+        raise MasterworkError("%s: schema_version %d is newer than this Masterwork supports (%d); update the plugin"
+                              % (f.relative_to(root).as_posix(), version, SCHEMA_VERSION))
+    return m
 
 
 def save(root: Path, m: Manifest) -> None:
+    if m.schema_version == UPGRADED_FROM:
+        m.schema_version = SCHEMA_VERSION
     values = {
+        "approved_plan_sha256": m.approved_plan_sha256, "last_step": m.last_step, "production": m.production,
         "schema_version": m.schema_version, "slug": m.slug, "title": m.title, "kind": m.kind,
         "state": m.state, "owner": m.owner, "brief": m.brief, "amends": list(m.amends),
         "baselines": dict(m.baselines), "screening": dict(m.screening),

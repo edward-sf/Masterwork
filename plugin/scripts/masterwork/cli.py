@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, hooks,
-               migrate, package, project, screening, state)
+               migrate, package, production, project, screening, state)
+
+REOPEN_HELP = "comma-separated task ids to redo (final review only)"
+NOTE_HELP = ("what the person was asked and what they answered, on one line (up to 500 characters), in your own "
+             "words; name Roles or \"the human\", never people; no personal data or secrets")
+PRODUCTION_HELP = ("step: the number issued each time a stage begins; the stage's file must quote it\n"
+                   "attempt: how many times a task has gone back to an earlier stage")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -93,6 +99,20 @@ def _build_parser() -> argparse.ArgumentParser:
     _named(amend, "ref")
     base = cn_sub.add_parser("baseline", help="record a document as it is now as the draft's starting point")
     _named(base, "file")
+    prod = sub.add_parser("production", help="production state of an approved package",
+                          description=PRODUCTION_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+    prod_sub = prod.add_subparsers(dest="action", metavar="<action>")
+    prod_sub.required = True
+    _named(prod_sub.add_parser("start", help="start production of an approved package that has a production plan"))
+    _named(prod_sub.add_parser("pass", help="accept a stage's file and move to the next stage"), "task", "stage")
+    pfail = prod_sub.add_parser("fail", help="record that a check failed and go back")
+    _named(pfail, "task", "stage")
+    pfail.add_argument("--reopen", help=REOPEN_HELP)
+    pans = prod_sub.add_parser("answer", help="record a person's answer to a stage that waits for one")
+    _named(pans, "task", "stage", "approve|reject")
+    pans.add_argument("--note", help=NOTE_HELP)  # a missing note is refused in plain words, not as a usage error
+    pans.add_argument("--reopen", help=REOPEN_HELP)
+    _named(prod_sub.add_parser("status", help="show each task's stage and the answers recorded"))
     return parser
 
 
@@ -161,7 +181,25 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         return _brief(args, root)
     if args.command == "exploration":
         return _exploration(args, root)
+    if args.command == "production":
+        return _production(args, root)
     return 1
+
+
+def _production(args: argparse.Namespace, root: Path) -> int:
+    slug, words = _target(args, root)
+    if args.action == "start":
+        print(production.start(root, slug))
+    elif args.action == "pass":
+        print(production.pass_stage(root, slug, *words))
+    elif args.action == "fail":
+        print(production.fail_stage(root, slug, *words, reopen=args.reopen))
+    elif args.action == "answer":
+        task, stage, word = words
+        print(production.answer(root, slug, task, stage, word, args.note, reopen=args.reopen))
+    else:
+        print(production.status(root, slug))
+    return 0
 
 
 def _brief(args: argparse.Namespace, root: Path) -> int:
@@ -264,15 +302,24 @@ def _package(args: argparse.Namespace, root: Path) -> int:
         return 0
     if args.action == "status":
         name, _ = _words(args)  # with no name and no current package, list them all
-        print(package.describe(root, package.current(root) if name is None else package.resolve(root, name)))
+        slug = package.current(root) if name is None else package.resolve(root, name)
+        print(package.describe(root, slug))
+        if slug is not None:  # one more line, only for a package approved with a plan or in production
+            line = production.status_line(root, package.load(root, slug))
+            if line is not None:
+                print(line)
         return 0
     slug, words = _target(args, root)
     if args.action == "advance":
         m = state.advance(root, slug, words[0])
         print("package %s is now %s" % (m.slug, m.state))
     elif args.action == "amend":
+        was_running = package.load(root, slug).state == "in-production"
         m = state.amend(root, slug, args.reason)
         print("package %s returned to shaping" % m.slug)
+        if was_running:
+            print("production was reset; the files in %s/factory/ were left where they are."
+                  % package.dir_for(root, slug).relative_to(root).as_posix())
     elif args.action == "conflicts":
         found = conflicts.find(root, slug)
         for other, ours, theirs in found:

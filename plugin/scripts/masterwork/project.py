@@ -5,9 +5,76 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import stat
+from typing import Iterable, Optional
+
 from . import GuardError, gitops
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
+FORMATS = Path(__file__).resolve().parents[2] / "formats"  # shipped with the plugin; never looked up in a project
+MAX_READ = 256 * 1024
+
+
+class Unreadable(Exception):
+    """A file `read_bounded` will not read. `reason`: missing, link, not-regular, too-large or not-utf8."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def symlink_on_path(root: Path, path: Path) -> Optional[Path]:
+    """The first part of `path`, from the project root down, that is a symbolic link (dangling or not)."""
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if current.is_symlink():
+            return current
+    return None
+
+
+def refuse_symlinks(root: Path, paths: Iterable[Path]) -> None:
+    """Refuse a path that is, or lies under, a symbolic link: finishing stays inside the project."""
+    for path in paths:
+        link = symlink_on_path(root, path)
+        if link is not None:
+            raise GuardError("%s is a symbolic link: finishing reads and writes only real files and folders; "
+                             "replace it with a real file or folder, then ask to finish again"
+                             % link.relative_to(root))
+
+
+def read_bounded(root: Path, path: Path) -> bytes:
+    """The bytes of a real, regular, UTF-8 file inside the project, of at most MAX_READ bytes.
+
+    Nothing is read through a link, a file that is not a regular file is never opened, and no more than
+    MAX_READ + 1 bytes are ever read. The link check and the read are separate steps, not one.
+    """
+    try:
+        if symlink_on_path(root, path) is not None:
+            raise Unreadable("link")
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        raise Unreadable("link")  # leads outside the project
+    try:
+        info = os.lstat(str(path))
+    except OSError:
+        raise Unreadable("missing")
+    if not stat.S_ISREG(info.st_mode):
+        raise Unreadable("not-regular")
+    if info.st_size > MAX_READ:
+        raise Unreadable("too-large")
+    try:
+        with open(str(path), "rb") as f:
+            data = f.read(MAX_READ + 1)
+    except OSError:
+        raise Unreadable("missing")
+    if len(data) > MAX_READ:
+        raise Unreadable("too-large")
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Unreadable("not-utf8")
+    return data
 
 
 @dataclass

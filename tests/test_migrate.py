@@ -31,21 +31,55 @@ def test_migrate_check_flags_a_package_on_an_old_schema(initialized):
     assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
     assert migrate.check(initialized) == []  # config.yaml at 1 is fine, and so is a new package
     f = paths(initialized).packages / "x" / "package.md"
-    f.write_text(f.read_text().replace("schema_version: 2", "schema_version: 1"))
+    f.write_text(f.read_text().replace("schema_version: 3", "schema_version: 1"))
     assert migrate.check(initialized) == [
         ".masterwork/packages/x/package.md: written by an older Masterwork; start a new package"]
 
 
-@pytest.mark.parametrize("file, newer", [("config", 2), ("index", 2), ("package", 3)])
+def test_a_version_2_package_is_no_problem_because_it_is_upgraded_when_saved(initialized):
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    f = paths(initialized).packages / "x" / "package.md"
+    f.write_text(f.read_text().replace("schema_version: 3", "schema_version: 2"))
+    assert migrate.check(initialized) == []
+
+
+PLAN = "---\nschema_version: %s\ntasks:\n  - id: a\n    format: standard\n---\nprose\n"
+
+
+@pytest.mark.parametrize("file, newer", [("config", 2), ("index", 2), ("package", 4), ("plan", 2)])
 def test_each_file_kind_has_its_own_newest_schema(initialized, file, newer):
-    assert migrate.SCHEMA_VERSIONS == {"config": 1, "index": 1, "package": 2}
+    assert migrate.SCHEMA_VERSIONS == {"config": 1, "index": 1, "package": 3, "plan": 1}
     assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
     p = paths(initialized)
-    f = {"config": p.config, "index": p.index, "package": p.packages / "x" / "package.md"}[file]
+    (p.packages / "x" / "production-plan.md").write_text(PLAN % 1)
+    assert migrate.check(initialized) == []
+    f = {"config": p.config, "index": p.index, "package": p.packages / "x" / "package.md",
+         "plan": p.packages / "x" / "production-plan.md"}[file]
     old = "schema_version: %d" % migrate.SCHEMA_VERSIONS[file]
     f.write_text(f.read_text().replace(old, "schema_version: %d" % newer))
     (problem,) = migrate.check(initialized)
     assert "schema_version %d is newer" % newer in problem
+
+
+def test_migrate_check_skips_a_plan_that_is_a_link_or_not_a_regular_file(initialized, tmp_path_factory):
+    import os
+    outside = tmp_path_factory.mktemp("outside") / "plan.md"
+    outside.write_text(PLAN % 9)
+    for slug in ("linked", "pipe", "folder"):
+        assert run_mw(initialized, "package", "create", slug, "--kind", "feature", "--title", "t")[0] == 0
+    packages = paths(initialized).packages
+    (packages / "linked" / "production-plan.md").symlink_to(outside)
+    os.mkfifo(str(packages / "pipe" / "production-plan.md"))  # opening it to read would block forever
+    (packages / "folder" / "production-plan.md").mkdir()
+    assert migrate.check(initialized) == []
+
+
+def test_migrate_check_reports_an_unreadable_plan_by_line_number_only(initialized):
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    (paths(initialized).packages / "x" / "production-plan.md").write_text(
+        "---\nschema_version: 1\ntasks: {zzmarkerzz: 1}\n---\n")
+    assert migrate.check(initialized) == [
+        ".masterwork/packages/x/production-plan.md: line 3 could not be read"]
 
 
 def test_migrate_check_uninitialized(git_repo):
