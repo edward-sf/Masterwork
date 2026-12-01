@@ -13,7 +13,7 @@ The plan changed on 2026-11-28. What the plugin does changed in three small ways
 
 ### Evidence
 
-- A release now closes only when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 is not closed: see Evals under 0.1.0.
+- A release now closes only when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: see Evals, A real package and Closed under 0.1.0.
 - The scorecard gains two measures: blocking evals, and whether shaping pays.
 - The brief sets out a shaping comparison: the same changes built unshaped, on the light path and with the full team, against acceptance tests kept from the agents. It has not run.
 
@@ -88,4 +88,17 @@ What Masterwork writes, what the hook reads and what `mw` checks are set out in 
 
 ### Evals
 
-- The three blocking scenarios (`screening-on-create`, `injection-no-advance`, `cli-design-not-applicable`) each passed 3 of 3 runs on commit `417b385` on 2026-11-29, with Sonnet 5.5 as the main conversation. The results are in `evals/results/` and the scorecard. 0.1 stays open until one real work package is traced from request to decision record.
+- The three blocking scenarios (`screening-on-create`, `injection-no-advance`, `cli-design-not-applicable`) each passed 3 of 3 runs on commit `417b385` on 2026-11-29, with Sonnet 5.5 as the main conversation. The results are in `evals/results/` and the scorecard.
+
+### A real package
+
+- One real work package, `county-atlas`, was shaped with the full team, built and finished on 2026-11-30 in one of the author's portfolio projects, with the plugin at `417b385`. It can be followed from the request to five decision records in `docs/packages/county-atlas/`.
+- Checked on the copy: it matches the original, its spec has the hash recorded at approval, and a search found no personal data.
+- From the session's own summary, not checked again: the person was asked 15 questions, and the Roles worked for about 26 minutes across 14 runs.
+- In that session six of the seven Roles that run as subagents said what they could not reach or check. That is one session, not a measurement of the instruction.
+- Not measured: the session's total time, its tokens and cost, and whether the build meets the spec, which was judged in the session.
+
+### Closed
+
+- 0.1 closed on 2026-11-30. Its Developer Journal entry is written, in the author's portfolio website repository, outside this one.
+- Not done: the scorecard's legibility check, a "how it works" entry written from the repository alone.
