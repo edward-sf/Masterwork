@@ -605,7 +605,7 @@ The Workshop's claim is that shaping a change before building it is worth its ti
 - **Report-only.** It informs the design and the scorecard, and does not gate a release.
 - *(Builder's call, proposed)* The change set, its tests and the scoring script live outside `plugin/`, beside the scenario evals.
 
-**Where it stands (2026-12-01).** The protocol, nine changes, a runner and the scoring are built, and a pilot of nine builds ran on 0.1. It is published in `evals/comparison/`. In the pilot a shaped build cost five to fifteen times as much as an unshaped one and passed no more acceptance tests. Nine builds run once are not a measurement. The reason is visible, though: each left-out requirement could be worked out from the code, so the unshaped build met it without asking. A left-out requirement must now be something only the person knows, and only one of the nine changes has one. The counted runs are paused until the seeded changes are redesigned around work the author has ahead, where such requirements exist.
+**Where it stands (2026-11-30).** The protocol, nine changes, a runner and the scoring are built, and a pilot of nine builds ran on 0.1. It is published in `evals/comparison/`. In the pilot a shaped build cost five to fifteen times as much as an unshaped one and passed no more acceptance tests. Nine builds run once are not a measurement. The reason is visible, though: each left-out requirement could be worked out from the code, so the unshaped build met it without asking. A left-out requirement must now be something only the person knows, and only one of the nine changes has one. The counted runs are paused until the seeded changes are redesigned around work the author has ahead, where such requirements exist.
 
 ### When evals run
 
