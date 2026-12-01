@@ -63,3 +63,15 @@ def feature_pkg(initialized: Path) -> Path:
                        "--title", "Export to CSV")
     assert code == 0, out
     return initialized
+
+
+def card(task_id: str, needs=("`package:spec.md` what was agreed",), touches=("`src/app.py`",),
+         task="Build this part of the change.", done="- Its tests pass.") -> str:
+    """One task card for a production plan, in the form `mw` accepts."""
+    return ("## %s\n\n### Task\n%s\n\n### Needs\n%s\n\n### Touches\n%s\n\n### Done when\n%s\n"
+            % (task_id, task, "\n".join("- %s" % n for n in needs), "\n".join("- %s" % t for t in touches), done))
+
+
+def cards(*task_ids: str) -> str:
+    """One card for each task id, in the order given."""
+    return "\n".join(card(task_id) for task_id in task_ids)

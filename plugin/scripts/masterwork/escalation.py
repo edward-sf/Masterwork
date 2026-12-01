@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import List, Set, Union
+from typing import List, Optional, Set, Union
 
 from . import GuardError, MasterworkError, canon, package, project, refs
 from .package import Escalation
@@ -17,6 +17,7 @@ from .package import Escalation
 ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
 CARD_TEMPLATE = project.TEMPLATES / "escalation-card.md"
 ARTIFACT_KINDS = ("canon", "package")
+FACILITATOR = "workshop-facilitator"  # the one Role that settles nothing as an owner
 RESOLVE_COMMAND = "mw escalation resolve %s %s --decision '<the human's answer>'"
 NEEDS_HUMAN = ("marking %s not applicable is a dangerous decision and requires a human decision: "
                "open an escalation on canon:%s and have the human resolve it")
@@ -53,6 +54,9 @@ def _parse_artifacts(artifacts: List[str]) -> List[refs.Ref]:
             raise GuardError(str(exc))
         if ref.kind not in ARTIFACT_KINDS:
             raise GuardError("artifact %r must be a canon: or package: reference" % text)
+        if refs.has_unsafe_part(ref.path):  # refused before anyone's ownership is looked up
+            raise GuardError("%s has an empty, . or .. part, so it does not name one file clearly. Write the "
+                             "path plainly, with no empty, . or .. part." % ref)
         parsed.append(ref)
     return parsed
 
@@ -71,26 +75,52 @@ def _canon_entry(index: List[canon.CanonEntry], ref: refs.Ref) -> canon.CanonEnt
                      % (ref, ", ".join(e.file for e in index)))
 
 
-def _check_package_refs(roster: dict, parsed: List[refs.Ref]) -> None:
-    """Every internal escalation needs a Role that can settle it: package: refs name a Role directory."""
-    for ref in parsed:
-        if ref.kind != "package":
+def _owned(roster: dict) -> List[tuple]:
+    """Each package path a Role owns, with that Role. The Facilitator is left out: it settles no disagreement."""
+    owned = []
+    for rid in sorted(roster):
+        if rid == FACILITATOR:
             continue
-        role, sep, rest = ref.path.partition("/")
-        if not sep or not rest or role not in roster:
-            raise GuardError("%s is not under a Role directory: name package:<role-id>/<path>, where "
-                             "<role-id> is one of %s" % (ref, ", ".join(sorted(roster))))
+        for item in roster[rid].get("artifacts", []):
+            ref = refs.parse(item)
+            if ref.kind == "package":
+                owned.append((ref.path, rid))
+    return owned
+
+
+def _package_owner(roster: dict, ref: refs.Ref) -> Optional[str]:
+    """The Role whose roster `artifacts` list this package path exactly, or a folder that holds it; else None.
+
+    The roster is the plugin's own file. Nothing in a project can add an owner.
+    """
+    for path, rid in _owned(roster):
+        if ref.path == path or (path.endswith("/") and ref.path.startswith(path)):
+            return rid
+    return None
+
+
+def _check_package_refs(roster: dict, parsed: List[refs.Ref]) -> None:
+    """Every internal escalation needs a Role that can settle it, so a package: ref must have an owner."""
+    for ref in parsed:
+        if ref.kind != "package" or _package_owner(roster, ref) is not None:
+            continue
+        owned = _owned(roster)
+        files = ["package:%s" % path for path, _ in owned if not path.endswith("/")]
+        folders = sorted(path[:-1] for path, _ in owned if path.endswith("/"))
+        raise GuardError("%s cannot be settled, because no Role owns it: name %sa path under a Role directory, "
+                         "package:<role-id>/<path>, where <role-id> is one of %s"
+                         % (ref, "".join("%s, or " % f for f in files), ", ".join(folders)))
 
 
 def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], artifacts: List[str]) -> str:
     _check_roles(roster, roles)
     parsed = _parse_artifacts(artifacts)
     entries = [_canon_entry(index, r) for r in parsed if r.kind == "canon"]
-    # A package: artifact is owned by the Role named in its first path segment, so the contested work
-    # takes that Role's class: dangerous for a dangerous Role, and user-facing for a Role that owns a
-    # user-facing canonical artifact. For user-facing, Roles merely taking part in the dispute do not
-    # count: that would make every dispute with a designer user-facing.
-    package_owners = {r.path.split("/", 1)[0] for r in parsed if r.kind == "package"}
+    # A package: artifact is owned by the Role whose roster artifacts list it, so the contested work takes
+    # that Role's class: dangerous for a dangerous Role, and user-facing for a Role that owns a user-facing
+    # canonical artifact. For user-facing, Roles merely taking part in the dispute do not count: that would
+    # make every dispute with a designer user-facing.
+    package_owners = {_package_owner(roster, r) for r in parsed if r.kind == "package"} - {None}
     involved = set(roles) | package_owners
     if any(roster.get(r, {}).get("dangerous") for r in involved) or any(e.dangerous for e in entries):
         return "dangerous"
@@ -100,9 +130,9 @@ def classify(roster: dict, index: List[canon.CanonEntry], roles: List[str], arti
     return "internal"
 
 
-def _owner_of(index: List[canon.CanonEntry], ref: refs.Ref):
+def _owner_of(roster: dict, index: List[canon.CanonEntry], ref: refs.Ref):
     if ref.kind == "package":
-        return ref.path.split("/", 1)[0]
+        return _package_owner(roster, ref)
     return _canon_entry(index, ref).owner
 
 
@@ -218,9 +248,9 @@ def settle_internal(root: Path, slug: str, esc_id: str, owner_role: str, decisio
     if esc.klass != "internal":
         raise GuardError("%s is %s: a human decides it. Record the human's answer with %s"
                          % (esc_id, esc.klass, RESOLVE_COMMAND % (slug, esc_id)))
-    index = template_index()
+    index, roster = template_index(), load_roster()
     for ref in _parse_artifacts(esc.artifacts):
-        owner = _owner_of(index, ref)
+        owner = _owner_of(roster, index, ref)
         if owner != owner_role:
             raise GuardError("%s does not own %s (owner: %s)" % (owner_role, ref, owner or "none"))
     dissent = [p for p in esc.positions if not p.startswith(owner_role + ":")]

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git, git_state, run_mw
+from conftest import card, cards, git, git_state, run_mw
 from masterwork import (GuardError, MasterworkError, escalation, finish, frontmatter, package, plan, production,
                         screening, state, yamlsub)
 
@@ -30,9 +30,10 @@ tasks:
 ---
 # Production plan
 
-Task cards in prose, which mw never reads. %s
-""" % MARKER
-THREE = PLAN.replace("---\n# Production", "  - id: docs\n    format: standard\n---\n# Production")
+An overview in prose, which mw never repeats. %s
+
+""" % MARKER + cards("store", "api")
+THREE = PLAN.replace("---\n# Production", "  - id: docs\n    format: standard\n---\n# Production") + "\n" + card("docs")
 
 
 @pytest.fixture(autouse=True)
@@ -895,7 +896,7 @@ def test_a_package_in_production_cannot_be_finished_until_the_final_approval(at_
 def test_an_approved_package_whose_plan_was_never_run_cannot_be_finished(planned):
     assert refused(planned, "package", "finish", SLUG) == (
         "package export-csv has a production plan that was never run. Run it with mw production start export-csv, "
-        "or amend the package and remove the plan to build by hand.")
+        "or amend the package, then run mw production set-aside export-csv, to build by hand.")
 
 
 def test_deleting_the_plan_after_approval_does_not_open_a_way_to_finish(planned):
@@ -1011,7 +1012,61 @@ def test_status_never_refuses_a_package_that_is_not_in_production(feature_pkg):
     write_plan(feature_pkg, PLAN.replace("format: standard", "format: %s" % MARKER, 1))
     assert ok(feature_pkg, "production", "status", SLUG) == (
         "package export-csv is not in production (state: approved).\n"
-        "Its production plan cannot be used as it is; mw production start export-csv says why.\n")
+        "Its production plan has 1 problem.\n"
+        "A plan cannot be changed once the spec is agreed.\n"
+        "To fix it, run mw package amend export-csv --reason '<why>'.\n"
+        "Then correct the plan, and get the spec agreed again.\n"
+        "The problem is:\n"
+        "  - task store: its format is not one that is available; the formats available are standard\n")
+    write_plan(feature_pkg, PLAN.replace("format: standard", "format: %s" % MARKER))
+    assert ok(feature_pkg, "production", "status", SLUG) == (
+        "package export-csv is not in production (state: approved).\n"
+        "Its production plan has 2 problems.\n"
+        "A plan cannot be changed once the spec is agreed.\n"
+        "To fix them, run mw package amend export-csv --reason '<why>'.\n"
+        "Then correct the plan, and get the spec agreed again.\n"
+        "The problems are:\n"
+        "  - task store: its format is not one that is available; the formats available are standard\n"
+        "  - task api: its format is not one that is available; the formats available are standard\n")
+
+
+STATUS_HEAD = ("package export-csv is not in production (state: draft).\n"
+               "Its production plan cannot be used yet. Fix %s in "
+               ".masterwork/packages/export-csv/production-plan.md, then check again with mw production status "
+               "export-csv:\n")
+
+
+def test_status_lists_a_plans_problems_before_approval(feature_pkg, tmp_path_factory):
+    f = write_plan(feature_pkg, PLAN.replace(cards("store", "api"), card("store")))
+    assert ok(feature_pkg, "production", "status", SLUG) == (
+        STATUS_HEAD % "this problem" + '  - task api has no card; add a section headed "## api" for it\n')
+    write_plan(feature_pkg, PLAN.replace(cards("store", "api"), "<!-- %s -->\n" % MARKER))
+    assert ok(feature_pkg, "production", "status", SLUG) == (
+        STATUS_HEAD % "these 3 problems"
+        + '  - task store has no card; add a section headed "## store" for it\n'
+          '  - task api has no card; add a section headed "## api" for it\n'
+          "  - line 15: HTML tag or comment: this line has markup a reader would not see (an HTML tag or comment, "
+          "a link, an image, a link definition or a character reference); show such text only inside a fenced "
+          "block, or remove it\n")
+    write_plan(feature_pkg, PLAN + "<!-- hidden -->\n" * 52)
+    out = ok(feature_pkg, "production", "status", SLUG)
+    assert out.startswith(STATUS_HEAD % "these 52 problems") and out.count("\n  - ") == 50
+    assert out.endswith("\n  and 2 more problems, not listed; fix the ones above, then run the command again\n")
+    state.advance(feature_pkg, SLUG, "shaping")
+    shaping = STATUS_HEAD.replace("state: draft", "state: shaping") % "this problem"
+    write_plan(feature_pkg, "---\nschema_version: 1\ntasks: {%s: 1}\n---\n" % MARKER)
+    assert ok(feature_pkg, "production", "status", SLUG) == (
+        shaping + "  - line 3 of the header could not be read; fix that line\n")
+    f.write_bytes(b"---\n\xff\xfe\n---\n")
+    assert ok(feature_pkg, "production", "status", SLUG) == (
+        shaping + "  - the file is not valid UTF-8 text; save it as plain text\n")
+    f.unlink()
+    outside = tmp_path_factory.mktemp("outside") / "plan.md"
+    outside.write_text(PLAN)
+    f.symlink_to(outside)
+    assert ok(feature_pkg, "production", "status", SLUG) == (
+        shaping + "  - the file is a symbolic link, or sits under one, or leads outside the project; replace it "
+                  "with a real file\n")
 
 
 def test_package_status_gains_one_line_only_when_there_is_a_plan_or_a_run(feature_pkg):
@@ -1083,6 +1138,170 @@ def test_text_from_files_never_reaches_any_output(feature_pkg):
     assert MARKER not in log(feature_pkg)
 
 
+def test_text_from_a_plans_body_never_reaches_any_output(feature_pkg):
+    """A marker in a heading, a reference, a cited section name, a path, a card's prose, an HTML comment and a
+    character reference appears in no output of the commands that read a plan, or of the one that moves it."""
+    outputs = []
+
+    def say(*args):
+        outputs.append(mw(feature_pkg, *args)[1])
+
+    body = ("## %s\n\n" % MARKER
+            + card("store", needs=("`package:spec.md#%s`" % MARKER, "`package:%s/notes.md` %s" % (MARKER, MARKER),
+                                   "`canon:%s.md`" % MARKER, "%s" % MARKER),
+                   touches=("`/%s`" % MARKER, "`.git/%s`" % MARKER, "`src/%s.py`" % MARKER),
+                   task="<!-- %s --> and &%s; here.\n%s" % (MARKER, MARKER, MARKER), done="%s\n===" % MARKER)
+            + "### %s\n%s\n\n" % (MARKER, MARKER)
+            + card("api", task="Build the part called %s." % MARKER))
+    write_plan(feature_pkg, PLAN[:PLAN.index("# Production plan")] + body)
+    say("production", "status", SLUG)
+    say("package", "status", SLUG)
+    say("migrate", "check")
+    say("package", "advance", SLUG, "shaping")
+    for role in ("security-engineer", "privacy-engineer"):
+        screening.record(feature_pkg, SLUG, role, "clear", "ok")
+    say("package", "advance", SLUG, "approved")  # refused: the body has problems
+    say("production", "start", SLUG)             # refused: not approved
+    say("production", "set-aside", SLUG)
+    say("production", "status", SLUG)
+    assert len(outputs) == 8 and all(outputs) and not [o for o in outputs if MARKER in o]
+    assert outputs[0].count("\n  - ") >= 10 and outputs[4].startswith("refused: production-plan.md cannot be used")
+    assert MARKER not in (package.dir_for(feature_pkg, SLUG) / "package.md").read_text()
+    assert MARKER not in log(feature_pkg)
+
+
+# --- setting a plan aside ---
+
+ASIDE = ".masterwork/packages/export-csv/production-planner/set-aside-plan-%d.md"
+AGAIN = "mw production set-aside export-csv again."
+
+
+def test_set_aside_moves_the_plan_into_the_planners_folder(feature_pkg):
+    f = write_plan(feature_pkg)
+    before = f.read_bytes()
+    f.chmod(0)  # the plan is moved and never opened, so it need not even be readable
+    assert ok(feature_pkg, "production", "set-aside", SLUG) == (
+        "set aside the production plan of package export-csv; it is now at %s. The package has no plan.\n"
+        % (ASIDE % 1))
+    moved = feature_pkg / (ASIDE % 1)
+    moved.chmod(0o644)
+    assert not f.exists() and moved.read_bytes() == before
+    assert log(feature_pkg).endswith("\nProduction \u2014 plan set aside \u2014 moved to %s\n" % (ASIDE % 1))
+    assert ok(feature_pkg, "production", "status", SLUG).endswith("It has no production plan.\n")
+    approve(feature_pkg)
+    assert package.load(feature_pkg, SLUG).approved_plan_sha256 is None
+
+
+def test_set_aside_works_without_a_name_for_the_current_package(feature_pkg):
+    write_plan(feature_pkg)
+    state.advance(feature_pkg, SLUG, "shaping")
+    assert ok(feature_pkg, "production", "set-aside").startswith("set aside the production plan of package export-csv;")
+
+
+def test_set_aside_never_replaces_an_earlier_set_aside_plan(feature_pkg, monkeypatch):
+    write_plan(feature_pkg, PLAN)
+    ok(feature_pkg, "production", "set-aside", SLUG)
+    write_plan(feature_pkg, THREE)
+    assert (ASIDE % 2) in ok(feature_pkg, "production", "set-aside", SLUG)
+    folder = package.dir_for(feature_pkg, SLUG) / "production-planner"
+    assert (folder / "set-aside-plan-1.md").read_text() == PLAN and (folder / "set-aside-plan-2.md").read_text() == THREE
+    (folder / "set-aside-plan-1.md").unlink()  # a number is not used again while a later one is there
+    (folder / "set-aside-plan-7.md").mkdir()
+    write_plan(feature_pkg, PLAN)
+    assert (ASIDE % 8) in ok(feature_pkg, "production", "set-aside", SLUG)
+    f = write_plan(feature_pkg, PLAN)
+    monkeypatch.setattr(production, "_unused_number", lambda folder: 2)  # as if another run got there first
+    assert refused(feature_pkg, "production", "set-aside", SLUG) == (
+        "%s already exists, so the plan was not moved and nothing was changed. Run mw production set-aside "
+        "export-csv again." % (ASIDE % 2))
+    assert f.read_text() == PLAN and (folder / "set-aside-plan-2.md").read_text() == THREE
+
+
+def test_set_aside_is_refused_outside_shaping(planned):
+    refusal = ("package export-csv is %s, so its plan cannot be set aside. To set it aside, amend the package with "
+               "mw package amend export-csv --reason '<why>', then run " + AGAIN)
+    assert refused(planned, "production", "set-aside", SLUG) == refusal % "approved"
+    ok(planned, "production", "start", SLUG)
+    assert refused(planned, "production", "set-aside", SLUG) == refusal % "in-production"
+    assert (package.dir_for(planned, SLUG) / "production-plan.md").is_file()
+    assert not (package.dir_for(planned, SLUG) / "production-planner").exists()
+
+
+def test_set_aside_is_refused_while_a_dangerous_disagreement_is_open(feature_pkg):
+    f = write_plan(feature_pkg)
+    state.advance(feature_pkg, SLUG, "shaping")
+    escalation.open(feature_pkg, SLUG, ["security-engineer"], ["canon:SECURITY.md"], "Is it safe?", [])
+    assert refused(feature_pkg, "production", "set-aside", SLUG) == (
+        "dangerous escalation E-001 is open and blocks all shaping until the human's answer is recorded: "
+        "mw escalation resolve export-csv E-001 --decision '<the human's answer>'")
+    assert f.is_file()
+
+
+def test_set_aside_is_refused_without_a_plan(feature_pkg):
+    assert refused(feature_pkg, "production", "set-aside", SLUG) == (
+        "package export-csv has no production plan, so there is nothing to set aside. A plan would be at "
+        ".masterwork/packages/export-csv/production-plan.md.")
+    assert not (package.dir_for(feature_pkg, SLUG) / "production-planner").exists()
+
+
+def test_set_aside_refuses_a_link_and_reads_nothing(feature_pkg, tmp_path_factory):
+    link = ("%s is a symbolic link, or sits under one. Masterwork moves only real files inside the project. Replace "
+            "it with a real file or folder, then run " + AGAIN)
+    pdir = package.dir_for(feature_pkg, SLUG)
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "plan.md").write_text(PLAN)
+    (pdir / "production-plan.md").symlink_to(outside / "plan.md")
+    out = refused(feature_pkg, "production", "set-aside", SLUG)
+    assert out == link % ".masterwork/packages/export-csv/production-plan.md" and MARKER not in out
+    assert (pdir / "production-plan.md").is_symlink() and (outside / "plan.md").read_text() == PLAN
+    (pdir / "production-plan.md").unlink()
+    f = write_plan(feature_pkg)
+    (pdir / "production-planner").symlink_to(outside, target_is_directory=True)
+    assert refused(feature_pkg, "production", "set-aside", SLUG) == (
+        link % ".masterwork/packages/export-csv/production-planner")
+    assert f.read_text() == PLAN and sorted(p.name for p in outside.iterdir()) == ["plan.md"]
+    (pdir / "production-planner").unlink()
+    (pdir / "production-planner").mkdir()
+    (pdir / "production-planner" / "set-aside-plan-1.md").symlink_to(outside / "nothing-here")
+    assert (ASIDE % 2) in ok(feature_pkg, "production", "set-aside", SLUG)  # a dangling link's number is skipped
+    assert not (outside / "nothing-here").exists()
+
+
+def test_set_aside_refuses_what_is_not_a_regular_file_or_folder(feature_pkg):
+    pdir = package.dir_for(feature_pkg, SLUG)
+    (pdir / "production-plan.md").mkdir()
+    assert refused(feature_pkg, "production", "set-aside", SLUG) == (
+        ".masterwork/packages/export-csv/production-plan.md is not a regular file. Replace it with a text file, "
+        "then run " + AGAIN)
+    (pdir / "production-plan.md").rmdir()
+    f = write_plan(feature_pkg)
+    (pdir / "production-planner").write_text("not a folder\n")
+    assert refused(feature_pkg, "production", "set-aside", SLUG) == (
+        ".masterwork/packages/export-csv/production-planner is not a folder. Replace it with a folder, then run "
+        + AGAIN)
+    assert f.read_text() == PLAN
+
+
+def test_after_amend_and_set_aside_the_package_finishes_without_a_plan(planned):
+    assert refused(planned, "package", "finish", SLUG).startswith(
+        "package export-csv has a production plan that was never run.")
+    ok(planned, "package", "amend", SLUG, "--reason", "built by hand")
+    ok(planned, "production", "set-aside", SLUG)
+    approve(planned)
+    assert package.load(planned, SLUG).approved_plan_sha256 is None
+    assert ok(planned, "package", "finish", SLUG) == (
+        "finished package export-csv.\nNothing to write; the package is archived.\n")
+    archived = list((planned / ".masterwork" / "archive").glob("*export-csv*/production-planner/set-aside-plan-1.md"))
+    assert len(archived) == 1 and archived[0].read_text() == PLAN  # nothing was deleted
+
+
+def test_set_aside_changes_nothing_in_git(feature_pkg):
+    before = git_state(feature_pkg)
+    write_plan(feature_pkg)
+    ok(feature_pkg, "production", "set-aside", SLUG)
+    assert git_state(feature_pkg) == before
+
+
 # --- the command line ---
 
 @pytest.mark.parametrize("action, words, shape", [
@@ -1091,6 +1310,7 @@ def test_text_from_files_never_reaches_any_output(feature_pkg):
     ("fail", 2, "[<package>] <task> <stage>"),
     ("answer", 3, "[<package>] <task> <stage> <approve|reject>"),
     ("status", 0, "[<package>]"),
+    ("set-aside", 0, "[<package>]"),
 ])
 def test_a_wrong_word_count_is_a_usage_error(started, action, words, shape):
     before = (package.dir_for(started, SLUG) / "package.md").read_bytes()
@@ -1117,8 +1337,14 @@ def test_help_defines_step_and_attempt_and_says_what_a_note_may_hold(started):
                  "accept a stage's file and move to the next stage",
                  "record that a check failed and go back",
                  "record a person's answer to a stage that waits for one",
-                 "show each task's stage and the answers recorded"):
+                 "show each task's stage and the answers recorded",
+                 "set a plan aside so the package has no plan; only while it is being shaped, and nothing is "
+                 "deleted"):
         assert line in flat
+    aside = " ".join(mw(started, "production", "set-aside", "--help")[1].split())
+    assert ("move production-plan.md into the package's production-planner folder, so the package has no plan. "
+            "Allowed only while the package is being shaped; to do it for an agreed package, amend it first with "
+            "mw package amend. Nothing is deleted.") in aside
     answer = " ".join(mw(started, "production", "answer", "--help")[1].split())
     assert ("what the person was asked and what they answered, on one line (up to 500 characters), in your own "
             "words; name Roles or \"the human\", never people; no personal data or secrets") in answer

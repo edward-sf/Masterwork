@@ -169,3 +169,19 @@ def test_cli_check_passes_on_real_repo():
     r = subprocess.run([sys.executable, str(ROOT / "tools/build_roles.py"), "--check"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_a_factory_role_builds(tmp_path):
+    """A Role of the Factory half is generated like any other, and the roster records its half and what it owns."""
+    roles, plugin = setup(tmp_path, role("workshop-facilitator"),
+                          role("production-planner", tier="deep", half="factory", disciplines=["Production Planning"],
+                               reads=["package:spec.md"],
+                               artifacts=["package:production-plan.md", "package:production-planner/"],
+                               tools=["Read", "Glob", "Grep", "Write", "Edit"]))
+    build(roles, plugin)
+    meta, _ = frontmatter.split((plugin / "agents/production-planner.md").read_text(), "x")
+    assert meta["model"] == "opus" and meta["tools"] == "Read, Glob, Grep, Write, Edit"
+    entry = json.loads((plugin / "scripts/masterwork/roster.json").read_text())["roles"]["production-planner"]
+    assert entry["half"] == "factory" and entry["dangerous"] is False
+    assert entry["artifacts"] == ["package:production-plan.md", "package:production-planner/"]
+    assert check(roles, plugin) == []

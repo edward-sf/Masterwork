@@ -32,6 +32,11 @@ def _overlap(root):
         _ok(root, "canon", "amend", slug, SECTION)
 
 
+def _plan(root):
+    (package.dir_for(root, TARGET) / "production-plan.md").write_text(
+        "---\nschema_version: 1\ntasks:\n  - id: a\n    format: standard\n---\n")
+
+
 def _card(artifact, role):
     def prepare(root):
         _ok(root, "escalation", "open", TARGET, "--roles", role, "--artifacts", artifact, "--question", "q")
@@ -61,6 +66,8 @@ CASES = {
                           _card("canon:ARCHITECTURE.md", "technical-architect"), "settled E-001: d"),
     "escalation-resolve": (("escalation", "resolve"), ("E-001",), ("--decision", "d"),
                            _card("canon:PRODUCT.md", "product-strategist"), "resolved E-001: d"),
+    "production-set-aside": (("production", "set-aside"), (), (), _plan,
+                             "set aside the production plan of package demo;"),
     "escalation-paused-roles": (("escalation", "paused-roles"), (), (),
                                 _card("canon:SECURITY.md", "security-engineer"), "all roles"),
 }

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_state, run_mw
+from conftest import card, git_state, run_mw
 from masterwork import GuardError, canon, canonedit, escalation, package, plan, screening, state
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
@@ -100,7 +100,7 @@ def test_finished_package_cannot_advance(feature_pkg, to):
 
 # --- the production plan is fixed at approval, with the spec ---
 
-PLAN = "---\nschema_version: 1\ntasks:\n  - id: a\n    format: standard\n---\nprose\n"
+PLAN = "---\nschema_version: 1\ntasks:\n  - id: a\n    format: standard\n---\nprose\n\n" + card("a")
 
 
 def write_plan(root, text=PLAN, slug="export-csv"):

@@ -77,6 +77,24 @@
       ],
       "tier": "deep"
     },
+    "production-planner": {
+      "artifacts": [
+        "package:production-plan.md",
+        "package:production-planner/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Production Planning"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Production Planner",
+      "reads": [
+        "package:spec.md",
+        "canon:ARCHITECTURE.md"
+      ],
+      "tier": "deep"
+    },
     "security-engineer": {
       "artifacts": [
         "canon:SECURITY.md",

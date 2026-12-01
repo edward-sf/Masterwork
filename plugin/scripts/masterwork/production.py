@@ -13,11 +13,13 @@ only ids `mw` has checked, numbers, outcomes, hashes and paths `mw` built itself
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from . import GuardError, MasterworkError, frontmatter, package, plan, project, state, yamlsub
+from . import GuardError, MasterworkError, escalation, frontmatter, package, plan, project, state, yamlsub
 from .screening import append_log
 
 WAITING, DONE = "waiting", "done"
@@ -491,6 +493,62 @@ def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: 
     return said
 
 
+# --- setting a plan aside ---
+
+def _unused_number(folder: Path) -> int:
+    """One more than the highest number a set-aside plan in the folder has, so no earlier one is replaced."""
+    used = [0]
+    for name in os.listdir(str(folder)):
+        number = name[len(plan.SET_ASIDE):-len(".md")]
+        if name.startswith(plan.SET_ASIDE) and name.endswith(".md") and number and not number.strip("0123456789"):
+            used.append(int(number))
+    return max(used) + 1
+
+
+def set_aside(root: Path, slug: str) -> str:
+    """Move the plan into the Planner's folder, so the package has no plan. Only while it is being shaped.
+
+    The plan is moved and never opened, nothing is replaced and nothing is deleted. Where it goes is built
+    here, from a fixed name and a number, never taken from an argument or a file.
+    """
+    m = package.load(root, slug)
+    again = "run mw production set-aside %s again." % slug
+    if m.state not in ("draft", "shaping"):
+        raise GuardError("package %s is %s, so its plan cannot be set aside. To set it aside, amend the package "
+                         "with mw package amend %s --reason '<why>', then %s" % (slug, m.state, slug, again))
+    escalation.require_no_dangerous(root, slug)
+    source = plan.path(root, slug)
+    folder = package.dir_for(root, slug) / plan.PLANNER
+
+    def real(file: Path) -> None:
+        if project.symlink_on_path(root, file) is not None:
+            raise GuardError("%s is a symbolic link, or sits under one. Masterwork moves only real files inside the "
+                             "project. Replace it with a real file or folder, then %s" % (plan.rel(root, file), again))
+
+    real(source)
+    try:
+        kind = os.lstat(str(source)).st_mode
+    except OSError:
+        raise GuardError("package %s has no production plan, so there is nothing to set aside. A plan would be at "
+                         "%s." % (slug, plan.rel(root, source)))
+    if not stat.S_ISREG(kind):
+        raise GuardError("%s is not a regular file. Replace it with a text file, then %s"
+                         % (plan.rel(root, source), again))
+    real(folder)
+    if not os.path.lexists(str(folder)):
+        os.mkdir(str(folder))
+    elif not folder.is_dir():
+        raise GuardError("%s is not a folder. Replace it with a folder, then %s" % (plan.rel(root, folder), again))
+    target = folder / ("%s%d.md" % (plan.SET_ASIDE, _unused_number(folder)))
+    shown = plan.rel(root, target)
+    if os.path.lexists(str(target)):  # checked, then moved: two steps, not one
+        raise GuardError("%s already exists, so the plan was not moved and nothing was changed. R%s"
+                         % (shown, again[1:]))
+    os.rename(str(source), str(target))
+    append_log(root, slug, "Production \u2014 plan set aside \u2014 moved to %s" % shown)
+    return "set aside the production plan of package %s; it is now at %s. The package has no plan." % (slug, shown)
+
+
 # --- looking ---
 
 def _done_of(run: _Run) -> str:
@@ -504,16 +562,30 @@ def _plan_line(root: Path, m: package.Manifest) -> Optional[int]:
     return None if found is None else len(found.tasks)
 
 
+def _plan_problems(root: Path, m: package.Manifest, report: plan.Report) -> List[str]:
+    """What `status` says about a plan that cannot be used, for a package that is not in production."""
+    slug, one = m.slug, report.total == 1
+    if m.state == "approved":  # the plan is fixed with the spec, so the way to correct it is to amend
+        return ["Its production plan has %d problem%s." % (report.total, "" if one else "s"),
+                "A plan cannot be changed once the spec is agreed.",
+                "To fix %s, run mw package amend %s --reason '<why>'." % ("it" if one else "them", slug),
+                "Then correct the plan, and get the spec agreed again.",
+                "The problem is:" if one else "The problems are:"] + report.lines()
+    count = "this problem" if one else "these %d problems" % report.total
+    return ["Its production plan cannot be used yet. Fix %s in %s, then check again with mw production status %s:"
+            % (count, plan.rel(root, plan.path(root, slug)), slug)] + report.lines()
+
+
 def status(root: Path, slug: str) -> str:
     """Where a package's production stands. Changes nothing and never refuses."""
     m = package.load(root, slug)
     if m.state != "in-production":
         lines = ["package %s is not in production (state: %s)." % (slug, m.state)]
-        try:
-            count = _plan_line(root, m)
-        except MasterworkError:
-            lines.append("Its production plan cannot be used as it is; mw production start %s says why." % slug)
+        report = plan.examine(root, slug)
+        if report.total:
+            lines += _plan_problems(root, m, report)
         else:
+            count = _plan_line(root, m)
             if count is None:
                 lines.append("It has no production plan.")
             elif m.state == "approved":
@@ -560,7 +632,8 @@ def before_finish(root: Path, m: package.Manifest) -> None:
     if m.state == "approved":
         if m.approved_plan_sha256 is not None:
             raise GuardError("package %s has a production plan that was never run. Run it with mw production start "
-                             "%s, or amend the package and remove the plan to build by hand." % (slug, slug))
+                             "%s, or amend the package, then run mw production set-aside %s, to build by hand."
+                             % (slug, slug, slug))
         return
     run = _context(root, m)
     task = _current(run)

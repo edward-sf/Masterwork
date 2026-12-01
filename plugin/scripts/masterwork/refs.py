@@ -36,3 +36,21 @@ def overlap(a: Ref, b: Ref) -> bool:
     if a.kind != b.kind or a.path != b.path:
         return False
     return a.section is None or b.section is None or a.section == b.section
+
+
+_SECTION_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789 -"
+
+
+def section_id(heading: str) -> str:
+    """The section name a heading gives, by the rule common Markdown viewers link by.
+
+    Lowercase; every character that is not an ASCII letter, a digit, a space or a hyphen is dropped; each
+    space becomes a hyphen. So ``## Who it's for`` is the section ``who-its-for``.
+    """
+    lowered = (c.lower() if c.isascii() else c for c in heading.strip(" \t"))
+    return "".join(c for c in lowered if c in _SECTION_CHARS).replace(" ", "-")
+
+
+def has_unsafe_part(path: str) -> bool:
+    """True when a path has an empty, ``.`` or ``..`` part, so it may not name what it seems to."""
+    return any(part in ("", ".", "..") for part in path.split("/"))

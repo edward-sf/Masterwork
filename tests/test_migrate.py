@@ -84,3 +84,18 @@ def test_migrate_check_reports_an_unreadable_plan_by_line_number_only(initialize
 
 def test_migrate_check_uninitialized(git_repo):
     assert migrate.check(git_repo) == []
+
+
+def test_migrate_check_never_reads_a_plans_body(initialized, monkeypatch):
+    """The check runs at session start, so it reads a plan's header for its version and nothing more."""
+    from masterwork import plan
+    for name in ("examine", "problems", "load", "_check", "_body"):
+        monkeypatch.setattr(plan, name, lambda *a, **k: pytest.fail("the plan's body was checked"))
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    f = paths(initialized).packages / "x" / "production-plan.md"
+    f.write_text(PLAN % 1 + "\n## not-a-task\n<!-- zzmarkerzz -->\n\u200b\n")  # a body mw would refuse
+    assert migrate.check(initialized) == []
+    assert run_mw(initialized, "migrate", "check") == (0, "schema ok\n")
+    f.write_text(PLAN % 2 + "\n## not-a-task\n<!-- zzmarkerzz -->\n")
+    code, out = run_mw(initialized, "migrate", "check")
+    assert code == 1 and "schema_version 2 is newer" in out and "zzmarkerzz" not in out and out.count("\n") == 1

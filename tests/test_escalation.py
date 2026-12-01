@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import git_state, run_mw
-from masterwork import GuardError, MasterworkError, canon, escalation, package
+from masterwork import GuardError, MasterworkError, canon, escalation, package, refs
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 TEMPLATE_INDEX = Path(__file__).parent.parent / "plugin" / "templates" / "canon" / "index.md"
@@ -272,7 +272,7 @@ def test_cli_paused_lists_roles(feature_pkg):
 
 @pytest.mark.parametrize("ref", ["package:spec.md", "package:ghost/x.md", "package:technical-architect"])
 def test_open_refuses_package_ref_without_role_directory(feature_pkg, ref):
-    with pytest.raises(GuardError, match="Role directory"):
+    with pytest.raises(GuardError, match="no Role owns it.*Role directory"):
         escalation.open(feature_pkg, "export-csv", ["technical-architect"], [ref], "q", [])
     assert package.load(feature_pkg, "export-csv").escalations == []
 
@@ -299,3 +299,79 @@ def test_dispute_over_a_dangerous_roles_work_cannot_be_settled_by_naming_it_as_o
     with pytest.raises(GuardError, match="a human decides"):
         escalation.settle_internal(feature_pkg, "export-csv", e.id, "security-engineer", "drop it")
     assert package.load(feature_pkg, "export-csv").escalations[0].status == "open"
+
+
+# --- who owns a file in the package: read from the plugin's roster ---
+
+def test_the_production_plan_is_owned_by_the_production_planner(roster, index):
+    for ref in ("package:production-plan.md", "package:production-plan.md#store",
+                "package:production-planner/notes.md", "package:production-planner/set-aside-plan-1.md"):
+        assert escalation._owner_of(roster, index, refs.parse(ref)) == "production-planner", ref
+    assert escalation._owner_of(roster, index, refs.parse("package:technical-architect/design.md")) == (
+        "technical-architect")
+    assert escalation._owner_of(roster, index, refs.parse("canon:SECURITY.md#threats")) == "security-engineer"
+
+
+def test_a_disagreement_over_the_plan_is_internal_and_the_planner_settles_it(feature_pkg):
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect", "production-planner"],
+                        ["package:production-plan.md#store"], "Is this task too large?",
+                        ["technical-architect: split it in two", "production-planner: one task is enough"])
+    assert (e.id, e.klass) == ("E-001", "internal")
+    with pytest.raises(GuardError, match="technical-architect does not own package:production-plan.md#store"):
+        escalation.settle_internal(feature_pkg, "export-csv", e.id, "technical-architect", "split it")
+    with pytest.raises(GuardError, match="workshop-facilitator does not own"):
+        escalation.settle_internal(feature_pkg, "export-csv", e.id, "workshop-facilitator", "split it")
+    assert escalation.settle_internal(feature_pkg, "export-csv", e.id, "production-planner",
+                                      "one task").status == "resolved"
+
+
+def test_a_disagreement_over_the_plan_naming_the_security_engineer_is_dangerous(roster, index):
+    assert escalation.classify(roster, index, ["security-engineer", "production-planner"],
+                               ["package:production-plan.md"]) == "dangerous"
+    assert escalation.classify(roster, index, ["production-planner"],
+                               ["package:security-engineer/review.md"]) == "dangerous"
+    assert escalation.classify(roster, index, ["production-planner", "technical-architect"],
+                               ["package:production-plan.md"]) == "internal"
+    # the plan is not a file users see, so the Planner's ownership never makes a card user-facing
+    assert escalation.classify(roster, index, ["production-planner", "experience-designer"],
+                               ["package:production-plan.md"]) == "internal"
+
+
+@pytest.mark.parametrize("ref", ["package:spec.md", "package:spec.md#scope", "package:decision-log.md",
+                                 "package:adrs/01-a-decision.md", "package:package.md",
+                                 "package:canon/SECURITY.md", "package:workshop-facilitator/notes.md",
+                                 "package:factory/store/build.md", "package:production-plan.mdx",
+                                 "package:production-planner"])
+def test_spec_decision_log_and_adrs_still_have_no_owner(feature_pkg, ref):
+    with pytest.raises(GuardError, match="no Role owns it"):
+        escalation.open(feature_pkg, "export-csv", ["technical-architect"], [ref], "q", [])
+    assert package.load(feature_pkg, "export-csv").escalations == []
+
+
+@pytest.mark.parametrize("ref", ["package:production-plan.md/../spec.md",
+                                 "package:production-planner/../decision-log.md",
+                                 "package:technical-architect//design.md", "package:./technical-architect/x.md",
+                                 "package:technical-architect/x.md/", "package:/production-plan.md",
+                                 "canon:./SECURITY.md", "canon:decisions/../SECURITY.md"])
+def test_a_reference_with_an_empty_dot_or_dotdot_part_is_refused_before_ownership(feature_pkg, roster, index, ref,
+                                                                                  monkeypatch):
+    monkeypatch.setattr(escalation, "_package_owner", lambda *a: pytest.fail("ownership was looked up"))
+    monkeypatch.setattr(escalation, "_canon_entry", lambda *a: pytest.fail("the index was looked up"))
+    with pytest.raises(GuardError, match=r"has an empty, \. or \.\. part, so it does not name one file clearly\. Write"):
+        escalation.open(feature_pkg, "export-csv", ["technical-architect"], [ref], "q", [])
+    with pytest.raises(GuardError, match=r"has an empty, \. or \.\. part, so it does not name one file clearly\. Write"):
+        escalation.classify(roster, index, ["technical-architect"], [ref])
+    assert package.load(feature_pkg, "export-csv").escalations == []
+
+
+def test_ownership_comes_only_from_the_plugin_roster(feature_pkg, monkeypatch):
+    monkeypatch.undo()  # the shipped roster, not the test's copy of it
+    assert escalation.ROSTER_PATH == Path(escalation.__file__).resolve().parent / "roster.json"
+    planted = '{"roles": {"technical-architect": {"artifacts": ["package:spec.md", "package:"], "reads": []}}}'
+    pdir = package.dir_for(feature_pkg, "export-csv")
+    for folder in (feature_pkg, feature_pkg / ".masterwork", feature_pkg / "masterwork", pdir,
+                   pdir / "technical-architect"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "roster.json").write_text(planted)
+    with pytest.raises(GuardError, match="no Role owns it"):
+        escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["package:spec.md"], "q", [])

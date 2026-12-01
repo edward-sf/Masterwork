@@ -12,6 +12,9 @@ from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escala
 REOPEN_HELP = "comma-separated task ids to redo (final review only)"
 NOTE_HELP = ("what the person was asked and what they answered, on one line (up to 500 characters), in your own "
              "words; name Roles or \"the human\", never people; no personal data or secrets")
+SET_ASIDE_HELP = ("set-aside [<package>]: move production-plan.md into the package's production-planner folder,\n"
+                  "so the package has no plan. Allowed only while the package is being shaped; to do it for\n"
+                  "an agreed package, amend it first with mw package amend. Nothing is deleted.")
 PRODUCTION_HELP = ("step: the number issued each time a stage begins; the stage's file must quote it\n"
                    "attempt: how many times a task has gone back to an earlier stage")
 
@@ -113,6 +116,10 @@ def _build_parser() -> argparse.ArgumentParser:
     pans.add_argument("--note", help=NOTE_HELP)  # a missing note is refused in plain words, not as a usage error
     pans.add_argument("--reopen", help=REOPEN_HELP)
     _named(prod_sub.add_parser("status", help="show each task's stage and the answers recorded"))
+    _named(prod_sub.add_parser("set-aside", description=SET_ASIDE_HELP,
+                               formatter_class=argparse.RawDescriptionHelpFormatter,
+                               help="set a plan aside so the package has no plan; only while it is being shaped, "
+                                    "and nothing is deleted"))
     return parser
 
 
@@ -197,6 +204,8 @@ def _production(args: argparse.Namespace, root: Path) -> int:
     elif args.action == "answer":
         task, stage, word = words
         print(production.answer(root, slug, task, stage, word, args.note, reopen=args.reopen))
+    elif args.action == "set-aside":
+        print(production.set_aside(root, slug))
     else:
         print(production.status(root, slug))
     return 0
