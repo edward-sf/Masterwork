@@ -32,13 +32,24 @@ How Claude Code itself displays any of this (colour, rendering, prompts, keyboar
 
 ## Practices
 
-Read in code (`plugin/scripts/masterwork/`):
+Read in code (`plugin/scripts/masterwork/`), for the commands that existed before production state:
 
-- `mw` writes plain, line-oriented text with `print`. No ANSI escape sequences, colour, spinner, progress redraw or box-drawing characters appear in the code (`cli.py`, `package.py`, `escalation.py`, `hooks.py`). Status and results are words, for example `package <name> is now <state>`, `refused: <reason>`, `error: <type>: <message>`, `no open packages`. The only non-ASCII characters in the code are em dashes in a few log lines (`canonedit.py`, `screening.py`, `state.py`), written to the decision log. No test pins this plain output.
+- `mw` writes plain, line-oriented text with `print`. No ANSI escape sequences, colour, spinner, progress redraw or box-drawing characters appear in the code (`cli.py`, `package.py`, `escalation.py`, `hooks.py`). Status and results are words, for example `package <name> is now <state>`, `refused: <reason>`, `error: <type>: <message>`, `no open packages`. The only non-ASCII characters in the code are em dashes in a few log lines (`canonedit.py`, `screening.py`, `state.py`), written to the decision log. No test pins this plain output for these commands.
 - Because there is no colour, no signal in `mw` output depends on colour alone. `NO_COLOR` and whether output is a terminal are neither read nor needed: the code has no such branch.
-- Errors are text on standard output, and the exit code differs by kind: 2 for a refusal, 1 for another error. Usage errors also go to standard output (a comment in `cli.py` calls this the contract). A refusal is one line starting `refused:`. Whether each message reads sensibly with no surrounding context was not reviewed message by message.
+- Errors are text on standard output, and the exit code differs by kind: 2 for a refusal, 1 for another error. Usage errors also go to standard output (a comment in `cli.py` calls this the contract). A refusal starts `refused:`. Whether each older message reads sensibly with no surrounding context was not reviewed message by message.
 - `mw` never prompts. It takes every answer as a command-line argument, so it needs no arrow keys or pointing device (no `input()` call).
 - Listings mark the current package with a leading `* ` as well as position (`package.py`, `listing`). The marker is text, not colour.
+
+For the `mw production` commands and the new `production:` line of `mw package status` (code: `production.py`, `plan.py`, `cli.py`; tests: `tests/test_production.py`, `tests/test_plan.py`). Read in code, and tested where a test is named:
+
+- Output is plain lines printed by `cli.py` on standard output: no colour, no box drawing, no emoji, no redrawn lines (read in code). Tested: every test in `tests/test_production.py` that runs `mw` goes through one helper, `mw()`, which asserts that the output is ASCII only, has no control character other than the newline, and holds no absolute project path. That covers the production commands, and the package commands those tests happen to run. It does not cover every older command. Nothing tests for aligned tables. No production output uses one (read in code, `production.py` `status`).
+- Every `status` row names its fields in words (read in code, `production.py`): `task <t>, format <f>, stage <s>, attempt <a>`, and answers read `<G-id>: <outcome>, task <t>, stage <s>, step <n>`. No meaning rests on column position. Tested: `test_status_names_every_field_of_every_task`.
+- A task that has not begun prints `not begun`, and a finished task prints `done`. Neither follows the word `stage`, so neither is mistaken for a stage id (read in code; same test). Format validation also refuses the stage ids `waiting` and `done` (`plan.py`, read in code). Tested: `tests/test_plan.py::test_a_damaged_format_file_is_an_error_not_a_refusal` includes a format with a stage id `done` and one with `waiting`, and each must be turned away as a damaged format file.
+- `mw production --help` defines `step` and `attempt` in one line each. Tested: `test_help_defines_step_and_attempt_and_says_what_a_note_may_hold`.
+- A refusal starts `refused: ` and exits 2 (read in code, `cli.py`). Most refusals say what is in the way and name a command beginning `mw ` or a path under `.masterwork/`. The unknown-stage refusal lists the valid stages and says to use one of them. Three refusals name neither a command nor a path and say what to do in words only (see Known gaps). No single test checks that every refusal gives a way forward. Each refusal's wording is pinned by its own test, as reported by the session that built it and not checked here.
+- A plan with several problems is refused in one multi-line message: a count, then one problem per line, each naming a task by id or position (read in code, `plan.py`). Tested in `tests/test_plan.py`. It still starts `refused: ` and exits 2. Elsewhere a refusal is one line.
+- Output does not repeat text read from the plan (tested in `tests/test_plan.py`, which plants a marker string and checks it is not repeated). Text read from a stage file or a note was not checked here.
+- The commands do not prompt: every answer is an argument (read in code: no `input()` call in `cli.py` or `production.py`).
 
 Instruction only:
 
@@ -46,18 +57,20 @@ Instruction only:
 - The Roles' own accessibility Stance (no colour-only signals, plain line-oriented output, keyboard first) is written for the projects they review. No file tells the Facilitator or the Roles to apply it to Masterwork's own conversation text.
 - `plugin/skills/review/SKILL.md` contains a Markdown table mapping Role names to ids. It is an instruction for the model. The reports the Roles write are free text, and no file read constrains tables, emoji or other decoration in them.
 
-Unchecked: how the session text and Markdown the model produces read through a screen reader, braille display or magnifier, and how Claude Code renders them.
+Unchecked: how the session text and Markdown the model produces read through a screen reader, braille display or magnifier, and how Claude Code renders them. The same holds for the output of the `mw production` commands.
 
 ## Testing
 
-No accessibility testing is recorded or was found. The test suite (`tests/`) has no accessibility check, no test of output plainness, and no check for colour, `NO_COLOR` or non-terminal behaviour. The live-run checks in `evals/` were not read for accessibility content and no results file records any. No use of assistive technology on the product is recorded in any file read. Whether it happened outside the repository is unchecked.
+Tested, for the `mw production` commands (`tests/test_production.py`): every output that its `mw()` helper sees is ASCII only, with no control character other than the newline and no absolute project path; `status` rows contain their field words; `mw production --help` defines `step` and `attempt`. A multi-line plan refusal is tested in `tests/test_plan.py`. Not tested: that every refusal gives a way forward, and that output holds no aligned table. The ASCII rule is not applied to every older `mw` command, and no test checks colour, `NO_COLOR` or non-terminal behaviour. The live-run checks in `evals/` were not read for accessibility content and no results file records any. No use of assistive technology on the product is recorded in any file read. Whether it happened outside the repository is unchecked.
 
 ## Known gaps
 
 Facts about today, found by reading, measured against the target above. None is tracked by a feature brief yet.
 
-- No test or check pins the plain, colour-free form of `mw` output. A later change could add colour or redrawn lines without any check failing.
+- The plain-output test (ASCII only, no control characters) covers the production commands and only those older package commands that the production tests happen to run. It does not cover every older command, and nothing tests for colour as such. A later change could add colour or redrawn lines to an uncovered command without any check failing.
+- Three production refusals name neither a command nor a path, so the way forward is in words only: a work stage that cannot fail ("Redo the work and pass it when it is right"), a task whose dependency is not done ("Finish <d> first"), and `--reopen` on a task stage ("goes back ... by itself"). Each does say what to do. The target's error-suggestion principle is met in words, not by an exact command, and no blanket test covers it.
+- The longest production refusals are single lines of about 300 characters, which is slow to take in with a braille display or a magnifier. Reported by the session that built it, not measured here.
 - Nothing constrains the text the model writes to the person (Facilitator messages, Role reports, review reports, cards) against the target: for example tables, emoji, box drawing or long unbroken output. Affects screen reader and braille users.
-- No testing with a screen reader, braille display or magnifier has been recorded.
+- No testing with a screen reader, braille display or magnifier has been recorded, including for the `mw production` commands.
 - Keyboard and prompt behaviour of the conversation belongs to Claude Code and was not examined.
-- Whether each `mw` error message is understandable on its own has not been reviewed.
+- Whether each older `mw` error message is understandable on its own has not been reviewed. The production messages were reviewed as design copy, and not message by message as built.
