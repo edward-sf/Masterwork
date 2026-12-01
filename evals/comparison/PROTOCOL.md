@@ -134,7 +134,7 @@ Nine changes and three runs are few. The comparison reports counts and their spr
 
 ## The pilot
 
-Nine builds: three changes, one from each project, each built three ways, once. At least one of the three is seeded and at least one is not.
+Nine builds: three changes, each built three ways, once. At least one of the three is seeded and at least one is not. The three are `atlas-export-set`, `atlas-state-values` and `flow-keep-ticks`. The first plan was one from each project, with `standards-read-contract`. A trial showed that change is not offered the short spec, and the maintainer put `atlas-state-values` in its place on 2026-12-01.
 
 The pilot is there to find out:
 

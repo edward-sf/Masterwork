@@ -37,6 +37,7 @@ Each run:
 
 1. Copies the starting files into a new temp folder, makes them a repository with one commit, and runs the card's setup. The runner makes that commit as test setup.
 2. Starts a session with the request, or with `/masterwork:new-feature` and the request for a shaped build. The session uses the scenario runner's [clean configuration](../README.md#clean-configuration), and the same tools whichever way it builds: `Bash,Read,Edit,Write,Glob,Grep,Agent,SendMessage`.
+   GitHub is out of the session's reach: `gh` is given a token that is not one and an empty configuration folder. A project's own tools may name its real repository, and a session has a shell. The rest of the network is not blocked.
 3. After each of the session's messages, asks the stand-in what the message asks, and replies. Each reply is a new `claude -p` run that resumes the session.
 4. When the build is done, runs the held-back tests on what the session left, and measures the change against the starting files.
 
@@ -120,7 +121,9 @@ The protocol also asks whether the project's own tests still pass after a build.
 
 ## The pilot
 
-Nine builds, each run once with `--pilot`: three changes, one from each project, each built `unshaped`, `light` and `full`. They cost money, and are run only when the maintainer asks. The trial showed that `standards-read-contract` is not offered the short spec, so which three changes to use is open again.
+Nine builds, each run once with `--pilot`: `atlas-export-set`, `atlas-state-values` and `flow-keep-ticks`, each built `unshaped`, `light` and `full`. They cost money, and are run only when the maintainer asks.
+
+The trial showed that `standards-read-contract` is not offered the short spec. On 2026-12-01 the maintainer put `atlas-state-values` in its place, so the pilot has two changes from one project and none from the standards repository.
 
 ## Tests
 

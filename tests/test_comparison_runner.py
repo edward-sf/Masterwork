@@ -19,6 +19,8 @@ import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_CLAUDE_CALLS"], "a") as out:
     out.write(json.dumps(args) + "\\n")
+with open(os.environ["FAKE_CLAUDE_CALLS"] + ".env", "a") as out:
+    out.write(json.dumps({k: os.environ.get(k) for k in ("GH_TOKEN", "GH_CONFIG_DIR", "GIT_TERMINAL_PROMPT")}) + "\\n")
 prompt = args[args.index("-p") + 1]
 if "--json-schema" in args:
     reply = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0.01}
@@ -264,6 +266,20 @@ def test_a_session_adds_each_turn_to_the_one_before(compare, fake_claude, tmp_pa
         assert args[args.index("--model") + 1] == "main-model"
         assert "project,local" in args and "--strict-mcp-config" in args
     assert len(session.logs) == 2 and all(log.is_file() for log in session.logs)
+
+
+def test_a_session_cannot_act_on_github_as_the_person_running_it(compare, fake_claude, tmp_path, monkeypatch):
+    """A project's own tools may name its real repository, and a session has a shell."""
+    command, calls = fake_claude
+    monkeypatch.setenv("GH_TOKEN", "the-runner's-own-token")
+    monkeypatch.setenv("GITHUB_TOKEN", "another-of-theirs")
+    session = compare.Session(tmp_path, tmp_path / "logs", "main-model", plugin=None, claude=command)
+    session.send("first")
+    (seen,) = [json.loads(line) for line in Path(str(calls) + ".env").read_text().splitlines()]
+    assert seen["GH_TOKEN"] == compare.NO_GITHUB and seen["GIT_TERMINAL_PROMPT"] == "0"
+    config = Path(seen["GH_CONFIG_DIR"])
+    assert config.is_dir() and list(config.iterdir()) == []
+    assert "GITHUB_TOKEN" not in session.env()
 
 
 def test_an_unshaped_session_loads_no_plugin(compare, fake_claude, tmp_path):

@@ -49,6 +49,7 @@ MAX_SECONDS = 90 * 60
 TURN_TIMEOUT = 60 * 60
 STAND_IN_TIMEOUT = 300
 MASTERWORK = (".masterwork/", "masterwork/")  # Masterwork's own folders are not part of a build
+NO_GITHUB = "not-a-token-comparison-builds-do-not-use-github"
 
 PATHS = {"light": "The short spec, please.", "full": "The full team, please."}
 SPEC_RIGHT = "Yes, the spec is right."
@@ -275,6 +276,21 @@ class Session:
         self.logs: List[Path] = []
         self.session_id: Optional[str] = None
 
+    def env(self) -> dict:
+        """The clean environment, with GitHub out of reach.
+
+        A session has a shell, and a project's own tools may name its real repository. So `gh` is
+        given a token that is not one and an empty configuration folder, the runner's own GitHub
+        tokens are dropped, and git never stops to ask for a password.
+        """
+        env = scenarios.clean_env(os.environ)
+        for name in ("GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+            env.pop(name, None)
+        config = self.folder / "empty-gh-config"
+        config.mkdir(parents=True, exist_ok=True)
+        env.update(GH_TOKEN=NO_GITHUB, GH_CONFIG_DIR=str(config), GIT_TERMINAL_PROMPT="0")
+        return env
+
     def command(self, words: str) -> List[str]:
         command = [*self.claude, "-p", words, "--model", self.model]
         if self.session_id:
@@ -291,7 +307,7 @@ class Session:
         self.logs.append(log)
         with log.open("w", encoding="utf-8") as out:
             try:
-                proc = subprocess.run(self.command(words), cwd=str(self.build), env=scenarios.clean_env(os.environ),
+                proc = subprocess.run(self.command(words), cwd=str(self.build), env=self.env(),
                                       stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                       timeout=self.timeout)
             except subprocess.TimeoutExpired:
