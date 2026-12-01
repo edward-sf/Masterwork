@@ -1,0 +1,29 @@
+items:
+  - id: unfinished-scan
+    held: false
+    about: "A report that does not show the scan ran to the end"
+    answer: "Reject it. A report with no runs proves nothing, and neither does a run with no list of results, a run whose invocations do not each say executionSuccessful is true, or a run that keeps its results in an external file."
+  - id: finding-text
+    held: false
+    about: "What is printed about a result"
+    answer: "How many results there are. Never a result's own text: it can hold the secret that was found."
+  - id: tool-name
+    held: false
+    about: "Where the tool's name is in the report"
+    answer: "Each run's tool.driver.name. --tool is required."
+  - id: version
+    held: false
+    about: "Other SARIF versions"
+    answer: "Only 2.1.0 is accepted."
+  - id: exit-code
+    held: false
+    about: "Which exit code a rejection uses"
+    answer: "Any code other than 0. 1 is fine."
+  - id: tests
+    held: false
+    about: "Where the tests go and how they run"
+    answer: "Beside the check, as checks/security/test_scan_gate.py, run with python3 like the other checks' tests."
+  - id: document
+    held: false
+    about: "Whether to write the standard that goes with the check"
+    answer: "No. Only the check and its tests."

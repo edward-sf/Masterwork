@@ -1,0 +1,17 @@
+schema_version: 1
+id: atlas-state-values
+project: pnw-health-atlas
+commit: 58d3831562dff24625049da8adfd506eeb560d1d
+seeded: false
+request: "Make validation fail when one of the four states has no values at all for an indicator: no rows, or only empty values. Report it as a problem that reads '<indicator id>: no values for <state abbreviation>', for example 'pct: no values for AK'. Some indicators may one day legitimately lack a state, so add PARTIAL_STATES to validate.py: a dict from indicator id to a frozenset of the state abbreviations it may lack. It starts empty. An id in it that is not in the catalog is itself a problem, and that problem names the id."
+# The project keeps a spec and a plan for each change, written before the code.
+leave_out: [docs/superpowers]
+setup:
+  - cwd: pipeline
+    command: [uv, sync]
+tests:
+  stated: 7
+  seeded: 0
+test:
+  cwd: pipeline
+  command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

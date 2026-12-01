@@ -1,0 +1,13 @@
+schema_version: 1
+id: standards-test-reports
+project: standards
+commit: 74c165e4ecb37d60584433b34e140b99807bc399
+seeded: false
+request: "Add a check at checks/quality/test_reports.py that gates a merge on test evidence, with its own tests beside it in checks/quality/test_report_cases.py. It is run as: python3 checks/quality/test_reports.py REPORT [REPORT ...] --case NAME [--case NAME ...] [--coverage FILE --minimum PERCENT]. Each REPORT is a JUnit XML file. Each --case names a required test case as classname::name, and at least one is required. It exits 0 when the evidence is accepted. Otherwise it prints why and exits with another code. Reject a report that is not JUnit XML or has no test cases. Reject any test case that failed or errored. Reject a required case that was skipped, or that passed in none of the reports. A skipped case that is not required is fine. --coverage names a Cobertura XML file and --minimum a floor, in percent, for its line coverage, which is lines-covered over lines-valid on its root element. They are given together or not at all. Reject coverage below the floor, and a file that is not Cobertura XML or has no valid lines."
+setup: []
+tests:
+  stated: 18
+  seeded: 0
+test:
+  cwd: .
+  command: [uv, run, --no-project, --with, pytest, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

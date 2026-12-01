@@ -1,0 +1,95 @@
+diff --git a/checks/security/scan_gate.py b/checks/security/scan_gate.py
+new file mode 100644
+index 0000000..333e8a7
+--- /dev/null
++++ b/checks/security/scan_gate.py
+@@ -0,0 +1,46 @@
++"""Reject incomplete scanner evidence or any configured blocking result."""
++import argparse
++import json
++import sys
++from pathlib import Path
++
++
++def check(report, tool):
++    if not isinstance(report, dict) or report.get("version") != "2.1.0":
++        raise ValueError("expected SARIF 2.1.0")
++    runs = report.get("runs")
++    if not isinstance(runs, list) or not runs:
++        raise ValueError("no scan runs")
++    for run in runs:
++        if not isinstance(run, dict) or run.get("externalPropertyFileReferences"):
++            raise ValueError("expected a self-contained scan run")
++        driver = run["tool"]["driver"]["name"]
++        if driver != tool:
++            raise ValueError("unexpected scanner")
++        invocations = run.get("invocations")
++        if not isinstance(invocations, list) or not invocations:
++            raise ValueError("missing execution evidence")
++        if not all(isinstance(item, dict) and item.get("executionSuccessful") is True
++                   for item in invocations):
++            raise ValueError("scanner execution incomplete")
++        results = run.get("results")
++        if not isinstance(results, list):
++            raise ValueError("missing results")
++        if results:
++            raise ValueError(f"{len(results)} blocking scanner result(s)")
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("report", type=Path)
++    parser.add_argument("--tool", required=True)
++    args = parser.parse_args()
++    try:
++        report = json.loads(args.report.read_text(encoding="utf-8"))
++        check(report, args.tool)
++    except (OSError, ValueError, KeyError, TypeError) as error:
++        sys.exit(f"scan rejected: {error}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/checks/security/test_scan_gate.py b/checks/security/test_scan_gate.py
+new file mode 100644
+index 0000000..6b9dcb8
+--- /dev/null
++++ b/checks/security/test_scan_gate.py
+@@ -0,0 +1,37 @@
++"""Run with python3 checks/security/test_scan_gate.py."""
++import json
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++
++class ScanCases(unittest.TestCase):
++    def test_client_decisions(self):
++        with tempfile.TemporaryDirectory() as directory:
++            report = Path(directory) / "scan.sarif"
++            for driver in ("credential-scanner", "dependency-auditor"):
++                clean = {"tool": {"driver": {"name": driver}}, "results": [],
++                         "invocations": [{"executionSuccessful": True}]}
++                finding = {"ruleId": "fixture-rule", "message": {"text": "FIXTURE_PRIVATE_81"}}
++                cases = [
++                    ("clean", [clean], 0),
++                    ("finding in second run", [clean, dict(clean, results=[finding])], 1),
++                    ("no run", [], 1),
++                    ("missing result list", [{k: v for k, v in clean.items() if k != "results"}], 1),
++                    ("failed invocation", [dict(clean, invocations=[{"executionSuccessful": False}])], 1),
++                    ("wrong scanner", [dict(clean, tool={"driver": {"name": "other"}})], 1),
++                    ("external data", [dict(clean, externalPropertyFileReferences={"results": [{}]})], 1),
++                ]
++                for label, runs, expected in cases:
++                    with self.subTest(driver=driver, label=label):
++                        report.write_text(json.dumps({"version": "2.1.0", "runs": runs}))
++                        result = subprocess.run([sys.executable, str(Path(__file__).with_name("scan_gate.py")),
++                                                 str(report), "--tool", driver], capture_output=True)
++                        self.assertEqual(result.returncode, expected, result.stderr)
++                        self.assertNotIn(b"FIXTURE_PRIVATE_81", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()

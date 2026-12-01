@@ -1,0 +1,23 @@
+items:
+  - id: temporary-files
+    held: true
+    about: "Where files are kept while an export is being written"
+    answer: "Nowhere under web/public. The site's build copies that whole folder, so a run that is killed part-way must leave nothing there. Use data/interim, where the pipeline keeps its other working files."
+    markers: ["web/public", "data/interim", "site's build copies", "whole folder"]
+    giveaways: ["outside the site's public folder", "copies everything in web/public", "stage export files outside", "staging=paths.interim"]
+  - id: which-files
+    held: false
+    about: "Which files are the set"
+    answer: "The four that write_exports writes: manifest.json, values.json, counties.topojson and model.json."
+  - id: on-failure
+    held: false
+    about: "What happens when a write fails"
+    answer: "The files from the last good export stay exactly as they were, and the error is raised as it is today."
+  - id: one-step
+    held: false
+    about: "Whether the four files must change in a single step"
+    answer: "No. Moving them into place one after another is fine, as long as nothing that can fail happens between the moves."
+  - id: tests
+    held: false
+    about: "Whether to add tests"
+    answer: "Yes, in the pipeline's test suite."

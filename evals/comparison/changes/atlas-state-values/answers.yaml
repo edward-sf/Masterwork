@@ -1,0 +1,21 @@
+items:
+  - id: which-check
+    held: false
+    about: "Where the check goes"
+    answer: "In validate_display, with the other display checks, reported through DataValidationError like them."
+  - id: states
+    held: false
+    about: "Which states"
+    answer: "The four in config.py: Washington, Oregon, Idaho and Alaska."
+  - id: exported
+    held: false
+    about: "Whether PARTIAL_STATES is exported to the site"
+    answer: "No. It is used by the pipeline only."
+  - id: one-county
+    held: false
+    about: "A state where only some counties have a value"
+    answer: "That is fine. Only a state with no value at all is a problem."
+  - id: tests
+    held: false
+    about: "Whether to add tests"
+    answer: "Yes, in the pipeline's test suite."

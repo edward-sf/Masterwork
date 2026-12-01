@@ -1,0 +1,25 @@
+items:
+  - id: exactly-at-the-floor
+    held: false
+    about: "Coverage exactly at the floor"
+    answer: "It is accepted. Only coverage below the floor is rejected."
+  - id: floor-format
+    held: false
+    about: "What the floor may be"
+    answer: "A number from 0 to 100. It may have a fraction."
+  - id: suite-counts
+    held: false
+    about: "A suite whose own counts report failures or errors"
+    answer: "Reject it, even if no case shows one."
+  - id: exit-code
+    held: false
+    about: "Which exit code a rejection uses"
+    answer: "Any code other than 0. 1 is fine."
+  - id: document
+    held: false
+    about: "Whether to write the standard that goes with the check"
+    answer: "No. Only the check and its tests."
+  - id: dependencies
+    held: false
+    about: "What the check may depend on"
+    answer: "The standard library only, like the other checks."

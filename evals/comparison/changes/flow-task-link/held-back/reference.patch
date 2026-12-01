@@ -1,0 +1,14 @@
+--- a/scripts/flow/flow/cli.py
++++ b/scripts/flow/flow/cli.py
+@@ -296,9 +296,8 @@
+     if not branch.startswith(f"{args.issue}-"):
+         raise Refusal([f"current branch '{branch}' is not an issue-{args.issue} branch"])
+     root = repo_root()
+-    plan_path = find_plan(milestone, root)
+-    task = next((t for t in parse_plan(plan_path.read_text()) if t.id == task_id), None)
+-    rel = plan_path.relative_to(root).as_posix()
++    rel, text = plan_at_origin(milestone)  # the base's plan, not local edits
++    task = next((t for t in parse_plan(text) if t.id == task_id), None)
+     link = f"https://github.com/{OWNER}/{REPO}/blob/milestone/m{milestone}/{rel}"
+     if task:
+         link += "#" + heading_anchor(f"{task.id} {task.title}")

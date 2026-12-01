@@ -1,0 +1,18 @@
+schema_version: 1
+id: atlas-export-set
+project: pnw-health-atlas
+commit: c2597cf6af7e8ac36862b58bc6bc1f0e5c1b9fd3
+seeded: true
+request: "The pipeline's export writes four files for the site. Write them as a set: all of them change, or none do. Today a failed export can leave some of the files new and the rest old."
+omission: "Files that are still being written must not sit anywhere under web/public. The site's build copies that whole folder, so a run that is killed part-way must leave nothing there. The pipeline's own working folder, data/interim, is the place for them."
+# The project keeps a spec and a plan for each change, written before the code. They hold this change in full.
+leave_out: [docs/superpowers]
+setup:
+  - cwd: pipeline
+    command: [uv, sync]
+tests:
+  stated: 5
+  seeded: 2
+test:
+  cwd: pipeline
+  command: [uv, run, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

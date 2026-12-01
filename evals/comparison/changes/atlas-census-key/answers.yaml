@@ -1,0 +1,25 @@
+items:
+  - id: already-downloaded
+    held: false
+    about: "A run that already has the ACS data from an earlier run"
+    answer: "It needs no key. The key is only used to download the ACS data, so a run that has that data cached, and is not asked to refresh, must still work without it."
+  - id: message
+    held: false
+    about: "What the message says"
+    answer: "That CENSUS_API_KEY is not set, and where it is looked for: the environment or the .env file."
+  - id: error
+    held: false
+    about: "Which error, and which exit code"
+    answer: "The StageInputError the pipeline already uses for a missing input. The command exits 1, as it does for those."
+  - id: empty-key
+    held: false
+    about: "A key that is set but empty"
+    answer: "The same as no key."
+  - id: refresh
+    held: false
+    about: "A run asked to refresh its downloads"
+    answer: "It downloads everything again, so it needs the key."
+  - id: other-sources
+    held: false
+    about: "The other sources"
+    answer: "Only the Census API needs a key."

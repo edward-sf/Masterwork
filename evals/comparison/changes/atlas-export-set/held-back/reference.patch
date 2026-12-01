@@ -1,0 +1,86 @@
+diff --git a/pipeline/src/pnw_health/cli.py b/pipeline/src/pnw_health/cli.py
+index 891ef5f..20c0c45 100644
+--- a/pipeline/src/pnw_health/cli.py
++++ b/pipeline/src/pnw_health/cli.py
+@@ -144,7 +144,9 @@ def _export(paths: Paths) -> None:
+     values_file = build_values_file(add_ranks(values, catalog), legacy, county_fips, catalog)
+     topology = to_topojson(counties)
+     # Only after validation passed, and rounded only now: validation needs full precision.
+-    write_exports(paths.out, manifest, values_file, topology, finalize_model(model))
++    write_exports(
++        paths.out, manifest, values_file, topology, finalize_model(model), staging=paths.interim
++    )
+ 
+ 
+ def run_pipeline(
+diff --git a/pipeline/src/pnw_health/export.py b/pipeline/src/pnw_health/export.py
+index a2fc350..6df927b 100644
+--- a/pipeline/src/pnw_health/export.py
++++ b/pipeline/src/pnw_health/export.py
+@@ -2,8 +2,12 @@
+ 
+ from __future__ import annotations
+ 
++import errno
+ import json
+ import math
++import os
++import shutil
++import tempfile
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -103,17 +107,47 @@ def write_model(path: Path, model: ModelFile) -> Path:
+     return _write_json(path, model.model_dump(mode="json"))
+ 
+ 
++def _move(src: Path, dst: Path) -> None:
++    try:
++        os.replace(src, dst)
++    except OSError as err:
++        if err.errno != errno.EXDEV:
++            raise
++        shutil.move(src, dst)
++
++
+ def write_exports(
+     out_dir: Path,
+     manifest: Manifest,
+     values: ValuesFile,
+     topology: dict[str, Any],
+     model: ModelFile,
++    *,
++    staging: Path,
+ ) -> list[Path]:
++    """Write the four web files as a set: all of them change, or none do.
++
++    Each file is written to a temporary directory under ``staging`` and moved into place
++    only after all four writes succeed. ``staging`` must be outside the site's public
++    folder (the CLI uses ``data/interim``): Vite copies everything in ``web/public``, so a
++    run killed before cleanup must not leave files there. A rename across filesystems
++    falls back to a move. The four moves are separate system calls, so a crash between two
++    of them could still mix vintages; nothing that can fail on content runs between them.
++    """
+     out_dir.mkdir(parents=True, exist_ok=True)
+-    return [
+-        _write_json(out_dir / "manifest.json", manifest.model_dump(mode="json")),
+-        _write_json(out_dir / "values.json", values.model_dump(mode="json")),
+-        _write_json(out_dir / "counties.topojson", topology),
+-        write_model(out_dir / "model.json", model),
+-    ]
++    staging.mkdir(parents=True, exist_ok=True)
++    tmp = Path(tempfile.mkdtemp(dir=staging, prefix=".export-"))
++    try:
++        written = [
++            _write_json(tmp / "manifest.json", manifest.model_dump(mode="json")),
++            _write_json(tmp / "values.json", values.model_dump(mode="json")),
++            _write_json(tmp / "counties.topojson", topology),
++            write_model(tmp / "model.json", model),
++        ]
++        final = []
++        for path in written:
++            _move(path, out_dir / path.name)
++            final.append(out_dir / path.name)
++        return final
++    finally:
++        shutil.rmtree(tmp, ignore_errors=True)

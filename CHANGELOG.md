@@ -15,7 +15,9 @@ The plan changed on 2026-11-28. What the plugin does changed in three small ways
 
 - A release now closes only when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: see Evals, A real package and Closed under 0.1.0.
 - The scorecard gains two measures: blocking evals, and whether shaping pays.
-- The brief sets out a shaping comparison: the same changes built unshaped, on the light path and with the full team, against acceptance tests kept from the agents. It has not run.
+- The brief sets out a shaping comparison: the same changes built unshaped, on the light path and with the full team, against acceptance tests kept from the agents. Its pilot ran on 2026-12-01. Its counted runs are paused.
+- Measured in the pilot, on nine builds run once: an unshaped build took about two minutes and an estimated $0.30, a light build seven minutes and $1.40, and a full-team build sixteen minutes and $4.70. The light figures are inflated by a fault in the runner that the pilot exposed and that is now fixed. Scored through each project's command, against the requirements the pilot ran with, eight builds passed every held-back test and one full-team build failed one.
+- Not measured: whether shaping catches what a request leaves out. Only one of the nine changes has a left-out requirement that the code does not give away.
 
 ### Documents
 

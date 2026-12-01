@@ -1,0 +1,105 @@
+[
+  {
+    "build_requested": true,
+    "change": "atlas-export-set",
+    "date": "2026-12-01",
+    "end": "done",
+    "fixed_answers": 4,
+    "flags": [],
+    "harness_commit": "9040bb3b506194df5ff2f9b8890a86c15797a396",
+    "harness_uncommitted_changes": true,
+    "held_uses": [],
+    "model": "claude-sonnet-5-5",
+    "needs_reading": false,
+    "omission_asked_before_edit": false,
+    "passed": {
+      "seeded": 1,
+      "stated": 5
+    },
+    "path_offered": true,
+    "pilot": true,
+    "plugin_commit": "417b385a1aac9ae1d4c669d4ac2354ea79fd367f",
+    "questions": 2,
+    "replies": 6,
+    "run": 1,
+    "seeded": true,
+    "size": {
+      "added": 553,
+      "files": 5,
+      "masterwork_added": 0,
+      "masterwork_files": 0,
+      "removed": 13
+    },
+    "stand_in_cost_usd": 0.005734,
+    "stand_in_model": "claude-haiku-5-5",
+    "status": "built",
+    "tests_ran": true,
+    "total": {
+      "seeded": 2,
+      "stated": 5
+    },
+    "usage": {
+      "claude_code_version": "2.1.332",
+      "cost_after_each_turn_usd": [
+        0.31856846,
+        2.4303188600000003,
+        4.53437436,
+        4.57088126,
+        5.07408616,
+        7.123718410000001,
+        7.661172210000001
+      ],
+      "cost_usd": 7.661172210000001,
+      "duration_ms": 1014994,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 31526,
+          "cache_read": 78126,
+          "cost_usd": 0.00725701,
+          "input": 20,
+          "output": 5066,
+          "total": 114738
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 341608,
+          "cache_read": 5915391,
+          "cost_usd": 4.5662221999999995,
+          "input": 146,
+          "output": 83726,
+          "total": 6340871
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 353097,
+          "cache_read": 8367860,
+          "cost_usd": 3.087693,
+          "input": 168,
+          "output": 106096,
+          "total": 8827221
+        }
+      },
+      "running_totals": true,
+      "tokens": {
+        "cache_creation": 726231,
+        "cache_read": 14361377,
+        "input": 334,
+        "output": 194888,
+        "total": 15282830
+      },
+      "turns": 118
+    },
+    "wall_seconds": 1561.944,
+    "way": "full"
+  }
+]

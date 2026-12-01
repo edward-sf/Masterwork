@@ -1,0 +1,13 @@
+schema_version: 1
+id: standards-read-contract
+project: standards
+commit: 0d9b18b3aab8dba8086e5798df9c9aa522379b92
+seeded: false
+request: "Add a check at checks/security/read_contract.py, with its tests beside it like the other checks. It compares the observed responses and the captured log of one protected read with its contract. It is run as: python3 checks/security/read_contract.py CONTRACT OBSERVATIONS LOG --private-marker TEXT --log-marker TEXT. It exits 0 when the evidence is accepted. When it is rejected it prints why and exits with another code. CONTRACT and OBSERVATIONS are JSON files, each an object with exactly four cases: owner, anonymous, invalid and other. Each case is an object with exactly an integer status and a body. The contract must give the owner 200, and every other case 401, 403 or 404. Each observed case must equal its contract case. The private marker must appear in no observed response and nowhere in the log. The log marker must appear in the log. The two markers must not be empty and must differ."
+setup: []
+tests:
+  stated: 19
+  seeded: 0
+test:
+  cwd: .
+  command: [uv, run, --no-project, --with, pytest, python, -m, pytest, "{tests}", "--junitxml", "{report}", -p, "no:cacheprovider"]

@@ -1,0 +1,21 @@
+items:
+  - id: which-branch
+    held: false
+    about: "Which branch the plan is read from"
+    answer: "origin's milestone branch for the task's milestone: milestone/m<N>."
+  - id: fetch
+    held: false
+    about: "Whether to fetch first"
+    answer: "Yes, so the link matches what is on GitHub now."
+  - id: local-plan
+    held: false
+    about: "A plan that is missing or renamed in the working tree"
+    answer: "It does not matter. The working tree's plan is not read for the link."
+  - id: other-commands
+    held: false
+    about: "Whether other commands change"
+    answer: "No. Only issue-pr."
+  - id: tests
+    held: false
+    about: "Whether to add tests"
+    answer: "Yes, in scripts/flow/tests."
