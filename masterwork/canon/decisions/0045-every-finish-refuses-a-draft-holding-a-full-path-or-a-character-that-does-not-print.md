@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: Every finish refuses a draft holding a full path or a character that does not print
-status: accepted
+status: superseded by 0046
 supersedes: []
 ---
 # 0045. Every finish refuses a draft holding a full path or a character that does not print
