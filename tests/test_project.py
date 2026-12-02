@@ -277,3 +277,12 @@ def test_refuse_unwritable_names_the_part_relative_to_the_project(tmp_path, reas
     refusal = project.refuse_unwritable(tmp_path, exc, again, undone)
     assert isinstance(refusal, GuardError) and str(refusal) == said
     assert str(tmp_path) not in str(refusal)
+
+
+def test_the_documents_index_template_uses_plain_words():
+    """A project's first finish copies this file into the person's own project (brief B-0029)."""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parent.parent / "plugin" / "templates" / "canon" / "index.md").read_text()
+    body = text.split("---\n", 2)[2]
+    assert "artifact" not in body.lower()
+    assert "# Project documents\n" in body and "the state of each project document in" in body
