@@ -540,7 +540,7 @@ The Factory keeps the rule in [Where files live](#where-files-live): it writes f
 
 - **Each stage runs in a fresh subagent with an assembled context, not the conversation:** the shared preamble, the stage's Role, a task card from the production plan, and only the inputs the task card declares (spec sections, canonical sections, code areas). This is the Role-level `reads` principle applied to tasks.
 - **Stages hand off through files, never chat summaries.** Build writes a diff and a short note; review reads that diff, the task card, and the relevant spec section.
-- **Tasks share only what they depend on.** Each task leaves a short entry in `factory/notes.md`; a task reads only the entries of the tasks it depends on in the production plan.
+- **Tasks share only what they depend on.** Notes and deviations are written to `factory/notes.md` by Masterwork's session, only through `mw`, and are read by the session and the person. A building agent reads its own card, what the card names, the change record and its own task's earlier stage files, so what a task needs from an earlier one reaches it through the card and the change record, not through the notes.
 - **The orchestrator stays small.** It reads manifest state through the state-transition script, dispatches stages, and records outcomes. It never holds the full content of the work.
 - **Trade-off, accepted:** fresh subagents re-read their inputs, costing some tokens, in exchange for isolation. A polluted or overgrown context costs more in quality than re-reads cost in tokens.
 

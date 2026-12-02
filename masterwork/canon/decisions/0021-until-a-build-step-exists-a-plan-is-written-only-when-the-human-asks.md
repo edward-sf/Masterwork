@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: Until a build step exists, a plan is written only when the human asks
-status: accepted
+status: superseded by 0030
 supersedes: []
 ---
 # 0021. Until a build step exists, a plan is written only when the human asks

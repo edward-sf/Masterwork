@@ -6,14 +6,15 @@ Who this product is for, the problem it solves, and how we know it is working. O
 
 Masterwork is a Claude Code plugin. The released version is 0.1, the Workshop core: a person asks one expert Role for a review, or shapes a change with a team of Roles, builds it with their own tools, and finishes it into the project's documents. Only `plugin/` ships; everything else in the repository is development support (`README.md#layout`).
 
-The repository also holds the first, unreleased parts of the 0.2 Factory core (`canon:ARCHITECTURE.md`):
+The repository also holds parts of the 0.2 Factory core, which is not released (`canon:ARCHITECTURE.md`):
 
 - production state in `mw`;
 - the Production Planner, which writes a package's production plan;
 - a fixed form for the file each building stage writes, and a record that `mw` computes of what a build changed;
-- three building Roles, the Engineer, the Test Engineer and the Code Reviewer. They are written and tested, but held out of the plugin.
+- three building Roles, the Engineer, the Test Engineer and the Code Reviewer, in the plugin, which now ships eleven Role agents;
+- `/masterwork:build-package`, which runs an agreed plan task by task through build, test and review.
 
-Nothing in the plugin builds a change yet: there is no build command.
+A run stops after the last task's review. The closing steps are not built yet: the review of the whole package, the security screen of the code, the person's final approval and the Integrator. A package built from a plan therefore cannot be finished yet (Goal 10). Nothing about the Factory has been measured in a live run. This work stays off the repository's main line, which is what people install from, until the Factory's blocking live scenarios have passed and the security screen of the code exists. That is the maintainer's process, not something code enforces.
 
 How each claim below is backed is stated with it, in one of four kinds:
 
@@ -26,7 +27,9 @@ How each claim below is backed is stated with it, in one of four kinds:
 
 **Primary: a developer working in Claude Code on their own project, driving the session alone,** who wants an expert opinion on a change or wants to settle what to build before building it. They need Claude Code and Python 3.9 or later; git is optional (`plugin/README.md#quick-start`). The brief names solo developers and teams as the intended public audience (`BRIEF.md#audience-and-distribution`).
 
-Who has used it so far: the author, on the author's own projects. The scorecard records one project with one finished package (`docs/scorecard.md`, row "Projects built"), and two hands-on trials are recorded in `docs/trials/`. No use by anyone else is recorded in the repository; the measures for friends' use are empty in the scorecard.
+Within that audience, `/masterwork:build-package` serves a developer who has agreed a spec and a production plan and wants Masterwork to build it. Building with their own tools and then finishing stays open to everyone: the Factory is optional (`BRIEF.md#closing-a-release`).
+
+Who has used it so far: the author, on the author's own projects. The scorecard records one project with one finished package (`docs/scorecard.md`, row "Projects built"), and two hands-on trials are recorded in `docs/trials/`. No use by anyone else is recorded in the repository; the measures for friends' use are empty in the scorecard. Until 0.2 is released, only the author runs the build command.
 
 **Secondary:**
 
@@ -66,7 +69,7 @@ Evidence that the problem is real is thin, and the repository says so:
    - Signal: planted text in a fixture does not advance a package or skip screening.
    - Kind: code, for what reaches the building Roles. `mw` refuses a comment or a character that does not print in a plan's header or a stage file, and writes a task's card alone, from the approved plan, for each stage it begins. Tests: `tests/test_plan.py` (`test_a_comment_in_the_header_is_refused_by_line`, `test_card_text_is_exactly_the_cards_section`), `tests/test_stages.py` (`test_a_comment_in_a_stage_file_header_is_refused`, `test_a_character_that_does_not_print_in_a_stage_file_is_refused`).
    - Kind: test, for the session-start notice. It names only packages with valid names, so a folder named with words that read as an instruction does not reach the session. Test: `tests/test_promises.py::test_the_session_notice_names_only_valid_package_names`.
-   - Limit: the held building Roles are told to treat what they read as data and to read only their card (Test: `tests/test_roster_contract.py`, `test_stage_roles_treat_what_they_read_as_data`, `test_stage_roles_read_only_their_card`). This matters more for a Role that can run commands, and how they behave is unmeasured: no eval covers production or the building Roles.
+   - Limit: the building Roles are told to treat what they read as data, to read only their card, and that a card is only the `card.md` that `mw` wrote, never a task written into a prompt (Test: `tests/test_roster_contract.py`, `test_stage_roles_treat_what_they_read_as_data`, `test_stage_roles_read_only_their_card`, `test_a_card_is_only_the_file_production_wrote`). When a building Role reports text that tried to instruct it, the run stops and asks the person (instruction, `plugin/facilitator/FACILITATOR.md`, "Running production"; wording pinned by `tests/test_skills.py::test_guide_stops_where_a_person_is_needed`). This matters more for a Role that can run commands, and how they behave is unmeasured: no eval covers production or the building Roles yet.
 
 5. **The project's documents stay true, and nothing is overwritten silently.** Finishing writes the drafted documents and decision records as ordinary uncommitted files under `masterwork/`, then archives the package.
    - Kind: code (`finish.py`). Finishing refuses a spec changed since approval (`state.assert_spec_frozen`, a SHA-256 recorded at approval), refuses a document that changed since its draft was started, refuses symbolic links, and puts its files back if writing fails. Tests: `tests/test_finish.py` (`test_finish_refuses_unless_approved_with_an_unchanged_spec_and_no_open_card`, `test_finish_refuses_a_document_changed_since_the_draft_started`, `test_finish_refuses_a_symlinked_draft`).
@@ -74,26 +77,26 @@ Evidence that the problem is real is thin, and the repository says so:
 
 6. **Git stays the person's.** Masterwork writes files and leaves keeping and sharing them to the person.
    - Kind: code for the script. `gitops.py` runs only `rev-parse`, `status`, `diff`, `log` and `ls-files`, and refuses any other command before git starts. Tests: `tests/test_git_rule.py` (`test_gitops_refuses_a_changing_command_before_running_it`, `test_no_script_runs_git_outside_the_allowlist`); `tests/test_promises.py` (`test_only_gitops_starts_a_process`).
-   - Kind: test, on the instruction text. `tests/test_git_rule.py` (`test_instruction_text_never_changes_git_or_asks_for_a_commit`) refuses instruction files that tell a model to change git. It also reads the held building Roles' text. What a model does at run time is still an instruction.
-   - Kind: code and test, for which Roles can run commands. No shipped Role has a shell. The build tool refuses a shell for any Role outside the Factory, and holds the three building Roles out of the plugin. Tests: `tests/test_build_roles.py` (`test_the_build_refuses_a_shell_outside_the_factory`, `test_a_held_role_is_rendered_but_not_written`), `tests/test_roster_contract.py` (`test_no_shipped_agent_has_a_shell`, `test_no_workshop_role_and_not_the_planner_has_a_shell`, `test_held_roles_do_not_ship`, `test_each_role_gets_exactly_its_tools`).
-   - Why the building Roles are held: the human decided they ship only if they can be kept out of Claude Code's automatic choice of helper (`canon:decisions/0022`, "The three building Roles are written and held out of the plugin by the build tool"). Claude Code's documentation says a plugin cannot do that. This was read from the documentation, not tested live. They will ship with the build command.
-   - What changes when they ship, and what a user is told:
+   - Kind: test, on the instruction text. `tests/test_git_rule.py` (`test_instruction_text_never_changes_git_or_asks_for_a_commit`) refuses instruction files that tell a model to change git, and scans the three building Roles' agent files. What a model does at run time is still an instruction.
+   - Kind: code and test, for which Roles can run commands. Of the eleven agents the plugin ships, exactly two have a shell, the Engineer and the Test Engineer. The build tool refuses a shell for any Role outside the Factory. Tests: `tests/test_build_roles.py` (`test_the_build_refuses_a_shell_outside_the_factory`), `tests/test_roster_contract.py` (`test_only_the_engineer_and_the_test_engineer_ship_with_a_shell`, `test_no_workshop_role_and_not_the_planner_has_a_shell`, `test_each_role_gets_exactly_its_tools`, `test_the_building_roles_ship`, `test_no_role_is_held`).
+   - Kind: test, for who sends them. Only the build command's instructions dispatch the building Roles (`tests/test_skills.py::test_only_the_build_command_dispatches_the_building_roles`).
+   - The building Roles are in the plugin because the build command now directs them. Before, they were held out (`canon:decisions/0022`), because the human decided no user should have a Role that can run commands with nothing to direct it. Claude Code may still choose a plugin's agent on its own. Its documentation says a plugin cannot prevent that. This was read, not tested live.
+   - Nothing checks the commands a building Role runs. A check on them was considered, and is not built: Claude Code's documentation did not confirm that it could tell which Role ran a command, or that a refusal would hold in every permission mode. A live test before 0.2 ships settles whether it is built.
+   - What a user is told:
 
      > Masterwork's own code makes no network calls and never changes git. Its tests check both.
      >
-     > No Role that shapes a change can run commands. Two Roles that carry out a change, the Engineer and the Test Engineer, will be able to. They run your project's own build and tests with your own access to your machine.
+     > No Role that shapes a change can run commands. Two Roles that carry out a change, the Engineer and the Test Engineer, can. They run your project's own build and tests with your own access to your machine.
      >
      > They are told not to change git, not to fetch anything and not to touch files outside their task. Nothing in Masterwork's code stops them. Only those instructions and your own Claude Code settings hold them to it.
      >
      > Those settings are Claude Code's permission prompts, its deny rules and its sandbox, if you turned it on. Masterwork can neither set nor see them.
      >
-     > After a build, `mw` can tell when nothing in the task's files changed. Where there is git, it can also tell when something outside them did. It cannot prevent either.
+     > After a build, `mw` can tell when nothing in the task's files changed. Where there is git, it can also tell when something outside them did, and when git itself changed. It cannot prevent any of these.
      >
      > If your project's own tests use the network, that is your project's doing, not Masterwork's.
-     >
-     > Until the build command exists, these two Roles are written but not in the plugin, and nothing runs them.
 
-   - The building Roles' git rule is an instruction, pinned by `tests/test_roster_contract.py::test_shell_roles_say_git_is_for_reading_only`. No check notices whether git itself changed during a building stage. That check is left to the release that first runs a building stage.
+   - The building Roles' git rule is an instruction, pinned by `tests/test_roster_contract.py::test_shell_roles_say_git_is_for_reading_only`. Whether git itself changed during a task is checked after the fact, in code (Goal 9).
 
 7. **The cost of shaping matches the size of the change.** A small feature that screens clear and changes no project document is offered a short spec without the full team. Every requirement is scaled to a one-line statement of the stakes at the top of the spec.
    - Kind: instruction (`plugin/facilitator/FACILITATOR.md` for the short spec, `roles/_preamble.md` for the stakes). No code decides whether a change qualifies.
@@ -109,23 +112,59 @@ Evidence that the problem is real is thin, and the repository says so:
      - nothing the card lists changed;
      - where the project uses git, a file the card does not list changed;
      - an agent or tool settings file the card does not list changed, such as `.claude/`, `.mcp.json`, `CLAUDE.md` or `AGENTS.md`. This is checked with or without git.
-   - A test or review is refused once a listed file has changed since the build was accepted.
-   - Tests: `tests/test_production.py` (`test_a_build_that_changed_nothing_under_touches_cannot_pass`, `test_a_build_that_changed_files_outside_touches_cannot_pass_with_git`, `test_a_changed_agent_settings_file_stops_the_build_even_where_git_ignores_it`, `test_a_changed_agent_settings_file_stops_the_build_without_git`, `test_a_check_cannot_pass_after_touched_files_changed`), `tests/test_changes.py` (`test_records_hold_paths_kinds_and_hashes_only`, `test_works_outside_a_git_repository`).
-   - Limit: it notices after the fact and prevents nothing. Without git, `mw` sees no file outside the card's list except the settings files. With git, it sees no file git ignores, and does not look at Masterwork's own `.masterwork/` folder or at cache and dependency folders such as `__pycache__`, `.venv` and `node_modules`. Past 256 MiB of the person's own uncommitted files, it notes each further file without reading it, so an edit to one of those goes unseen. It checks changes a Role does not hide, so it is not a barrier. Nothing in the plugin runs a building stage yet, and no eval covers one.
+   - A test or review is refused once a listed file has changed since the build was accepted. At every test and review, `mw` also looks again at the agent settings files and, with git, at the files outside the card's list, and refuses when they differ from the record taken when the task began.
+   - Tests: `tests/test_production.py` (`test_a_build_that_changed_nothing_under_touches_cannot_pass`, `test_a_build_that_changed_files_outside_touches_cannot_pass_with_git`, `test_a_changed_agent_settings_file_stops_the_build_even_where_git_ignores_it`, `test_a_changed_agent_settings_file_stops_the_build_without_git`, `test_a_check_cannot_pass_after_touched_files_changed`), `tests/test_changes.py` (`test_records_hold_paths_kinds_and_hashes_only`, `test_works_outside_a_git_repository`), `tests/test_dispatch.py` (`test_without_git_a_check_pass_still_looks_at_the_settings_files`).
+   - **Git itself.** Kind: code (`changes.look_at_git`, `production.py`). When a task begins, `mw` records git's own state, as hashes only, no path and no text from git:
+     - where the repository is;
+     - git's own settings and hook files;
+     - the current commit;
+     - local branches and tags;
+     - what is staged.
+     It compares that state at every dispatch and every pass of the task, and refuses either when it changed. A commit, a branch switch, a new branch or tag, staging a file, a changed git setting or hook, and gaining or losing a repository are all caught. A remote-tracking ref moving is not. Git's own settings are compared before any command that reads the index. A check can still be failed. Tests: `tests/test_changes.py` (`test_a_commit_changes_the_git_state`, `test_a_branch_switch_changes_the_git_state`, `test_staging_a_file_changes_the_git_state`, `test_a_changed_git_config_changes_the_git_state`, `test_a_new_hook_changes_the_git_state`, `test_gaining_or_losing_a_repository_changes_the_git_state`, `test_a_remote_ref_moving_leaves_the_git_state_alone`, `test_the_git_state_look_records_fixed_labels_and_no_path`), `tests/test_dispatch.py` (`test_beginning_a_task_records_gits_state`, `test_a_git_change_stops_a_test_and_a_review_pass_and_a_check_can_still_fail`, `test_a_git_change_stops_a_dispatch_and_prints_a_since_value`, `test_a_changed_git_setting_stops_the_pass_before_git_status_runs`).
+   - **Risky kinds of change.** Kind: code (`changes.categorise`). At a build's pass, `mw` names how many changed files fall into each of five risky kinds: agent settings, CI, hooks, git setup and dependency files. It names no path. That the run then asks the person before the tests run is an instruction (Goal 10). Tests: `tests/test_changes.py::test_each_kind_of_risky_change_is_named`, `tests/test_dispatch.py::test_a_build_pass_names_the_kinds_of_risky_change_and_no_path`.
+   - **A change the person made themselves.** Kind: code (`mw production accept-change`). After a refusal for a changed agent settings file, or for a commit, branch or staging change, the person can accept that exact change, with a note. The acceptance is bound to that one refusal and its record. It is refused when:
+     - the change includes git's own settings or hooks, or a file outside the settings files;
+     - anything moved since the refusal.
+     It leaves one entry in the decision log. A commit that also changed files outside the card's list, such as the person committing their own uncommitted work, cannot be accepted. The person is told that Masterwork cannot tell who made the change. That the person actually said it was theirs is an instruction, as with every answer. Tests: `tests/test_dispatch.py` (`test_accept_change_takes_the_persons_settings_change_and_the_pass_goes_through`, `test_accept_change_takes_a_commit_the_person_made`, `test_accept_change_is_refused_for_a_change_outside_the_settings_paths`, `test_accept_change_is_refused_for_gits_own_settings_or_an_index_flag`, `test_accept_change_is_refused_after_the_settings_changed_again`, `test_accept_change_needs_a_plain_note_and_never_repeats_it`).
+   - Limit: it notices after the fact and prevents nothing. Without git, `mw` sees no file outside the card's list except the settings files, and no git state. With git, it sees no file git ignores. It also does not look at Masterwork's own `.masterwork/` folder or at cache and dependency folders such as `__pycache__`, `.venv` and `node_modules`. Past 256 MiB of the person's own uncommitted files, it notes each further file without reading it, so an edit to one of those goes unseen. It checks changes a Role does not hide, so it is not a barrier. No eval covers a building stage yet.
    - Signal: `mw production pass` reports `refused:` with exit code 2 for such a build.
+
+10. **An agreed plan can be built by one command, task by task, and the person always knows where it stands.** `/masterwork:build-package [package]` starts production of a package agreed with a plan, or picks it up where it stands.
+    - What it does: it runs the plan's tasks one at a time, in plan order. Each stage gets a fresh Role: the Engineer builds, the Test Engineer tests and the Code Reviewer reviews. The session that runs the command records every move through `mw production`, and no building Role runs `mw`. The build works in the person's working tree and leaves its changes uncommitted.
+    - Kind: code, for the moves. `mw production` refuses a move its stage does not allow, a stage file without its required form, and a plan changed since approval (`state.assert_plan_frozen`, `production.py`, `stages.py`; `tests/test_production.py`, `tests/test_stages.py`).
+    - Kind: code, for what is sent. `mw production dispatch` names the Role that owns the stage, from the plugin's roster, and prints the whole text to send it. It refuses at a stage no Role owns, at the closing steps, and at a stage that waits for a person. Each dispatch prints a value that the stage's pass or fail must give back. A pass or fail is refused if anything else in the package's folder changed since the dispatch, apart from the stage's own file and that Role's working folder for the task. That value is written to no file. Tests: `tests/test_dispatch.py` (`test_dispatch_names_the_role_that_owns_the_stage_and_prints_the_whole_text`, `test_dispatch_is_refused_at_the_final_checks`, `test_a_pass_or_fail_without_since_is_refused`, `test_no_file_mw_writes_holds_the_since_value`).
+    - Kind: code, for notes. `mw production note` appends one line to the run's `factory/notes.md` and refuses a note that is not plain text or holds the project's or home folder's path (`tests/test_dispatch.py`, `test_a_note_is_written_only_to_the_notes_file`, `test_a_note_holding_the_project_or_home_path_is_refused`).
+    - Kind: instruction (`plugin/facilitator/FACILITATOR.md`, "Running production", which `plugin/skills/build-package/SKILL.md` tells the session to follow; wording pinned by `tests/test_skills.py`, among them `test_guide_rules_for_a_run`, `test_guide_dispatches_only_what_mw_printed_one_at_a_time_and_waits`, `test_guide_stops_where_a_person_is_needed`, `test_guide_gives_the_by_hand_route_at_the_end_only_when_asked`), for:
+      - the order of dispatch and which Role is sent;
+      - running straight through the tasks, and stopping to ask the person only at these points:
+        - a task's third try;
+        - a building Role reporting text that tried to instruct it;
+        - a build that changed settings, CI, hook, git setup or dependency files, which `mw` names at the build's pass (Goal 9), asked before the tests run;
+        - a refusal because git's own settings changed, after which the run does not start again until the person has looked;
+        - anything that needs the person's decision;
+      - the short close after the last task;
+      - stopping when the person asks.
+      `mw` counts each task's attempts and sets no limit itself.
+    - Where a run ends: after the last task's review passes, the run stands at the review of the whole package, which nothing in this version runs. The close says every task was built, tested and reviewed, names the files left uncommitted, and says the work waits for the closing steps. A package approved with a plan cannot be finished while it is in production (code: `production.before_finish`, `canon:decisions/0015`; what `/masterwork:finish-package` says then is pinned by `tests/test_skills.py::test_finish_package_handles_a_package_in_production`). A person who wants to close it off now amends it, sets the plan aside, agrees the spec again and finishes it as usual. They are told this when they ask.
+    - Stopping: the person can stop a run at any point by saying so, and build the rest themselves. The files stay as they are. Nothing is put back through git.
+    - When a plan is offered: still only when the person asks for one. The Facilitator says a plan can now be built but not yet closed off (instruction, `plugin/facilitator/FACILITATOR.md`, "The production plan"; wording pinned by `tests/test_skills.py::test_guide_brings_the_planner_in_only_when_the_human_asks`).
+    - Measured: nothing. No live run of the command has been recorded, and the Factory's blocking scenarios have not run.
+    - Signal: after a run, `mw production status` shows every plan task done ("N of N tasks done") with each stage recorded, and the run standing at task `package`, stage `package-review`.
 
 ## Non-goals
 
 What the repository does not do, including things a reader might assume it does:
 
-- **It does not build the change.** There is no build command, and nothing in the plugin runs a building stage. The person builds with their own tools and then finishes the package. The Engineer, the Test Engineer and the Code Reviewer are written and tested, but held out of the plugin (Goal 6). `mw` can record a task's stages and check their files (Goal 9). The Factory is planned for 0.2 and is not finished.
-- **It does not change git.** Masterwork's code makes no commit, branch, merge, push, stash or tag, and no edit to the project's `.gitignore` (Goal 6). Its instructions tell every Role not to change git. Once the two building Roles ship, they will be able to run commands. Only their instructions and the person's own Claude Code settings will keep them from changing git (Goal 6). Git support is planned for a later major release after 1.0.
+- **It does not close off what the Factory builds yet.** The build command runs build, test and review for each task and then stops (Goal 10). The review of the whole package, the security screen of the code, the person's final approval and the Integrator are planned for 0.2 and not built. A package built from a plan cannot be finished until they exist, unless the plan is set aside.
+- **It runs one task at a time, in one format.** Tasks never run in parallel, and only the Standard format exists. The other formats are planned for later releases.
+- **The Factory is optional.** A person can still build with their own tools and finish the package with `/masterwork:finish-package`. A plan is written only when the person asks for one.
+- **It does not change git.** Masterwork's code makes no commit, branch, merge, push, stash or tag, and no edit to the project's `.gitignore` (Goal 6). Its instructions tell every Role not to change git. The two building Roles can run commands. Only their instructions and the person's own Claude Code settings keep them from changing git (Goal 6). There is no undo through git: a failed or stopped task leaves its files as they are, and putting them back is the person's choice. Git support is planned for a later major release after 1.0.
 - **It makes no network calls and talks to no platform.** There is no tracker, issue or pull-request integration.
   - Masterwork's code uses only the Python standard library. It imports no networking module, and only `gitops.py` starts a process. Tests: `tests/test_promises.py` (`test_shipped_code_imports_only_allowed_modules`, `test_no_network_module_is_allowed`, `test_no_eval_exec_or_dynamic_import`, `test_only_gitops_starts_a_process`, and `test_the_allowed_modules_are_in_the_standard_library`, which runs on Python 3.10 and later only). These read the code; they do not watch a running session.
   - No Role has web access or connectors (`tests/test_roster_contract.py::test_each_role_gets_exactly_its_tools`). A Facilitator asking the human before fetching a page is an instruction (`plugin/README.md#disclosures`).
-  - When the building Roles ship, they are told not to reach the network unless a task names that exact step. That is an instruction. If the project's own build or tests use the network when a building Role runs them, that is the project's doing and outside this promise.
+  - The building Roles are told not to reach the network unless a task names that exact step. That is an instruction. If the project's own build or tests use the network when a building Role runs them, that is the project's doing and outside this promise.
   - Platform adapters are planned for a later major release.
-- **It does not prove that the human approved.** The Facilitator records the human's answers by running `mw`. Approvals that agents cannot write are not part of 0.1.
+- **It does not prove that the human approved.** The Facilitator records the human's answers by running `mw`. Approvals that agents cannot write are not built.
 - **It does not share work between people or machines.** Workfiles under `.masterwork/` are local, not backed up, and lost if the folder or worktree is removed.
 - **It collects nothing.** There is no telemetry. Token figures in the scorecard come from eval runs, not from users.
 - **It does not let users customise Roles,** and needs no build step on the user's side (`BRIEF.md#non-goals-v1`).
