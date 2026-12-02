@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# The workflow only reads and tests, so its token can only read.
+permissions:
+  contents: read
+
 jobs:
   test:
     # Ubuntu 26.04 has no Python 3.9 build, so the 3.9 job stays on 24.04.

@@ -92,4 +92,4 @@ A run has nobody to answer a question. After screening a new feature, the Facili
 
 ## Where they run
 
-Evals call a model and cost money. They run on maintainer machines, and in CI only with an API key and only on maintainer-approved jobs. They never run automatically on pull requests from forks, where the secret is not, and must not be, available. Contributors do not need to run them.
+Evals call a model and cost money. The maintainer runs them by hand, on their own machine. The CI workflow has no eval job. If one is added, it must run only with an API key and only when the maintainer approves the job, and never automatically on pull requests from forks, where the secret is not, and must not be, available. Contributors do not need to run them.
