@@ -117,7 +117,8 @@ def test_the_package_name_is_optional_for_plan_read(with_plan):
 
 def test_reviewed_needs_a_flagged_read_of_the_same_plan(with_plan):
     refusal = ("refused: the plan has not been flagged as it is now, so there is nothing to review. Only a flagged "
-               "read needs a full review. Record clear or flagged instead.\n")
+               "read needs a full review. Record clear or flagged instead, with mw screening plan-read export-csv "
+               "<clear or flagged> '<note>'.\n")
     assert run_mw(with_plan, "screening", "plan-read", SLUG, "reviewed", "n") == (2, refusal)
     screening.plan_read(with_plan, SLUG, "clear", "n")
     assert run_mw(with_plan, "screening", "plan-read", SLUG, "reviewed", "n") == (2, refusal)
@@ -158,7 +159,9 @@ def test_a_plan_read_outcome_must_be_one_of_three_words(with_plan, word):
 
 
 def test_a_plan_read_needs_a_note_and_the_right_number_of_words(with_plan):
-    assert run_mw(with_plan, "screening", "plan-read", SLUG, "clear", "  ") == (2, "refused: a note is required\n")
+    assert run_mw(with_plan, "screening", "plan-read", SLUG, "clear", "  ") == (
+        2, "refused: a note is required. Add one line in quotes at the end of the mw screening command, saying what "
+           "was found.\n")
     code, out = run_mw(with_plan, "screening", "plan-read")
     assert code == 1 and out.startswith(
         "usage: mw screening plan-read [<package>] <clear|flagged|reviewed> <note>")
@@ -169,7 +172,7 @@ def test_help_says_what_a_plan_read_is(with_plan):
     assert code == 0 and ("record the Security Engineer's read of a package's production plan; approval needs one "
                           "that is clear or reviewed, for the plan as it is now") in " ".join(out.split())
     code, out = run_mw(with_plan, "screening", "plan-read", "--help")
-    for line in ("plan-read [<package>] <clear|flagged|reviewed> <note>",
+    for line in ("plan-read [<package>] <clear, flagged or reviewed> <note>",
                  "Records the Security Engineer's read of the production plan. mw works out the plan's hash itself.",
                  "reviewed is allowed only after flagged, for the same plan.",
                  "Changing the plan, or amending the package, means the read no longer counts.",

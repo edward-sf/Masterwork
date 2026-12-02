@@ -69,7 +69,7 @@ CASES = {
     "production-set-aside": (("production", "set-aside"), (), (), _plan,
                              "set aside the production plan of package demo;"),
     "escalation-paused-roles": (("escalation", "paused-roles"), (), (),
-                                _card("canon:SECURITY.md", "security-engineer"), "all roles"),
+                                _card("canon:SECURITY.md", "security-engineer"), "all Roles are paused"),
 }
 READ_ONLY = ("package-conflicts", "package-status", "escalation-paused-roles")
 

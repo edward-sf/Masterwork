@@ -523,6 +523,62 @@ def test_guide_always_says_the_next_step_in_plain_words(path):
         assert '"%s"' % word in bullet or word == "package state" and word in bullet
 
 
+PLAIN_OUTPUT = (
+    "- **Plain output.** What you write may be read by a screen reader or a braille display, or on a narrow screen. "
+    "Write plain text in short sentences. Use no emoji, box drawing or ASCII art. Never let colour, a symbol or "
+    "layout alone carry meaning: say \"flagged\" or \"not recorded\", not a mark. Put steps and paths in a list with "
+    "one item to a line, and a path in code formatting. Use a table only to compare a few items on the same few "
+    "facts, each cell a few words, with a sentence before it saying what it shows, and never for a question, a "
+    "finding or advice. Put the question or the next step last. In a run, the stricter rules in Running production "
+    "apply.")
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_writes_plain_output_for_any_reader(path):
+    """B-0011, R11: the last Stance bullet, word for word; the stricter in-run rule stays where it is."""
+    stance = _section(path.read_text(encoding="utf-8"), "## Stance", "\n## ")
+    assert stance.strip().splitlines()[-1] == PLAIN_OUTPUT
+    for text in ("short sentences", "no emoji", "one item to a line", "question or the next step last"):
+        assert text in PLAIN_OUTPUT, text
+    assert "plain text in short sentences, with no table, no emoji and no box drawing" in _flat(_running(path))
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_relays_a_list_of_problems_count_first(path):
+    """R12: one sentence near "Always say what to do next"."""
+    stance = _section(path.read_text(encoding="utf-8"), "## Stance", "\n## ")
+    (bullet,) = [line for line in stance.splitlines() if line.startswith("- **Always say what to do next.**")]
+    assert bullet.endswith(" When `mw` refuses with a list of problems, say how many there are, show one problem "
+                           "to a line, then say what to do next.")
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_says_who_is_working_before_roles_start(path):
+    """B-0010, R13: one line, a message of its own, before the Roles start."""
+    dispatching = _section(path.read_text(encoding="utf-8"), "### Dispatching a Role")
+    (paragraph,) = [p for p in dispatching.split("\n\n") if p.startswith("**Say who is working.**")]
+    assert paragraph == (
+        "**Say who is working.** Whenever you bring in or continue Roles, say in one line, as a short message of its "
+        "own before they start, which Roles are working and what the human will be asked next. Name the Roles as you "
+        "name them elsewhere in this guide. Use one line for all the Roles you bring in together. For example: \"The "
+        "Security Engineer and the Privacy Engineer are screening this now. Next I'll show you the spec and ask "
+        "whether it is right.\" If nothing will be asked yet, say so: \"The Technical Architect is working on the "
+        "design. There is nothing for you until it is done.\" In a run, the fixed lines in Running production say "
+        "this instead.")
+    for text in ("which Roles are working", "what the human will be asked next"):
+        assert text in paragraph, text
+    _in_order(dispatching, ["Roles can work in parallel when neither reads the other's files",
+                            "**Say who is working.**", "**When a Role could not reach something.**"])
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_writes_a_choice_of_words_without_a_bar(path):
+    """R8: `mw` writes `<clear or flagged>`, and the guide shows the same form."""
+    text = path.read_text(encoding="utf-8")
+    assert "<clear|flagged>" not in text
+    assert "<clear or flagged>" in text
+
+
 def test_new_feature_offers_the_light_path_between_screening_and_shaping():
     body = _read("new-feature")
     steps = body[body.index("Then:"):]
@@ -1012,8 +1068,36 @@ def test_plugin_readme_states_the_known_limits():
                  "`.masterwork/.gitignore` that already exists", "show in `git status`", "your request",
                  "`mw canon baseline`", "instructions", "acts on what the Facilitator records",
                  "`package.md` is an ordinary file", "Approval fixes the spec, not the drafts",
-                 "does not create a package in, or finish one from, a `.masterwork` that is a symbolic link"):
+                 "Masterwork writes nothing under `.masterwork/` through a symbolic link, and does not create a "
+                 "package in, or finish one from, a `.masterwork` that is one: it asks for a real folder."):
         assert text in limits, text
+    assert "Briefs and exploration records are still written through such a link." not in limits
+
+
+def test_plugin_readme_states_the_plain_output_changes_as_agreed():
+    """D-010: the README text the human saw, in the places it changes outside "What `mw` prints"."""
+    disclosures = _readme("## Disclosures", "\n## ")
+    for text in ("Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files`, and with one fixed "
+                 "form of `var` that gives the name git would put on your next commit. It holds that name in memory "
+                 "while it checks drafts, and never writes, logs or prints it. It refuses any other command, or any "
+                 "other form of `var`, before git is started.",
+                 "Approval is also refused while a disagreement is open, while another open package declares or "
+                 "drafts a change to the same part of a document, while a draft in the package is not named for a "
+                 "project document and, for an adoption, while any document is undecided.",
+                 "Code checks the drafts only for full paths, characters that do not print, email addresses and one "
+                 "name, the one in git's settings. It lets through addresses at reserved example domains such as "
+                 "example.com, git's repository addresses, and, in a document, an address or the name the current "
+                 "version already holds. The name check looks for the whole name, written the same way and as "
+                 "separate words. It is skipped when git has no name, or a name of fewer than two words or five "
+                 "letters. It can miss a name written another way, can refuse ordinary words that match, and knows "
+                 "no one else's name. Other names, secrets and everything else in the drafts are a model's reading, "
+                 "and yours."):
+        assert text in disclosures, text
+    _in_order(disclosures, ["### What `mw` looks at while a build runs", "### What `mw` prints",
+                            "### What `mw` checks"])
+    commands = _readme("## Commands", "\n## ")
+    assert ("| `/masterwork:finish-package [package-name]` | Once you have built it yourself, writes what is worth "
+            "keeping into your project. |") in commands
 
 
 def test_plugin_readme_lists_exactly_the_commands_that_exist():
@@ -1022,6 +1106,33 @@ def test_plugin_readme_lists_exactly_the_commands_that_exist():
     for line in re.findall(r"^- (`/masterwork:[^`]+`)", _read("help"), re.M):
         assert line in commands, line
 
+
+def test_help_and_the_readme_list_the_same_command_forms():
+    """The help skill and the README's command table name the ten shipped skills, each with the same argument
+    forms, in the same order."""
+    text = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    table = _section(text, "## Commands", "\n## ")
+    in_readme = re.findall(r"^\| `/masterwork:([a-z-]+)((?: [^`]*)?)` \|", table, re.M)
+    in_help = re.findall(r"^- `/masterwork:([a-z-]+)((?: [^`]*)?)` - ", _read("help"), re.M)
+    assert [name for name, _ in in_help] == [name for name, _ in in_readme]
+    assert {name for name, _ in in_help} == EXPECTED and len(in_help) == len(EXPECTED)
+    assert in_help == in_readme
+
+
+
+def test_help_states_the_same_facts_as_the_readme():
+    """Wording section 5: where the help and the README's table differ in fact, the help gains the README's fact."""
+    lines = {name: line for name, line in re.findall(r"^- `/masterwork:([a-z-]+)[^`]*` - (.+)$", _read("help"), re.M)}
+    assert lines["review"].endswith(" With nothing named, it reviews your uncommitted changes. One pass, one report, "
+                                    "nothing written.")
+    assert lines["build-package"].endswith(" It tells you first what it will run, changes files in your project and "
+                                           "leaves them uncommitted.")
+    assert lines["finish-package"] == "once you have built it yourself, write what is worth keeping into your project."
+    commands = _readme("## Commands", "\n## ")
+    for fact in ("With nothing named, it reviews your uncommitted changes", "One pass, one report, nothing written.",
+                 "It tells you first what it will run", "Once you have built it yourself, writes what is worth "
+                 "keeping into your project."):
+        assert fact in commands, fact
 
 @pytest.mark.parametrize("path", [PLUGIN / "README.md", REPO / "README.md", REPO / "CHANGELOG.md",
                                   REPO / "SECURITY.md", PLUGIN / ".claude-plugin" / "plugin.json",
@@ -1239,7 +1350,9 @@ def test_guide_shows_what_the_final_approval_covers_and_asks_once(path):
                       "were already changed in the places the plan lists are counted as part of this change",
                       "**What Masterwork can't see:**",
                       "A model read the documents. Code checks them only for full paths, characters that do not "
-                      "print and email addresses. It does not check names, secrets or anything else.", "they move into its archive when the work is closed off",
+                      "print, email addresses and the whole name in git's settings. It does not check other names, "
+                      "a first name alone, secrets or anything else.",
+                      "they move into its archive when the work is closed off",
                       "The changed files, at most 50:", "Is this change right, and shall I write these into your "
                       "project? Say yes to approve it and write them. Anything else writes nothing."])
     assert shown.rstrip().endswith("Anything else writes nothing.")

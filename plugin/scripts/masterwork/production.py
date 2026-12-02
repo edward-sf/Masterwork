@@ -134,16 +134,7 @@ def _write(run: _Run, file: Path, data: bytes) -> None:
     try:
         project.write_own(run.root, file, data)
     except project.Unwritable as exc:
-        shown = plan.rel(run.root, exc.path)
-        if exc.reason == "link":
-            raise GuardError("%s is a symbolic link, or sits under one. Masterwork writes only real files inside "
-                             "the project. Replace it with a real file or folder, then run %s again."
-                             % (shown, run.retry))
-        if exc.reason == "not-regular":
-            raise GuardError("%s is not a regular file. Replace it with a text file, then run %s again."
-                             % (shown, run.retry))
-        raise GuardError("mw could not write %s, so %s. Check that the folder can be written to, then run %s again."
-                         % (shown, run.undone, run.retry))
+        raise project.refuse_unwritable(run.root, exc, run.retry, run.undone)
 
 
 def _save(run: _Run) -> None:
@@ -268,7 +259,7 @@ def _stage_of(run: _Run, task: dict) -> plan.Stage:
 
 
 def _answer_command(slug: str, task: str, stage: str) -> str:
-    return ("mw production answer %s %s %s approve (or reject) --note '<what was asked and answered>'"
+    return ("mw production answer %s %s %s approve, or reject, with --note '<what was asked and answered>'"
             % (slug, task, stage))
 
 
@@ -302,8 +293,8 @@ def _locate(run: _Run, task_id: str, stage_id: str) -> Tuple[dict, plan.Stage]:
     stage = fmt.stage(stage_id)
     if stage is None:
         named = "called %s" % stage_id if plan.is_id(stage_id) else "by that name"
-        raise GuardError("task %s has no stage %s; its stages are %s. Use one of those."
-                         % (task_id, named, ", ".join(s.id for s in fmt.stages)))
+        raise GuardError("task %s has no stage %s; its stages are %s. mw production status %s shows which one it is "
+                         "at." % (task_id, named, ", ".join(s.id for s in fmt.stages), slug))
     now = _current(run)
     if now is None:
         raise GuardError("production is complete for package %s. Finish it with mw package finish %s." % (slug, slug))
@@ -322,8 +313,9 @@ def _require_dependencies(run: _Run, task: dict) -> None:
         needed = run.found.task(task["id"]).depends_on
     for dep in needed:
         if dep not in done:
-            raise GuardError("task %s depends on %s, which is not done yet. Finish %s first."
-                             % (task["id"], dep, dep))
+            raise GuardError("task %s needs task %s, which is not done yet, so task %s cannot begin. mw production "
+                             "status %s shows which task is next; work on that one first."
+                             % (task["id"], dep, task["id"], run.slug))
 
 
 def _begin(run: _Run, task: dict, stage_id: str) -> None:
@@ -784,11 +776,17 @@ def _closing_files(run: _Run, task: dict, what: str) -> None:
 
 
 def _drafts_differ(run: _Run, before: dict, again: str) -> None:
-    """Once the package record holds the drafts, they must be exactly as it has them."""
+    """Once the package record holds the drafts, they must be exactly as it has them.
+
+    The bytes are compared by hash, without the content checks: those held when the record was written, and a
+    command that writes or shows the drafts runs them once itself (`drafts.take`), so git's name is read at most
+    once in a command. A draft that cannot be read is still refused here."""
     held = before.get("drafts")
     if held is None:
         return
-    texts = drafts.take(run.root, run.slug, again)
+    texts, problems = drafts.read(run.root, run.slug)
+    if problems:
+        raise drafts.refusal(run.slug, problems, again)
     _refuse_other_drafts(run.slug, held.get("entries", {}), drafts.hashes(texts))
 
 
@@ -1044,8 +1042,8 @@ def start(root: Path, slug: str) -> str:
         raise GuardError("package %s is already in production. See where it stands with mw production status %s."
                          % (slug, slug))
     if m.state != "approved":
-        raise GuardError("package %s is %s; production starts only from an approved package. Get the spec approved "
-                         "first." % (slug, m.state))
+        raise GuardError("package %s is %s, and production starts only from an approved package. Get the spec "
+                         "approved first; mw package status %s shows where it stands." % (slug, m.state, slug))
     state.assert_spec_frozen(root, m)
     state.assert_plan_frozen(root, m)  # a plan added after an approval without one is refused here
     if m.approved_plan_sha256 is None:
@@ -1053,8 +1051,8 @@ def start(root: Path, slug: str) -> str:
                          "spec approved again." % (slug, plan.rel(root, plan.path(root, slug))))
     open_esc = [e.id for e in m.escalations if e.status == "open"]
     if open_esc:
-        raise GuardError("open escalation %s must be settled before production can start. See it with "
-                         "mw package status %s." % (", ".join(open_esc), slug))
+        raise GuardError("%s still open, so production cannot start. mw package status %s shows %s."
+                         % (package.still_open(open_esc), slug, "it" if len(open_esc) == 1 else "them"))
     found = plan.load(root, slug)
     m.production = {
         "tasks": [{"id": name, "format": fmt, "stage": WAITING, "attempt": 1, "step": None, "passed": {},
@@ -1239,8 +1237,10 @@ def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optio
                          "mw production answer %s %s %s reject --note '<what was asked and answered>'."
                          % (task_id, stage_id, slug, task_id, stage_id))
     if stage.kind == "work":
-        raise GuardError("%s/%s is a work stage and cannot fail. Redo the work and pass it when it is right."
-                         % (task_id, stage_id))
+        raise GuardError("task %s, stage %s records work, not a check, so it cannot be failed; only a test or a "
+                         "review can.\nTo go on, redo the work, then run mw production pass %s %s %s.\nIt needs "
+                         "--since, with the value that mw production dispatch %s printed."
+                         % (task_id, stage_id, slug, task_id, stage_id, slug))
     names: List[str] = []
     if stage.on_fail == plan.REOPEN:
         if reopen is None:
@@ -1250,8 +1250,9 @@ def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optio
                              % (task_id, stage_id))
         names = _reopen_names(run, reopen)
     elif reopen is not None:
-        raise GuardError("--reopen applies only to the final checks. A failed %s/%s goes back to %s by itself."
-                         % (task_id, stage_id, stage.on_fail))
+        raise GuardError("--reopen applies only to the final checks, and task %s, stage %s is not one. Remove "
+                         "--reopen and run mw production fail %s %s %s again: the task goes back to %s by itself."
+                         % (task_id, stage_id, slug, task_id, stage_id, stage.on_fail))
     run.retry = "mw production fail %s %s %s" % (slug, task_id, stage_id)
     run.undone = "%s/%s was not failed and nothing was changed" % (task_id, stage_id)
     _require_since(run, task, stage, since, required, run.retry, "fail")  # git and the looks are not compared:
@@ -1323,8 +1324,9 @@ def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: 
             if closing:
                 raise GuardError("--reopen applies only when the final approval is rejected. Remove it, then run "
                                  "the command again.")
-            raise GuardError("--reopen applies only to the final checks. A rejected %s/%s goes back to %s by "
-                             "itself." % (task_id, stage_id, stage.on_fail))
+            raise GuardError("--reopen applies only to the final checks, and task %s, stage %s is not one. Remove "
+                             "--reopen, then run the command again: a rejected task %s, stage %s goes back to %s by "
+                             "itself." % (task_id, stage_id, task_id, stage_id, stage.on_fail))
     elif reopen is None:
         raise GuardError("rejecting the final approval must say which tasks to redo. Add --reopen <task-ids>, "
                          "comma-separated; tasks that depend on them are redone too.")
@@ -1466,8 +1468,8 @@ def accept_change(root: Path, slug: str, task_id: str, stage_id: str, record_sha
     if record is None or not isinstance(record.get("settings"), dict) or not isinstance(record.get("git"), dict) \
             or not (record["settings"] or record["git"] or record.get("paths") or record.get("unnamed")):
         raise GuardError("nothing was refused for task %s, stage %s at this step, so there is no change to accept. "
-                         "Run the command that was refused, then use the record sha256 it prints."
-                         % (task_id, stage_id))
+                         "Run the command that was refused, then use the record sha256 it prints. mw production "
+                         "status %s shows where the run stands." % (task_id, stage_id, slug))
     if changes.digest(data) != record_sha:
         raise GuardError("that record sha256 is not the one for the latest refusal at this step. Use the record "
                          "sha256 printed with the refusal.\nrecord at %s" % shown)
@@ -1748,6 +1750,7 @@ def before_finish(root: Path, m: package.Manifest) -> None:
                          "of the built code will not run." % (slug, at, slug, slug, slug))
     changed = recheck(root, m)
     if changed is not None:
-        fix = ("A record mw wrote cannot be put back by hand. Amend the package to run production again."
-               if changed[4] else "Put the file back as it was, or amend the package to run production again.")
+        amend = "mw package amend %s --reason '<why>'" % m.slug
+        fix = ("A record mw wrote cannot be put back by hand. Run %s to run production again." % amend
+               if changed[4] else "Put the file back as it was, or run %s to run production again." % amend)
         raise GuardError("%s (task %s, stage %s) %s. %s" % (changed[:4] + (fix,)))

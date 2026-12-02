@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import run_mw
+from conftest import run_mw, save_index
 
 from masterwork import canon, package, project, yamlsub
 
@@ -246,7 +246,7 @@ def project_index_without_design(root: Path) -> None:
     entries = canon.load_index(index)
     design = canon.entry(entries, "DESIGN.md")
     design.state, design.reason = "not-applicable", "CLI, no graphical UI"
-    canon.save_index(index, entries)
+    save_index(index, entries)
 
 
 def test_design_na_check(git_repo):
@@ -284,7 +284,7 @@ def test_design_na_check_needs_a_reason(git_repo):
     index = package.dir_for(root, "adopt-demo") / "canon" / "index.md"
     entries = canon.load_index(index)
     canon.entry(entries, "DESIGN.md").reason = "  "  # mw refuses a blank reason, so write it by hand
-    canon.save_index(index, entries)
+    save_index(index, entries)
     assert check.check(root, "") != []
 
 

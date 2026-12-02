@@ -214,7 +214,7 @@ def test_cli_open_settle_paused(feature_pkg):
                        "--position", "technical-architect: SQLite", "--position", "experience-designer: files")
     assert code == 0 and "E-001" in out and "SQLite" in out
     code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
-    assert code == 0 and out == "\n"
+    assert (code, out) == (0, "no Roles are paused\n")  # a sentence, never an empty line
     code, out = run_mw(feature_pkg, "escalation", "settle", "export-csv", "E-001",
                        "--owner-role", "experience-designer", "--decision", "x")
     assert code == 2 and out.startswith("refused: ")
@@ -260,7 +260,34 @@ def test_cli_paused_all(feature_pkg):
     run_mw(feature_pkg, "escalation", "open", "export-csv", "--roles", "security-engineer",
            "--artifacts", "canon:SECURITY.md", "--question", "q")
     code, out = run_mw(feature_pkg, "escalation", "paused-roles", "export-csv")
-    assert code == 0 and out.strip() == "all roles (dangerous escalation open)"
+    assert (code, out) == (0, "all Roles are paused (a dangerous disagreement is open)\n")
+
+
+def test_the_card_of_a_dangerous_disagreement_says_all_roles_are_paused(feature_pkg):
+    code, out = run_mw(feature_pkg, "escalation", "open", "export-csv", "--roles", "security-engineer",
+                       "--artifacts", "canon:SECURITY.md", "--question", "q")
+    assert code == 0 and "### Paused\n\nAll Roles (a dangerous disagreement is open).\n" in out, out
+    assert "dangerous escalation" not in out
+
+
+@pytest.mark.parametrize("damage", ["missing", "not-json", "no-roles"])
+def test_a_roster_that_cannot_be_read_names_no_path_and_no_python_message(feature_pkg, tmp_path, monkeypatch,
+                                                                          damage):
+    """The plugin's own roster: a fixed sentence and the way on, with neither its full path nor Python's words."""
+    folder = tmp_path / "zzmarkerzz-plugin"
+    folder.mkdir()
+    roster = folder / "roster.json"
+    if damage == "not-json":
+        roster.write_text("{ not json", encoding="utf-8")
+    elif damage == "no-roles":
+        roster.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(escalation, "ROSTER_PATH", roster)
+    code, out = run_mw(feature_pkg, "escalation", "open", "export-csv", "--roles", "technical-architect",
+                       "--artifacts", "canon:ARCHITECTURE.md", "--question", "q")
+    assert (code, out) == (1, "error: Masterwork could not read the plugin's own files (roster.json). Reinstall the "
+                              "plugin, then run the command again.\n")
+    for leak in ("zzmarkerzz", str(tmp_path), "No such file", "Expecting", "Errno", "roles' mapping"):
+        assert leak not in out, leak
 
 
 def test_cli_paused_lists_roles(feature_pkg):
@@ -317,9 +344,9 @@ def test_a_disagreement_over_the_plan_is_internal_and_the_planner_settles_it(fea
                         ["package:production-plan.md#store"], "Is this task too large?",
                         ["technical-architect: split it in two", "production-planner: one task is enough"])
     assert (e.id, e.klass) == ("E-001", "internal")
-    with pytest.raises(GuardError, match="technical-architect does not own package:production-plan.md#store"):
+    with pytest.raises(GuardError, match="'technical-architect' does not own package:production-plan.md#store"):
         escalation.settle_internal(feature_pkg, "export-csv", e.id, "technical-architect", "split it")
-    with pytest.raises(GuardError, match="workshop-facilitator does not own"):
+    with pytest.raises(GuardError, match="'workshop-facilitator' does not own"):
         escalation.settle_internal(feature_pkg, "export-csv", e.id, "workshop-facilitator", "split it")
     assert escalation.settle_internal(feature_pkg, "export-csv", e.id, "production-planner",
                                       "one task").status == "resolved"
@@ -434,8 +461,8 @@ def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feat
         escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["package:spec.md"], "q", [])
     said = str(exc.value)
     assert said.startswith(
-        "package:spec.md cannot be settled, because no Role owns it: name package:production-plan.md, or "
-        "package:factory/<task>/<stage>.md, where <stage> is build, integration, package-review, privacy-review, "
+        "package:spec.md cannot be settled, because no Role owns it. In --artifacts, name "
+        "package:production-plan.md, or package:factory/<task>/<stage>.md, where <stage> is build, integration, package-review, privacy-review, "
         "review, security-review, security-screen or test, or a path under a Role "
         "directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, code-reviewer, "
         "engineer, ")

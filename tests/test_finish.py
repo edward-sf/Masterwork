@@ -1,14 +1,15 @@
 """Finishing and abandonment: write the drafts as uncommitted files, archive the package, never touch git."""
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
-from conftest import git, git_state, run_mw
-from masterwork import (GuardError, MasterworkError, briefs, canon, canonedit, escalation, finish, frontmatter,
-                        package, project, screening, state, yamlsub)
+from conftest import git, git_state, run_mw, save_index
+from masterwork import (GuardError, MasterworkError, briefs, canon, canonedit, drafts, escalation, finish,
+                        frontmatter, package, project, screening, state, yamlsub)
 from masterwork.project import paths
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
@@ -90,8 +91,9 @@ def assert_still_open(root, slug=SLUG):
     assert not (paths(root).archive / slug).exists()
 
 
-def archived(root, name=SLUG):
-    return package._parse((paths(root).archive / name / "package.md").read_text(encoding="utf-8"), name)
+def archived(root, name=SLUG, slug=SLUG):
+    """The archived record in folder `name`; its slug stays the package's own, whatever the folder is called."""
+    return package._parse((paths(root).archive / name / "package.md").read_text(encoding="utf-8"), slug)
 
 
 # --- finishing ---
@@ -133,7 +135,7 @@ def test_first_finish_writes_the_config_and_index(fresh_feature, drafted):
         index.write_text(expected, encoding="utf-8")
         entries = canon.load_index(index)
         canon.entry(entries, "PRODUCT.md").state = "present"
-        canon.save_index(index, entries)
+        save_index(index, entries)
         expected = index.read_text(encoding="utf-8")
     result = finish.finish(root, SLUG)
     assert yamlsub.load(paths(root).config.read_text(encoding="utf-8"), "config") == {"schema_version": 1}
@@ -167,7 +169,7 @@ def test_finish_refuses_unless_approved_with_an_unchanged_spec_and_no_open_card(
     before = files_under_masterwork(root)
     write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
     state.advance(root, SLUG, "shaping")
-    with pytest.raises(GuardError, match="is shaping: only an approved package can be finished"):
+    with pytest.raises(GuardError, match="is shaping, and only an approved package can be finished. mw package status export-csv shows where"):
         finish.finish(root, SLUG)
     for r in ("security-engineer", "privacy-engineer"):
         screening.record(root, SLUG, r, "clear", "ok")
@@ -234,9 +236,9 @@ def test_a_failed_archive_puts_every_file_back(approved_feature, monkeypatch):
     write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
     before = files_under_masterwork(root)
 
-    def move(*args):
+    def rename(*args):
         raise OSError("cannot move")
-    monkeypatch.setattr(shutil, "move", move)
+    monkeypatch.setattr(os, "rename", rename)  # the archive moves the package folder with one rename
     with pytest.raises(OSError, match="cannot move"):
         finish.finish(root, SLUG)
     assert files_under_masterwork(root) == before
@@ -248,8 +250,15 @@ def test_a_failed_state_change_in_the_archive_leaves_the_package_readable(approv
     write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
     before = files_under_masterwork(root)
     manifest = (package.dir_for(root, SLUG) / "package.md").read_bytes()
-    _failing_write(monkeypatch, paths(root).archive / SLUG / "package.md")
-    with pytest.raises(OSError, match="disk is full"):
+    archived_manifest, real, calls = paths(root).archive / SLUG / "package.md", project.write_own, []
+
+    def write_own(root_, path, data):
+        calls.append(path)
+        if path == archived_manifest and len(calls) == 1:
+            raise project.Unwritable("failed", path)
+        return real(root_, path, data)
+    monkeypatch.setattr(project, "write_own", write_own)
+    with pytest.raises(GuardError, match=r"^mw could not write \.masterwork/archive/%s/package\.md\. " % SLUG):
         finish.finish(root, SLUG)
     assert (package.dir_for(root, SLUG) / "package.md").read_bytes() == manifest
     assert files_under_masterwork(root) == before
@@ -268,6 +277,30 @@ def test_a_file_that_cannot_be_put_back_is_named(approved_feature, monkeypatch):
     monkeypatch.setattr(Path, "write_bytes", write_bytes)
     with pytest.raises(MasterworkError, match="could not be put back: masterwork/canon/PRODUCT.md"):
         finish.finish(root, SLUG)
+    assert_still_open(root)
+
+
+def test_a_failed_finish_names_only_the_files_it_could_not_put_back(approved_feature, monkeypatch):
+    root = approved_feature
+    (paths(root).canon / "PRODUCT.md").write_bytes(b"old product\n")
+    canonedit.record_baseline(root, SLUG, "PRODUCT.md")
+    write_drafted_canon(root, SLUG, "PRODUCT.md", "# Product\n")
+    real = Path.write_text
+
+    def write_text(self, data, *args, **kwargs):
+        if self == paths(root).canon / "PRODUCT.md":
+            real(self, "half", *args, **kwargs)
+            raise OSError(28, "zzmarkerzz", str(self))
+        return real(self, data, *args, **kwargs)
+    monkeypatch.setattr(Path, "write_text", write_text)
+
+    def write_bytes(self, data):
+        raise OSError("zzmarkerzz still full")
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    code, out = run_mw(root, "package", "finish", SLUG)
+    assert (code, out) == (1, "error: finishing failed, and these files could not be put back: "
+                              "masterwork/canon/PRODUCT.md. Look at each one and put it back as it was, then run mw "
+                              "package status %s to see where the package stands.\n" % SLUG)
     assert_still_open(root)
 
 
@@ -388,7 +421,7 @@ def test_finish_refuses_a_drafted_removal_of_a_dangerous_artifact(approved_featu
     entries = canon.load_index(drafted)
     entry = canon.entry(entries, "SECURITY.md")
     entry.state, entry.reason = "not-applicable", "not needed"
-    canon.save_index(drafted, entries)
+    save_index(drafted, entries)
     before = files_under_masterwork(root)
     with pytest.raises(GuardError, match="SECURITY.md not applicable.*mw package amend"):
         finish.finish(root, SLUG)
@@ -457,12 +490,16 @@ def test_finish_names_every_changed_document_in_one_refusal(feature_pkg):
 
 
 def test_second_package_to_finish_is_stopped_by_the_first(initialized):
+    """Both are approved before either drafts: a drafted document counts as touched whole, so two drafts of one
+    document would stop the second approval. Drafted after approval, finishing still stops the second."""
     root = initialized
     _document(root, "PRODUCT.md")
     for slug, section in (("one", "goals"), ("two", "success")):
         _create(root, slug)
-        _declared_draft(root, slug=slug, section=section)
+        canonedit.declare_amendment(root, slug, "canon:PRODUCT.md#%s" % section)
         _approve_to_approved(root, slug)
+    for slug in ("one", "two"):
+        write_drafted_canon(root, slug, "PRODUCT.md", "# Drafted by %s\n" % slug)
     finish.finish(root, "one")
     _refused_as_changed(root, "PRODUCT.md", slug="two")
     assert (paths(root).canon / "PRODUCT.md").read_text(encoding="utf-8") == "# Drafted by one\n"
@@ -518,16 +555,33 @@ def test_a_redrafted_index_starts_from_the_current_one(feature_pkg):
     assert "A note of the user's." in index.read_text(encoding="utf-8")
 
 
-def test_a_stray_draft_over_a_file_of_the_users_says_to_remove_the_draft(feature_pkg):
+def test_finish_refuses_a_draft_added_after_approval_that_is_not_a_project_document(feature_pkg):
+    """A file under canon/ whose name is not a project document's cannot be a draft. Added after approval, it is
+    turned away at finishing, counted and never named, even when the project has a file of the same name."""
     root = feature_pkg
-    mine = _document(root, "NOTES.md", "mine\n")
-    write_drafted_canon(root, SLUG, "NOTES.md", "theirs\n")
+    name = "zzmarkerzz.md"
+    mine = _document(root, name, "mine\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "a file of the user's")
     _approve_to_approved(root)
+    write_drafted_canon(root, SLUG, name, "theirs\n")
     code, out = run_mw(root, "package", "finish", SLUG)
-    assert code == 2 and "masterwork/canon/NOTES.md is not a project document" in out, out
-    assert "remove .masterwork/packages/export-csv/canon/NOTES.md" in out and "mw canon baseline" not in out
+    assert (code, out) == (2, (
+        "refused: 1 problem in the drafts of package export-csv, so nothing was recorded.\n"
+        "draft problem: a file in .masterwork/packages/export-csv/canon/ is not a project document, so it cannot be a "
+        "draft\n"
+        "A project document draft is named for the document, such as PRODUCT.md. Move any other file into its Role's "
+        "own folder.\n"
+        "Ask the Role that owns each document to redo its draft without these problems, then run mw package finish "
+        "export-csv again.\n"))
+    assert "zzmarkerzz" not in out
     assert mine.read_text(encoding="utf-8") == "mine\n"
     assert_still_open(root)
+    write_drafted_canon(root, SLUG, "other-zzmarkerzz.md", "theirs\n")
+    with pytest.raises(GuardError) as exc:  # the drafts' own check counts them too, wherever it runs
+        drafts.take(root, SLUG, "mw package finish export-csv")
+    assert "draft problem: 2 files in .masterwork/packages/export-csv/canon/ are not project documents, so they " \
+           "cannot be drafts\n" in str(exc.value) and "zzmarkerzz" not in str(exc.value)
 
 
 # --- finishing never follows a symbolic link ---
@@ -614,9 +668,12 @@ def test_finish_refuses_a_workfile_folder_that_is_a_symlink(tmp_path, outside):
     _approve_to_approved(tmp_path)
     shutil.move(str(tmp_path / ".masterwork"), str(outside / "store"))  # the folder became a link after creation
     (tmp_path / ".masterwork").symlink_to(outside / "store", target_is_directory=True)
-    with pytest.raises(GuardError, match=r"^\.masterwork is a symbolic link.*replace it with a real file or folder"):
-        finish.finish(tmp_path, SLUG)
-    assert package.load(tmp_path, SLUG).state == "approved" and not (tmp_path / "masterwork").exists()
+    with pytest.raises(GuardError, match=r"^\.masterwork is a symbolic link.*Replace the link with a real folder, "
+                                         r"then run the same command again\.$"):
+        finish.finish(tmp_path, SLUG)  # the package's record is not even read through the link
+    assert package._parse((outside / "store" / "packages" / SLUG / "package.md").read_text(encoding="utf-8"),
+                          SLUG).state == "approved"
+    assert not (tmp_path / "masterwork").exists()
 
 
 def test_a_draft_changed_after_approval_is_what_finish_writes(approved_feature):
@@ -644,7 +701,7 @@ def test_abandon_archives_without_touching_git(initialized):
 def test_cli_abandon(feature_pkg):
     assert run_mw(feature_pkg, "package", "abandon", SLUG) == (0, "abandoned package export-csv\n")
     code, out = run_mw(feature_pkg, "package", "abandon", "nope")
-    assert (code, out) == (2, "refused: no open package named nope. There are no open packages.\n")
+    assert (code, out) == (2, "refused: no open package named nope. There are no open packages. /masterwork:new-feature starts one.\n")
 
 
 def test_finish_and_abandon_clear_the_current_package(initialized):

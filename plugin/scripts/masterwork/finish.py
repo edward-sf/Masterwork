@@ -4,14 +4,14 @@ Nothing here touches git. What finish writes is left in the working tree for the
 """
 from __future__ import annotations
 
+import os
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
 from . import (GuardError, MasterworkError, briefs, drafts, escalation, frontmatter, package, production, project,
-               state, yamlsub)
+               refs, state, yamlsub)
 
 _ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
 
@@ -28,17 +28,14 @@ def _refuse_changed(root: Path, m: package.Manifest, drafts: Iterable[Path]) -> 
     A draft with no recorded starting point may only create a document.
     """
     known, problems = package.document_names(), []
-    for name in (f.name for f in drafts):
+    # Only a project document's draft is compared: a file of any other name was refused before this, counted and
+    # never named (`drafts.strays`), so no name chosen by someone else reaches a refusal.
+    for name in (f.name for f in drafts if f.name in known):
         if package.document_sha256(root, name) == m.baselines.get(name):  # unrecorded means absent
             continue
-        if name in known:
-            problems.append("masterwork/canon/%s changed since this package's draft of it was started. Have its "
-                            "owning Role redo the draft on top of the current document, show the human, then run "
-                            "mw canon baseline %s %s" % (name, m.slug, name))
-        else:
-            problems.append("masterwork/canon/%s is not a project document, so a draft cannot replace it: remove "
-                            "%s, then ask to finish again"
-                            % (name, (package.dir_for(root, m.slug) / "canon" / name).relative_to(root).as_posix()))
+        problems.append("masterwork/canon/%s changed since this package's draft of it was started. Have its "
+                        "owning Role redo the draft on top of the current document, show the human, then run "
+                        "mw canon baseline %s %s" % (name, m.slug, name))
     if problems:
         raise GuardError("; ".join(problems))
 
@@ -56,9 +53,9 @@ def _existing_adrs(root: Path) -> Dict[int, Path]:
             if m:
                 n = int(m.group(1))
                 if n in found:
-                    raise GuardError("decisions %s and %s share the number %04d (parallel packages can "
-                                     "collide): renumber one of them, then ask to finish again"
-                                     % (found[n].name, f.name, n))
+                    raise GuardError("decisions %s and %s in masterwork/canon/decisions/ share the number %04d "
+                                     "(parallel packages can collide): renumber one of them, then ask to finish "
+                                     "again" % (found[n].name, f.name, n))
                 found[n] = f
     return found
 
@@ -110,7 +107,8 @@ def _plan_adrs(root: Path, m: package.Manifest, texts: Dict[str, bytes]) -> Dict
                          .replace("{{body}}", body.strip("\n")))
         for n in numbers:
             old = by_number[n]
-            old_meta, old_body = frontmatter.split(planned.get(old) or old.read_text(encoding="utf-8"), old.name)
+            old_meta, old_body = frontmatter.split(planned.get(old) or old.read_text(encoding="utf-8"),
+                                                   "masterwork/canon/decisions/%04d" % n)  # never the file's name
             old_meta["status"] = "superseded by %04d" % number
             planned[old] = frontmatter.join(old_meta, old_body)
         planned[target] = frontmatter.join(adr_meta, rendered_body)
@@ -124,17 +122,26 @@ def preflight(root: Path, m: package.Manifest, texts: Dict[str, bytes]) -> None:
     Run before the final approval, so a finish refused after the yes can only come from a change made after it."""
     removals = escalation.unapproved_removals(root, m)
     if removals:
-        raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
-                         "while a package is being shaped" % ("; ".join(removals), m.slug))
+        raise GuardError("%s. First run mw package amend %s --reason '<why>', because a disagreement can be "
+                         "opened only while a package is being shaped" % ("; ".join(removals), m.slug))
     _plan_adrs(root, m, texts)
     _refuse_changed(root, m, [package.dir_for(root, m.slug) / rel for rel in sorted(texts) if rel.startswith("canon/")])
 
 
+def _refuse_link(root: Path, path: Path) -> None:
+    link = project.symlink_on_path(root, path)
+    if link is not None:
+        raise project.refuse_unwritable(root, project.Unwritable("link", link))
+
+
 def _archive_dest(root: Path, slug: str) -> Path:
-    project.ensure_local(root)
+    """Where the package folder will move: the first name under .masterwork/archive/ with nothing there, not even
+    a link. Refuses a link on the package folder's path or the archive's. Makes nothing."""
+    _refuse_link(root, package.dir_for(root, slug))
     base = project.paths(root).archive
+    _refuse_link(root, base)
     dest, n = base / slug, 1
-    while dest.exists():
+    while os.path.lexists(str(dest)):
         n += 1
         dest = base / ("%s-%d" % (slug, n))
     return dest
@@ -143,24 +150,35 @@ def _archive_dest(root: Path, slug: str) -> Path:
 def _archive(root: Path, slug: str, final_state: str) -> Path:
     """Move the package folder to .masterwork/archive/ and set the archived copy's state.
 
-    On any failure the package folder is put back where it was.
+    Nothing is moved through a link, and nothing already in the archive is replaced. On any failure the package
+    folder is put back where it was.
     """
     source, dest = package.dir_for(root, slug), _archive_dest(root, slug)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(source), str(dest))
+    project.ensure_local(root)
+    try:
+        project.make_own_dir(root, dest.parent)
+    except project.Unwritable as exc:
+        raise project.refuse_unwritable(root, exc)
+    _refuse_link(root, dest)
+    if os.path.lexists(str(dest)):  # checked, then moved: two steps, not one
+        raise GuardError("%s already exists, so the package was not moved. Run the same command again."
+                         % dest.relative_to(root).as_posix())
+    os.rename(str(source), str(dest))
     f = dest / "package.md"
     original: Optional[bytes] = None
     try:
-        original = f.read_bytes()
+        original = project.read_bounded(root, f, package.MANIFEST_LIMIT)
         meta, body = frontmatter.split(original.decode("utf-8"), "package.md")
         meta["state"] = final_state
-        f.write_text(frontmatter.join(meta, body), encoding="utf-8")
-    except BaseException:
+        project.write_own(root, f, frontmatter.join(meta, body).encode("utf-8"))
+    except BaseException as exc:
         try:
             if original is not None:
-                f.write_bytes(original)
+                project.write_own(root, f, original)
         finally:
-            shutil.move(str(dest), str(source))
+            os.rename(str(dest), str(source))
+        if isinstance(exc, project.Unwritable):
+            raise project.refuse_unwritable(root, exc) from None
         raise
     return dest
 
@@ -187,15 +205,22 @@ def finish(root: Path, slug: str) -> Result:
     """
     m = package.load(root, slug)
     if m.state not in ("approved", "in-production"):
-        raise GuardError("package %s is %s: only an approved package can be finished" % (slug, m.state))
+        raise GuardError("package %s is %s, and only an approved package can be finished. mw package status %s "
+                         "shows where it stands." % (slug, m.state, slug))
     state.assert_spec_frozen(root, m)
     project.refuse_symlinks(root, [package.dir_for(root, slug)])  # before the plan is read: nothing through a link
+    _archive_dest(root, slug)  # and the archive it will move into, before anything is written
     # Whether the package has a plan is what approval recorded, never whether the file exists now.
     state.assert_plan_frozen(root, m)
     production.before_finish(root, m)  # a plan must have been run to its final approval, on unchanged files
     open_esc = [e.id for e in m.escalations if e.status == "open"]
     if open_esc:
-        raise GuardError("open escalation %s must be settled before finishing" % ", ".join(open_esc))
+        raise GuardError("%s still open, so package %s cannot be finished. mw package status %s shows %s."
+                         % (package.still_open(open_esc), slug, slug, "it" if len(open_esc) == 1 else "them"))
+    again = "mw package finish %s" % slug
+    stray = drafts.stray_problem(root, slug)  # before any link check, which would name a file it finds
+    if stray:
+        raise drafts.refusal(slug, [stray], again)
     p = project.paths(root)
     pdir = package.dir_for(root, slug)
     canon_drafts = sorted((pdir / "canon").glob("*.md"))
@@ -203,9 +228,9 @@ def finish(root: Path, slug: str) -> Result:
                                    *sorted((pdir / "adrs").glob("*.md"))])
     removals = escalation.unapproved_removals(root, m)
     if removals:
-        raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
-                         "while a package is being shaped" % ("; ".join(removals), slug))
-    texts = drafts.take(root, slug, "mw package finish %s" % slug)  # each draft read once, and checked
+        raise GuardError("%s. First run mw package amend %s --reason '<why>', because a disagreement can be "
+                         "opened only while a package is being shaped" % ("; ".join(removals), slug))
+    texts = drafts.take(root, slug, again)  # each draft read once, and checked
     production.drafts_as_approved(root, m, texts)  # after a run, exactly the drafts the final approval covered
     adr_texts = _plan_adrs(root, m, texts)  # validates every draft before anything is written
     first = bool(canon_drafts or adr_texts) and not project.is_initialized(root)
@@ -237,9 +262,10 @@ def finish(root: Path, slug: str) -> Result:
         archive = _archive(root, slug, "finished")
     except BaseException as exc:
         failed = _put_back(root, before)
-        if failed:
-            raise MasterworkError("finishing failed (%s), and these files could not be put back: %s"
-                                  % (exc, ", ".join(failed))) from exc
+        if failed:  # the paths only: the exception's own text can hold a full path or text from a file
+            raise MasterworkError("finishing failed, and these files could not be put back: %s. Look at each one "
+                                  "and put it back as it was, then run mw package status %s to see where the "
+                                  "package stands." % (", ".join(refs.one_line(f) for f in failed), slug)) from exc
         raise
     package.clear_current(root, slug)
     return Result(list(before), archive)
@@ -248,6 +274,7 @@ def finish(root: Path, slug: str) -> Result:
 def abandon(root: Path, slug: str) -> Optional[str]:
     """Archive the package. Returns a warning to show, if any."""
     m = package.load(root, slug)
+    _archive_dest(root, slug)  # no link on the package folder's path or the archive's, before anything moves
     # Resolve the brief before the package moves: a missing brief must not turn a completed abandon
     # into a refusal.
     brief_found = bool(m.brief) and any(b.id == m.brief for b in briefs.list_all(root))

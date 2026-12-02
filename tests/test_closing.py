@@ -673,3 +673,73 @@ def test_an_email_address_added_after_the_integration_is_refused_at_the_summary(
     draft(at_gate, "canon/PRODUCT.md", "# Product\nWrite to someone%smail.zz.\n" % "@")
     out = refused(at_gate, "production", "summary", SLUG)
     assert "mail.zz" not in out and "someone" not in out
+
+
+# --- the name in git's settings: read once per command, and only by the draft checks ---
+
+def test_the_name_is_read_once_per_command_and_only_by_the_draft_checks(started, monkeypatch):
+    import hashlib
+
+    from conftest import run_mw
+    from masterwork import gitops, hooks
+
+    name = "Quill Zzmarkerzz"  # made up, with a marker in it
+    monkeypatch.setenv("GIT_AUTHOR_NAME", name)
+    real, calls = gitops.run, []
+
+    def spy(root, *args):
+        calls.append(args)
+        return real(root, *args)
+
+    monkeypatch.setattr(gitops, "run", spy)
+    outputs = []
+
+    def reads(do):
+        calls.clear()
+        outputs.append(do())
+        return sum(1 for args in calls if args[0] == "var")
+
+    built(started)
+    closing(started, "package-review", "pass")
+    draft(started, "canon/PRODUCT.md", "# Product\n")
+    draft(started, "adrs/01-use-csv.md", ADR)
+    assert [args for args in calls if args[0] == "var"] == []  # no draft check yet, no name read
+    assert reads(lambda: dispatch(started)[0]) == 1  # the Integrator's dispatch
+    since = since_of(outputs[-1])
+    art(started, "package", "integration", step_of(started, "package"))
+    assert reads(lambda: ok(started, "production", "pass", SLUG, "package", "integration", "--since", since)) == 1
+    assert reads(lambda: dispatch(started)[0]) == 0  # the quick screen's dispatch: the drafts' hashes only
+    since = since_of(outputs[-1])
+    art(started, "package", "security-screen", step_of(started, "package"), extra="screen: clear\n")
+    assert reads(lambda: ok(started, "production", "pass", SLUG, "package", "security-screen", "--since",
+                            since)) == 0
+    assert reads(lambda: ok(started, "production", "status", SLUG)) == 0
+    assert reads(lambda: summary(started)[0]) == 1
+    since = since_of(outputs[-1])
+    assert reads(lambda: ok(started, "production", "answer", SLUG, "package", "human-approval", "approve", "--note",
+                            "Asked; the human said yes.", "--since", since)) == 1
+    assert reads(lambda: run_mw(started, "package", "status", SLUG)[1]) == 0
+    assert reads(lambda: run_mw(started, "migrate", "check")[1]) == 0
+    assert reads(lambda: str(hooks.on_session_start({"hook_event_name": "SessionStart", "cwd": str(started)}))) == 0
+    assert reads(lambda: ok(started, "package", "finish", SLUG)) == 1
+    assert all(args == ("var", "GIT_AUTHOR_IDENT") for args in calls if args[0] == "var")
+    secret = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    written = b"".join(f.read_bytes() for f in started.rglob("*") if f.is_file() and not f.is_symlink()
+                       and ".git" not in f.relative_to(started).parts)
+    for part in (name, "Zzmarkerzz", secret):
+        assert part not in "".join(outputs) and part.encode("utf-8") not in written
+
+
+def test_a_draft_that_cannot_be_read_after_the_integration_is_still_refused(at_gate, tmp_path_factory):
+    # The final checks compare the drafts' hashes without re-running the content checks; a draft that cannot be
+    # read at all is still refused by what reading found.
+    outside = tmp_path_factory.mktemp("outside") / "PRODUCT.md"
+    outside.write_text("# Product\n", encoding="utf-8")
+    f = package.dir_for(at_gate, SLUG) / "canon" / "PRODUCT.md"
+    f.unlink()
+    f.symlink_to(outside)
+    assert refused(at_gate, "production", "summary", SLUG) == (
+        "1 problem in the drafts of package export-csv, so nothing was recorded.\n"
+        "draft problem: PRODUCT.md is a symbolic link or not a regular file\n"
+        "Ask the Role that owns each document to redo its draft without these problems, then run mw production "
+        "summary export-csv again.")

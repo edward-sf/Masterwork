@@ -123,3 +123,157 @@ def test_scaffold_twice_refused(git_repo):
 def test_usage_error_exit_1(git_repo):
     code, out = run_mw(git_repo, "bogus")
     assert code == 1 and "usage" in out
+
+
+# --- the write helpers: nothing under the project is written, made or removed through a link ---
+
+MARKER = "zzoutsidezz\n"
+
+
+@pytest.fixture
+def outside(tmp_path_factory):
+    """A folder outside the project, holding one file with a marker."""
+    d = tmp_path_factory.mktemp("outside")
+    (d / "held.md").write_text(MARKER, encoding="utf-8")
+    return d
+
+
+def _held(folder):
+    return sorted((f.relative_to(folder).as_posix(), f.read_bytes() if f.is_file() else None)
+                  for f in folder.rglob("*"))
+
+
+def test_create_own_writes_a_new_file_and_never_replaces_one(tmp_path):
+    target = tmp_path / ".masterwork" / "new.md"
+    target.parent.mkdir()
+    project.create_own(tmp_path, target, b"first\n")
+    assert target.read_bytes() == b"first\n"
+    with pytest.raises(project.Unwritable) as caught:
+        project.create_own(tmp_path, target, b"second\n")
+    assert (caught.value.reason, caught.value.path) == ("exists", target)
+    assert target.read_bytes() == b"first\n"
+
+
+@pytest.mark.parametrize("linked", [".masterwork", ".masterwork/briefs", ".masterwork/briefs/new.md"])
+def test_create_own_refuses_a_link_at_any_part(tmp_path, outside, linked):
+    target = tmp_path / ".masterwork" / "briefs" / "new.md"
+    link = tmp_path / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if linked.endswith(".md"):
+        link.symlink_to(outside / "held.md")
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    (outside / "briefs").mkdir(exist_ok=True)
+    before = _held(outside)
+    with pytest.raises(project.Unwritable) as caught:
+        project.create_own(tmp_path, target, b"x\n")
+    assert (caught.value.reason, caught.value.path) == ("link", link)
+    assert _held(outside) == before
+
+
+def test_create_own_refuses_a_dangling_link_and_makes_nothing_where_it_points(tmp_path, outside):
+    target = tmp_path / ".masterwork" / "new.md"
+    target.parent.mkdir()
+    target.symlink_to(outside / "made.md")
+    with pytest.raises(project.Unwritable) as caught:
+        project.create_own(tmp_path, target, b"x\n")
+    assert caught.value.reason == "link" and not (outside / "made.md").exists()
+
+
+def test_create_own_never_opens_a_fifo(tmp_path):
+    import os
+
+    target = tmp_path / ".masterwork" / "new.md"
+    target.parent.mkdir()
+    os.mkfifo(str(target))  # opening it to write would block until a reader came
+    with pytest.raises(project.Unwritable) as caught:
+        project.create_own(tmp_path, target, b"x\n")
+    assert caught.value.reason == "exists"
+
+
+def test_make_own_dir_makes_each_missing_part(tmp_path):
+    folder = tmp_path / ".masterwork" / "briefs" / "explorations"
+    project.make_own_dir(tmp_path, folder)
+    assert folder.is_dir() and not folder.is_symlink()
+    project.make_own_dir(tmp_path, folder)  # a folder already there is fine
+    assert folder.is_dir()
+
+
+@pytest.mark.parametrize("linked", [".masterwork", ".masterwork/briefs", ".masterwork/briefs/explorations"])
+@pytest.mark.parametrize("dangling", [False, True], ids=["to-a-folder", "dangling"])
+def test_make_own_dir_refuses_a_link_at_any_part(tmp_path, outside, linked, dangling):
+    link = tmp_path / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside / "gone" if dangling else outside, target_is_directory=True)
+    before = _held(outside)
+    with pytest.raises(project.Unwritable) as caught:
+        project.make_own_dir(tmp_path, tmp_path / ".masterwork" / "briefs" / "explorations")
+    assert (caught.value.reason, caught.value.path) == ("link", link)
+    assert _held(outside) == before and not (outside / "gone").exists()
+
+
+@pytest.mark.parametrize("kind", ["file", "fifo"])
+def test_make_own_dir_refuses_a_part_that_is_not_a_folder(tmp_path, kind):
+    import os
+
+    part = tmp_path / ".masterwork"
+    if kind == "fifo":
+        os.mkfifo(str(part))
+    else:
+        part.write_text("a file\n", encoding="utf-8")
+    with pytest.raises(project.Unwritable) as caught:
+        project.make_own_dir(tmp_path, part / "briefs")
+    assert (caught.value.reason, caught.value.path) == ("not-folder", part)
+
+
+def test_remove_own_removes_only_a_regular_file_with_no_link_on_its_path(tmp_path, outside):
+    import os
+
+    local = tmp_path / ".masterwork"
+    local.mkdir()
+    pointer = local / "current"
+    pointer.write_text("x\n", encoding="utf-8")
+    assert project.remove_own(tmp_path, pointer) is True and not os.path.lexists(str(pointer))
+    assert project.remove_own(tmp_path, pointer) is False  # nothing there
+    pointer.symlink_to(outside / "held.md")
+    assert project.remove_own(tmp_path, pointer) is False and pointer.is_symlink()
+    pointer.unlink()
+    os.mkfifo(str(pointer))
+    assert project.remove_own(tmp_path, pointer) is False and os.path.lexists(str(pointer))
+    pointer.unlink()
+    local.rmdir()
+    local.symlink_to(outside, target_is_directory=True)
+    (outside / "current").write_text("x\n", encoding="utf-8")
+    assert project.remove_own(tmp_path, pointer) is False
+    assert (outside / "current").read_text(encoding="utf-8") == "x\n"
+
+
+@pytest.mark.parametrize("reason,part,again,undone,said", [
+    ("link", ".masterwork/briefs", None, None,
+     ".masterwork/briefs is a symbolic link, or sits under one. Masterwork writes only real files inside the "
+     "project. Replace it with a real file or folder, then run the same command again."),
+    ("link", ".masterwork/packages/demo/card.md", "mw production start demo", "production was not started",
+     ".masterwork/packages/demo/card.md is a symbolic link, or sits under one. Masterwork writes only real files "
+     "inside the project. Replace it with a real file or folder, then run mw production start demo again."),
+    ("link", ".masterwork", None, None,
+     ".masterwork is a symbolic link: Masterwork keeps its working files in a real folder at the top of the "
+     "project. Replace the link with a real folder, then run the same command again."),
+    ("not-regular", ".masterwork/current", None, None,
+     ".masterwork/current is not a regular file. Replace it with a text file, then run the same command again."),
+    ("not-folder", ".masterwork/briefs", None, None,
+     ".masterwork/briefs is not a folder. Replace it with a folder, then run the same command again."),
+    ("exists", ".masterwork/briefs/B-0001-x.md", None, None,
+     ".masterwork/briefs/B-0001-x.md already exists, so it was not replaced. Move it aside, then run the same "
+     "command again."),
+    ("failed", ".masterwork/current", None, None,
+     "mw could not write .masterwork/current. Check that the folder can be written to, then run the same command "
+     "again."),
+    ("failed", ".masterwork/current", "mw production note demo api", "no note was added",
+     "mw could not write .masterwork/current, so no note was added. Check that the folder can be written to, then "
+     "run mw production note demo api again."),
+])
+def test_refuse_unwritable_names_the_part_relative_to_the_project(tmp_path, reason, part, again, undone, said):
+    exc = project.Unwritable(reason, tmp_path / part)
+    refusal = project.refuse_unwritable(tmp_path, exc, again, undone)
+    assert isinstance(refusal, GuardError) and str(refusal) == said
+    assert str(tmp_path) not in str(refusal)

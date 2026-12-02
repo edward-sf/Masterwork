@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import card, cards
+from conftest import card, cards, run_mw
 from masterwork import GuardError, MasterworkError, package, plan, project, refs
 
 SLUG = "export-csv"
@@ -262,22 +262,27 @@ def test_a_cycle_cannot_be_written(feature_pkg):
     assert "task a depends on b, which is not listed before it" in msg
 
 
-def test_a_header_that_cannot_be_parsed_is_an_error_naming_only_the_line(feature_pkg):
+def test_a_header_that_cannot_be_parsed_is_refused_naming_only_the_line(feature_pkg):
+    """The person or the Planner wrote the plan and can fix it, so a header that cannot be read is a refusal
+    (exit 2) like every other plan problem, and only its line number is named, never the parser's text."""
     write_plan(feature_pkg, "---\nschema_version: 1\ntasks: {%s: 1}\n---\n" % MARKER)
-    with pytest.raises(MasterworkError) as exc:
+    with pytest.raises(GuardError) as exc:
         plan.load(feature_pkg, SLUG)
-    assert not isinstance(exc.value, GuardError)
-    assert str(exc.value) == (".masterwork/packages/export-csv/production-plan.md: line 3 could not be read. "
-                              "Fix that line, then run the command again.")
+    assert str(exc.value) == (".masterwork/packages/export-csv/production-plan.md: line 3 of the header could not be "
+                              "read. Fix that line, then run the command again.")
+    assert plan.examine(feature_pkg, SLUG).problems == ["line 3 of the header could not be read; fix that line"]
 
 
-def test_a_plan_that_is_not_utf8_is_an_error(feature_pkg):
+def test_a_plan_that_is_not_utf8_is_refused(feature_pkg):
     (package.dir_for(feature_pkg, SLUG) / "production-plan.md").write_bytes(b"---\n\xff\xfe\n---\n")
-    with pytest.raises(MasterworkError) as exc:
-        plan.load(feature_pkg, SLUG)
-    assert not isinstance(exc.value, GuardError)
-    assert str(exc.value) == (".masterwork/packages/export-csv/production-plan.md is not valid UTF-8 text. "
-                              "Save it as plain text, then run the command again.")
+    for call in (plan.load, plan.sha256):
+        with pytest.raises(GuardError) as exc:
+            call(feature_pkg, SLUG)
+        assert str(exc.value) == (".masterwork/packages/export-csv/production-plan.md is not valid UTF-8 text. "
+                                  "Save it as plain text, then run the command again.")
+    code, out = run_mw(feature_pkg, "screening", "plan-read", SLUG, "clear", "read")
+    assert (code, out) == (2, "refused: .masterwork/packages/export-csv/production-plan.md is not valid UTF-8 text. "
+                              "Save it as plain text, then run the command again.\n")
 
 
 def test_a_plan_behind_a_link_is_refused_and_never_read(feature_pkg, tmp_path_factory):

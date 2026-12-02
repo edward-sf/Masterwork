@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,27 @@ def git_state(root: Path):
             git(root, "diff", "--cached", "--name-only"))
 
 
+GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL",
+                "GIT_CONFIG_PARAMETERS")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_real_git_identity(tmp_path_factory):
+    """No test sees the git settings or identity of whoever runs the suite: no system settings, an empty global
+    settings file, and git never builds a name from the computer account. A test that wants a name sets a made-up
+    one, through git's environment or a scratch repository's own settings (`git_repo` has `Test User`)."""
+    empty = tmp_path_factory.mktemp("git-settings") / "gitconfig"
+    empty.write_text("", encoding="utf-8")
+    saved = dict(os.environ)
+    for name in GIT_IDENTITY:
+        os.environ.pop(name, None)
+    os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_COUNT="1",
+                      GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true")
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
+
+
 @pytest.fixture
 def git_repo(tmp_path: Path) -> Path:
     """A git repo on branch `main` with an identity set and one initial commit."""
@@ -31,8 +54,28 @@ def git_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _gated(char: str) -> bool:
+    """Whether `mw` may never print this character as it is: every control character but the line feed (tab
+    included), every format, private-use and surrogate character, the line and paragraph separators and the
+    variation selectors. Written here apart from the plugin's own rule, so the two check each other."""
+    if char == "\n":
+        return False
+    code = ord(char)
+    if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+        return True
+    return unicodedata.category(char) in ("Cc", "Cf", "Co", "Cs", "Zl", "Zp")
+
+
+def gate_problems(out: str):
+    """The characters in an output that the output gate should have replaced, each once, in order."""
+    return sorted({char for char in out if _gated(char)}, key=out.index)
+
+
 def run_mw(root: Path, *args: str):
-    """Run the mw CLI in-process from `root`; returns (exit_code, stdout_text)."""
+    """Run the mw CLI in-process from `root`; returns (exit_code, stdout_text).
+
+    Every output in the suite is held to the output contract: no character the gate replaces, and a message at
+    exit 1 starts `error:` or `usage:` (`mw migrate check`'s own lines are the one exception)."""
     import io
     import sys
 
@@ -44,7 +87,11 @@ def run_mw(root: Path, *args: str):
         code = cli.main(list(args), cwd=root)
     finally:
         sys.stdout = old
-    return code, buf.getvalue()
+    out = buf.getvalue()
+    assert not gate_problems(out), (args, gate_problems(out), out)
+    if code == 1 and tuple(args[:2]) != ("migrate", "check"):
+        assert out.startswith(("error: ", "usage: ")), (args, out)
+    return code, out
 
 
 @pytest.fixture
@@ -75,3 +122,10 @@ def card(task_id: str, needs=("`package:spec.md` what was agreed",), touches=("`
 def cards(*task_ids: str) -> str:
     """One card for each task id, in the order given."""
     return "\n".join(card(task_id) for task_id in task_ids)
+
+
+def save_index(path: Path, entries) -> None:
+    """Write an index's entries back into it by hand, as a file tool would: `mw` itself writes no index this way."""
+    from masterwork import canon
+
+    path.write_text(canon.render_index(path.read_text(encoding="utf-8"), entries), encoding="utf-8")

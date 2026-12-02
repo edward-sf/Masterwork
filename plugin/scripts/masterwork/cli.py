@@ -2,12 +2,57 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, hooks,
-               migrate, package, production, project, screening, state)
+from . import (GitError, GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, hooks,
+               migrate, package, production, project, refs, screening, state, yamlsub)
+
+# The fixed lines for each way a command can stop. None holds text from an exception, a file, git or the words given.
+PARSER_ERROR = "error: the command line was not understood. Check the usage line above, or run %s --help."
+PARSE_ERROR = "error: %s: line %d could not be read. Fix that line, then run the same command again."
+GIT_ERROR = ("error: git could not be read here. Check that this folder is a working git repository, or work outside "
+             "git.")
+UNEXPECTED = ("error: Masterwork stopped on an unexpected problem (%s) and shows nothing from your files. Run mw "
+              "package status to see where your work stands. If it happens again, update the plugin.")
+MIGRATE_STOPPED = ("could not check the schema: Masterwork stopped on an unexpected problem and shows nothing from "
+                   "your files. Run mw migrate check again, and if it stops again, update the plugin.")
+_PLAIN = re.compile(r"[\x20-\x7e\n]*")
+
+
+class UsageError(MasterworkError):
+    """A command was given the wrong number of words. Its text is that command's usage line, printed as it is."""
+
+
+class _Gate:
+    """Standard output for the length of one command. Every character `refs.hidden` names is written as its code
+    point, so no output holds a control code, whatever a record, a file name or an argument holds."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, text: str) -> int:
+        if _PLAIN.fullmatch(text) is None:
+            text = "".join(refs.shown_character(c) if refs.hidden(c) else c for c in text)
+        return self._stream.write(text)
+
+    def flush(self) -> None:
+        self._stream.flush()
+
+    def __getattr__(self, name: str):
+        return getattr(self._stream, name)
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse, except that a mistake on the command line prints the usage line and one fixed line. argparse's own
+    message can repeat the words given, so it is never printed."""
+
+    def error(self, message: str):  # noqa: ARG002 - the message is dropped on purpose
+        self.print_usage(sys.stdout)
+        print(PARSER_ERROR % self.prog)
+        sys.exit(2)
 
 REOPEN_HELP = ("comma-separated task ids to redo, or package to redo only the documents and decision records "
                "(final checks only)")
@@ -17,7 +62,7 @@ SET_ASIDE_HELP = ("set-aside [<package>]: move production-plan.md into the packa
                   "so the package has no plan. Allowed only while the package is being shaped; to do it for\n"
                   "an agreed package, amend it first with mw package amend. Nothing is deleted.")
 PLAN_READ_HELP = (
-    "plan-read [<package>] <clear|flagged|reviewed> <note>\n"
+    "plan-read [<package>] <clear, flagged or reviewed> <note>\n"
     "Records the Security Engineer's read of the production plan. mw works out the plan's hash itself.\n"
     "reviewed is allowed only after flagged, for the same plan.\n"
     "Changing the plan, or amending the package, means the read no longer counts.\n"
@@ -64,7 +109,7 @@ RUN_NOTE_HELP = (
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="mw", description="Masterwork project tool")
+    parser = _Parser(prog="mw", description="Masterwork project tool")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     sub.required = True
     mig = sub.add_parser("migrate", help="schema versioning")
@@ -84,7 +129,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _named(pkg_sub.add_parser("status", help="describe a package, or list them all"))
     pkg_sub.add_parser("list", help="list the open packages, marking the current one")
     _named(pkg_sub.add_parser("resume", help="make a package the current one"))
-    esc = sub.add_parser("escalation", help="escalations")
+    esc = sub.add_parser("escalation", help="disagreements between Roles")
     esc_sub = esc.add_subparsers(dest="action", metavar="<action>")
     esc_sub.required = True
     eopen = esc_sub.add_parser("open", help="open an escalation and print its card")
@@ -100,7 +145,7 @@ def _build_parser() -> argparse.ArgumentParser:
     eres = esc_sub.add_parser("resolve", help="record the human's answer to a user-facing or dangerous escalation")
     _named(eres, "E-id")
     eres.add_argument("--decision", required=True)
-    _named(esc_sub.add_parser("paused-roles", help="list the Roles paused by open escalations"))
+    _named(esc_sub.add_parser("paused-roles", help="list the Roles paused by open disagreements"))
     _named(pkg_sub.add_parser("advance", help="move a package to its next state"), "state")
     amd = pkg_sub.add_parser("amend", help="return an approved package to shaping")
     _named(amd)
@@ -124,7 +169,7 @@ def _build_parser() -> argparse.ArgumentParser:
     exp_sub.required = True
     erec = exp_sub.add_parser("record", help="record the ideas explored in a session and their verdicts")
     erec.add_argument("--idea", action="append", default=[], help='"title::verdict" (repeatable)')
-    scr = sub.add_parser("screening", help="dangerous-class screening")
+    scr = sub.add_parser("screening", help="security and privacy screening")
     scr_sub = scr.add_subparsers(dest="action", metavar="<action>")
     scr_sub.required = True
     srec = scr_sub.add_parser("record", help="record a screening outcome")
@@ -140,14 +185,14 @@ def _build_parser() -> argparse.ArgumentParser:
     onb_sub = onb.add_subparsers(dest="action", metavar="<action>")
     onb_sub.required = True
     onb_sub.add_parser("mark-toured", help="record that this user has taken the tour")
-    cn = sub.add_parser("canon", help="canonical artifacts")
+    cn = sub.add_parser("canon", help="project documents")
     cn_sub = cn.add_subparsers(dest="action", metavar="<action>")
     cn_sub.required = True
-    sset = cn_sub.add_parser("set-state", help="set an artifact state in the package's drafted index")
+    sset = cn_sub.add_parser("set-state", help="set a project document's state in the package's drafted index")
     _named(sset, "file", "state")
     sset.add_argument("--reason")
     sset.add_argument("--escalation")
-    amend = cn_sub.add_parser("amend", help="declare a canonical section this package amends")
+    amend = cn_sub.add_parser("amend", help="declare a section of a project document this package changes")
     _named(amend, "ref")
     base = cn_sub.add_parser("baseline", help="record a document as it is now as the draft's starting point")
     _named(base, "file")
@@ -196,10 +241,18 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _spoken(word: str) -> str:
+    """A choice of words as the help says it, with no bar: `clear|flagged|reviewed` is `clear, flagged or reviewed`."""
+    choices = word.split("|")
+    return choices[0] if len(choices) == 1 else "%s or %s" % (", ".join(choices[:-1]), choices[-1])
+
+
 def _named(parser: argparse.ArgumentParser, *rest: str) -> None:
-    """Give a command an optional package name, followed by the words `rest`."""
+    """Give a command an optional package name, followed by the words `rest`. The usage line keeps argparse's
+    `a|b` form; the help says the choice in words."""
     shape = " ".join(["[<package>]", *("<%s>" % word for word in rest)])
-    parser.add_argument("words", nargs="*", default=[], metavar="word", help=shape)
+    spoken = " ".join(["[<package>]", *("<%s>" % _spoken(word) for word in rest)])
+    parser.add_argument("words", nargs="*", default=[], metavar="word", help=spoken)
     parser.set_defaults(arity=len(rest), usage_line="%s %s" % (parser.prog, shape))
 
 
@@ -216,7 +269,7 @@ def _words(args: argparse.Namespace) -> Tuple[Optional[str], List[str]]:
     try:
         return _name_and(args.words, args.arity)
     except ValueError:
-        raise MasterworkError("usage: %s (with that command's options)" % args.usage_line)
+        raise UsageError("usage: %s (with that command's options)" % args.usage_line)
 
 
 def _target(args: argparse.Namespace, root: Path) -> Tuple[str, List[str]]:
@@ -241,14 +294,9 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
         marker.write_text("", encoding="utf-8")
         print("marked this user as toured")
         return 0
+    if args.command == "migrate":
+        return _migrate_check(cwd)
     root = project.find_root(cwd)
-    if args.command == "migrate" and args.action == "check":
-        problems = migrate.check(root)
-        if problems:
-            print("\n".join(problems))
-            return 1
-        print("schema ok")
-        return 0
     if args.command == "package":
         return _package(args, root)
     if args.command == "escalation":
@@ -264,6 +312,21 @@ def _dispatch(args: argparse.Namespace, cwd: Path) -> int:
     if args.command == "production":
         return _production(args, root)
     return 1
+
+
+def _migrate_check(cwd: Path) -> int:
+    """`mw migrate check`: the problems found, one to a line, or one fixed line if the check itself stops. The
+    session runs it when the session-start notice says to, so nothing from an exception is printed, not its type."""
+    try:
+        problems = migrate.check(project.find_root(cwd))
+    except Exception:  # noqa: BLE001 - every failure, a refusal included, is the one fixed line
+        print(MIGRATE_STOPPED)
+        return 1
+    if problems:
+        print("\n".join(problems))
+        return 1
+    print("schema ok")
+    return 0
 
 
 def _production(args: argparse.Namespace, root: Path) -> int:
@@ -299,13 +362,13 @@ def _brief(args: argparse.Namespace, root: Path) -> int:
         print("created %s: %s" % (b.id, b.path.relative_to(root)))
     elif args.action == "status":
         b = briefs.set_status(root, args.id, args.status, package=args.package, reason=args.reason)
-        print("%s: %s" % (b.id, b.status))
+        print("%s: %s" % (refs.one_line(b.id), refs.one_line(b.status)))
     else:
         found = briefs.list_all(root)
         if not found:
             print("no briefs")
         for b in found:
-            print("%s  %s  %s" % (b.id, b.status, b.title))
+            print("%s  %s  %s" % (refs.one_line(b.id), refs.one_line(b.status), refs.one_line(b.title)))
     return 0
 
 
@@ -351,7 +414,7 @@ def _canon(args: argparse.Namespace, root: Path) -> int:
     else:
         (ref,) = words
         canonedit.declare_amendment(root, slug, ref)
-        print("amends %s" % ref)
+        print("amends %s" % refs.one_line(ref))
     return 0
 
 
@@ -364,13 +427,16 @@ def _escalation(args: argparse.Namespace, root: Path) -> int:
         print(escalation.render_card(root, slug, esc.id))
     elif args.action == "settle":
         esc = escalation.settle_internal(root, slug, words[0], args.owner_role, args.decision)
-        print("settled %s: %s" % (esc.id, esc.resolution))
+        print("settled %s: %s" % (esc.id, refs.one_line(esc.resolution)))
     elif args.action == "resolve":
         esc = escalation.resolve(root, slug, words[0], args.decision)
-        print("resolved %s: %s" % (esc.id, esc.resolution))
+        print("resolved %s: %s" % (esc.id, refs.one_line(esc.resolution)))
     else:
         paused = escalation.paused_roles(root, slug)
-        print("all roles (dangerous escalation open)" if paused == "*" else "\n".join(paused))
+        if paused == "*":
+            print("all Roles are paused (a dangerous disagreement is open)")
+        else:
+            print("\n".join(paused) if paused else "no Roles are paused")
     return 0
 
 
@@ -388,7 +454,8 @@ def _package(args: argparse.Namespace, root: Path) -> int:
     if args.action == "create":
         slug = args.slug_opt if args.slug_opt is not None else args.slug
         if slug is None:
-            raise GuardError("a package name is required")
+            raise GuardError("a package name is required. Name it after create: mw package create <name> --kind "
+                             "<kind> --title '<title>'")
         m = package.create(root, slug, args.title, args.kind, owner=args.owner, brief=args.brief)
         print("created package %s" % m.slug)
         return 0
@@ -396,14 +463,16 @@ def _package(args: argparse.Namespace, root: Path) -> int:
         print(package.listing(root))
         return 0
     if args.action == "status":
-        name, _ = _words(args)  # with no name and no current package, list them all
+        name, _ = _words(args)
         slug = package.current(root) if name is None else package.resolve(root, name)
+        if slug is None:  # with no name and no current package, what `mw package list` prints
+            print(package.listing(root))
+            return 0
         print(package.describe(root, slug))
-        if slug is not None:  # more lines, only for a package that has a plan or is in production
-            m = package.load(root, slug)
-            for line in (screening.plan_read_line(root, m), production.status_line(root, m)):
-                if line is not None:
-                    print(line)
+        m = package.load(root, slug)  # more lines, only for a package that has a plan or is in production
+        for line in (screening.plan_read_line(root, m), production.status_line(root, m)):
+            if line is not None:
+                print(line)
         return 0
     slug, words = _target(args, root)
     if args.action == "advance":
@@ -440,23 +509,38 @@ def _package(args: argparse.Namespace, root: Path) -> int:
 
 
 def main(argv: List[str], cwd: Optional[Path] = None) -> int:
+    """Run one command. Everything goes to standard output through the gate, and nothing to standard error."""
+    real_out, real_err = sys.stdout, sys.stderr
+    sys.stdout = sys.stderr = _Gate(real_out)
+    try:
+        return _main(argv, cwd)
+    finally:
+        sys.stdout, sys.stderr = real_out, real_err
+
+
+def _main(argv: List[str], cwd: Optional[Path]) -> int:
     parser = _build_parser()
-    real_stderr = sys.stderr
-    sys.stderr = sys.stdout  # argparse writes usage errors to stderr; the contract is stdout
     try:
         args = parser.parse_args(_slug_args(list(argv)))
     except SystemExit as exc:
         return 0 if exc.code in (0, None) else 1
-    finally:
-        sys.stderr = real_stderr
     try:
         return _dispatch(args, cwd if cwd is not None else Path.cwd())
     except GuardError as exc:
         print("refused: %s" % exc)
         return 2
-    except MasterworkError as exc:
+    except UsageError as exc:
         print(str(exc))
         return 1
-    except Exception as exc:  # no tracebacks reach the user
-        print("error: %s: %s" % (type(exc).__name__, exc))
+    except yamlsub.YamlSubsetError as exc:  # the parser's own message can quote the file: its label and line only
+        print(PARSE_ERROR % (exc.source, exc.line) if exc.line > 0 else UNEXPECTED % type(exc).__name__)
+        return 1
+    except GitError:  # git's own text is never printed
+        print(GIT_ERROR)
+        return 1
+    except MasterworkError as exc:
+        print("error: %s" % exc)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - no traceback and no exception text reaches the output
+        print(UNEXPECTED % type(exc).__name__)
         return 1

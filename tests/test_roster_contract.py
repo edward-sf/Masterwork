@@ -203,6 +203,27 @@ def test_preamble_asks_the_human_in_plain_words():
     assert "Write every question for the human in everyday words" in _section(PREAMBLE, "Return message")
 
 
+def test_preamble_writes_for_the_human_in_plain_text():
+    """B-0011, R11: what every Role writes for the human, after the return message and before the review report."""
+    section = _section(PREAMBLE, "Writing for the human")
+    assert section.strip() == (
+        "What you write for the human may be read by a screen reader or a braille display, or on a narrow screen. "
+        "Write plain text in short sentences, with no emoji, box drawing or ASCII art. Never let colour, a symbol or "
+        "layout alone carry meaning: say \"flagged\" or \"not applicable\", not a mark. Put steps and paths in a "
+        "list, one item to a line, with a path in code formatting. Use a table only to compare a few items on the "
+        "same few facts, each cell a few words, with a sentence before it saying what it shows, and never for a "
+        "question, a finding or advice. Put the question or the next step last.")
+    for text in ("short sentences", "no emoji", "one item to a line", "question or the next step last"):
+        assert text in section, text
+    headings, fenced = [], False
+    for line in PREAMBLE.splitlines():
+        fenced = fenced != line.startswith("```")
+        if not fenced and line.startswith("## "):
+            headings.append(line)
+    assert headings.index("## Writing for the human") == headings.index("## Return message") + 1
+    assert headings.index("## A review from one Role") == headings.index("## Writing for the human") + 1
+
+
 def test_preamble_keeps_sensitive_material_in_workfiles():
     section = _section(PREAMBLE, "Sensitive material")
     for text in ("only under `.masterwork/`", "`package:canon/`", "`package:adrs/`",

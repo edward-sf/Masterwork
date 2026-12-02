@@ -45,7 +45,7 @@ All commands live under `masterwork:`. None is needed to answer a question or to
 | `/masterwork:package-status [package-name]` | Shows where your work stands. |
 | `/masterwork:resume-package [package-name]` | Picks up where you left off. |
 | `/masterwork:build-package [package-name]` | Builds a plan you agreed, task by task: a fresh Role for each of build, test and review. Then it checks the whole change, asks you once to approve it, and writes the project documents and decision records. It tells you first what it will run, changes files in your project, and leaves them uncommitted. |
-| `/masterwork:finish-package [package-name]` | Once it is built, writes what is worth keeping into your project. |
+| `/masterwork:finish-package [package-name]` | Once you have built it yourself, writes what is worth keeping into your project. |
 
 A "package" is one piece of work. The name is optional: without it, a command means the one you last started or picked up.
 
@@ -63,7 +63,7 @@ Masterwork itself makes no network calls in 0.1. It handles no credentials. The 
 - `~/.masterwork/onboarded`, the tour marker, outside your project.
 - Python may also save its usual bytecode cache of the plugin's scripts.
 
-Masterwork never changes git. It runs no git command that changes anything, never edits your project's `.gitignore`, and writes no file of its own inside `.git/`. Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files` only, and refuses any other command before git is started. The Facilitator may read git too, and is told never to change it. It also works in a folder that is not a git repository.
+Masterwork never changes git. It runs no git command that changes anything, never edits your project's `.gitignore`, and writes no file of its own inside `.git/`. Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files`, and with one fixed form of `var` that gives the name git would put on your next commit. It holds that name in memory while it checks drafts, and never writes, logs or prints it. It refuses any other command, or any other form of `var`, before git is started. The Facilitator may read git too, and is told never to change it. It also works in a folder that is not a git repository.
 
 Claude Code keeps its own history of each session on your machine, for 30 days by default (its setting `cleanupPeriodDays` changes that), and it may include what a Role's commands printed. Claude Code's documentation does not say whether it does, and it was read, not tested.
 
@@ -83,11 +83,24 @@ While a plan is built, `mw` takes records so that it can tell afterwards what ch
 - It hashes Masterwork's own working folder for the package, to notice if it changed while a Role ran.
 - It reads git's own settings files (the repository's config, hooks folder, exclude, attributes and sparse-checkout files) and hashes them, to notice if they changed between steps. It never prints them. When git's folder is outside your project, as in a worktree, these are the one place `mw` opens files outside your project, as regular files only, with no link followed.
 
+### What `mw` prints
+
+Claude runs `mw` for you, so you may never read its output. This is what it promises if you do.
+
+- It prints plain text, one fact to a line. It never asks a question and never waits for you.
+- A character that could colour text or redraw a line is not printed. It shows as its code point in square brackets, such as `[U+001B]`.
+- Everything goes to standard output, refusals and errors included. Nothing goes to standard error.
+- There is no machine-readable mode. Only the exit code is meant for a script. The words of a message can change from one release to the next, and the plugin's own instructions change with them.
+- Exit code 0: it did what you asked, or showed what you asked to see. `--help` and `mw production status` always end with 0.
+- Exit code 1: it could not go on, and no rule of Masterwork's was broken. The command line was wrong, one of Masterwork's own files is damaged or was written by a newer Masterwork, `mw migrate check` found problems, or something unexpected failed. A message starts `error:` or `usage:`. The one exception is `mw migrate check`, which prints each problem on a line of its own, with no marker.
+- Exit code 2: it refused. The message starts `refused:`, says what is wrong and names the command, flag or file that puts it right. The step was not recorded. A file you can fix, such as a plan, a report or a draft, is refused, not an error.
+- A refusal or error about a plan, a report, a draft or a record names the file and the line or part, and does not quote it. Paths are relative to your project.
+
 ### What `mw` checks
 
 The `mw` command-line tool (`scripts/mw.py`) is run by the commands above. These rules are enforced in its code:
 
-1. **Screening before approval.** The Security Engineer, and the Privacy Engineer where it applies, must have screened a package before it can be approved, with anything flagged reviewed in full. Approval is also refused while a disagreement is open, while another open package declares a change to the same part of a document and, for an adoption, while any document is undecided.
+1. **Screening before approval.** The Security Engineer, and the Privacy Engineer where it applies, must have screened a package before it can be approved, with anything flagged reviewed in full. Approval is also refused while a disagreement is open, while another open package declares or drafts a change to the same part of a document, while a draft in the package is not named for a project document and, for an adoption, while any document is undecided.
 2. **The class of a disagreement** (internal, user-facing or dangerous) is computed from the Roles and documents involved.
 3. **The stop on a dangerous objection.** While one is open, `mw` refuses to change a document's state, declare a change or advance the package. SECURITY.md or PRIVACY.md cannot be newly left out without a recorded answer.
 4. **An unchanged spec.** Approval records a SHA-256 of `spec.md`. A spec changed afterwards cannot be finished until it is approved again.
@@ -106,14 +119,14 @@ Everything else, including when to ask you and what to ask, rests on instruction
 - Editing `masterwork/canon/index.md` directly to leave one of them out is not caught: `mw` checks the changes a package drafts against that file. A privacy document left out that way also switches privacy screening off for later packages.
 - After finishing refuses over a changed document, `mw canon baseline` accepts whatever the file holds now. Claude is told to run it only after the draft was redone and you saw it; no code checks that.
 - Workfiles are lost if the folder or its worktree is removed, or with `git clean -x`. They are not shared between worktrees, clones or machines. Keeping and sharing them is up to you.
-- A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. Masterwork does not create a package in, or finish one from, a `.masterwork` that is a symbolic link: it asks for a real folder. Briefs and exploration records are still written through such a link.
+- A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. Masterwork writes nothing under `.masterwork/` through a symbolic link, and does not create a package in, or finish one from, a `.masterwork` that is one: it asks for a real folder.
 - The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. A Role with a shell could change git as your own shell could. Its instructions forbid it, and `mw` notices commits, branches, staging and git's own settings changed afterwards; it cannot stop it. If you ask Claude to commit, that is your request.
 - Claude Code can choose any of Masterwork's Roles on its own, in any session, including the Engineer, the Test Engineer, the Code Reviewer, the Spec Reviewer, the Security Reviewer and the Integrator. Claude Code's documentation names no way for a plugin to prevent that. These Roles are told to stop and return `blocked` when they are given no task from `/masterwork:build-package`. That is an instruction.
 - The commands of the Engineer and the Test Engineer are limited only by their instructions, by your own Claude Code settings (its permission mode, your deny rules and the sandbox, if you turned it on) and by `mw`'s checks afterwards. A permission mode that skips prompts skips them for these commands too, and in that mode edits to git's own folder and to Claude Code's settings files go ahead without asking. Masterwork can neither set nor see those settings.
 - `mw`'s checks during a build do not see: files that git ignores; with no git, any file outside the task's listed paths other than the agent settings files; anything outside your project other than git's own folder; your global and system git settings; and, in a worktree, the permission rule Claude Code writes in the repository's main folder when you answer "don't ask again".
 - What the build command tells you before it starts, when it asks before running the tests of a change to risky files, and when it stops at text that tried to give a Role instructions, are instructions to Claude. No code checks them.
 - Your final approval is your plain yes in the conversation. Masterwork records it with a note in its own words, and cannot prove that it was you who said it. `mw` refuses to write if the code, the reports or the drafts changed after what you were shown, but nothing in the project's files can show who gave the answer.
-- The security check of the built code is a model's reading of the change, in two tiers: a quick screen, and a closer review when it flags something or the change has files of a risky kind. It can miss things. Code checks the drafts only for full paths, characters that do not print and email addresses. It lets through addresses at reserved example domains such as example.com, git's repository addresses, and, in a document, an address the current version already holds. Names, secrets and everything else in the drafts are a model's reading, and yours.
+- The security check of the built code is a model's reading of the change, in two tiers: a quick screen, and a closer review when it flags something or the change has files of a risky kind. It can miss things. Code checks the drafts only for full paths, characters that do not print, email addresses and one name, the one in git's settings. It lets through addresses at reserved example domains such as example.com, git's repository addresses, and, in a document, an address or the name the current version already holds. The name check looks for the whole name, written the same way and as separate words. It is skipped when git has no name, or a name of fewer than two words or five letters. It can miss a name written another way, can refuse ordinary words that match, and knows no one else's name. Other names, secrets and everything else in the drafts are a model's reading, and yours.
 - Work built by hand, or a run you stop partway, is finished without the review of the whole change and without the security check of the built code. A package built by hand gets no security screen of its code.
 - A new run after you change what was agreed starts counting the whole change from that point. Files built before the change are in the working tree but not in the final checks, unless a task changes them again.
 - No live run has measured the build command, the Roles that work its steps or the notice. Nothing in this README about them is a measured result.

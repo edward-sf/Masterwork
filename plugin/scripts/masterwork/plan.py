@@ -156,28 +156,32 @@ def rel(root: Path, file: Path) -> str:
     return file.relative_to(root).as_posix()
 
 
-def unreadable(shown: str, reason: str) -> str:
-    """Why a file that must be a real text file inside the project was not read."""
-    return {
-        "link": "%s is a symbolic link, or sits under one, or leads outside the project. Masterwork reads only "
-                "real files inside the project. Replace it with a real file, then run the command again.",
-        "not-regular": "%s is not a regular file. Replace it with a text file, then run the command again.",
-        "too-large": "%s is larger than 256 KiB. Shorten it, or keep the detail elsewhere and refer to it, then "
-                     "run the command again.",
-        "not-utf8": "%s is not valid UTF-8 text. Save it as plain text, then run the command again.",
-    }[reason] % shown
+_UNREADABLE = {
+    "link": "%s is a symbolic link, or sits under one, or leads outside the project. Masterwork reads only real files "
+            "inside the project. Replace it with a real file",
+    "not-regular": "%s is not a regular file. Replace it with a text file",
+    "too-large": "%s is larger than 256 KiB. Shorten it, or keep the detail elsewhere and refer to it",
+    "not-utf8": "%s is not valid UTF-8 text. Save it as plain text",
+}
+_HEADER_ALONE = "%s: line %d of the header could not be read. Fix that line"
+_HEADER_LISTED = "%s, line %d of the header could not be read. Fix that line"
+
+
+def unreadable(shown: str, reason: str, alone: bool = True) -> str:
+    """Why a file that must be a real text file inside the project was not read. Alone, it ends with the step to
+    run the command again; in a list whose first line already names the command (`alone=False`), it does not."""
+    return _UNREADABLE[reason] % shown + (", then run the command again." if alone else ".")
 
 
 def _read(root: Path, slug: str) -> Optional[bytes]:
-    """The plan's bytes, or None when the package has no plan."""
+    """The plan's bytes, or None when the package has no plan. A plan that cannot be read is refused: the person or
+    the Planner wrote it and can fix it."""
     file = path(root, slug)
     try:
         return project.read_bounded(root, file)
     except project.Unreadable as exc:
         if exc.reason == "missing":
             return None
-        if exc.reason == "not-utf8":
-            raise MasterworkError(unreadable(rel(root, file), exc.reason))
         raise GuardError(unreadable(rel(root, file), exc.reason))
 
 
@@ -313,9 +317,15 @@ _FILE_PROBLEMS = {
 
 @dataclass
 class Report:
-    """What is wrong with a plan: the first MAX_LISTED problems, and how many there are in all."""
+    """What is wrong with a plan: the first MAX_LISTED problems, and how many there are in all.
+
+    A plan that cannot be read at all, or whose header cannot be parsed, is one problem, and the report also says
+    which: `unreadable` holds the reason the file was not read, `header_line` the header line that could not be
+    parsed. Neither holds anything from the file."""
     problems: List[str] = field(default_factory=list)
     total: int = 0
+    unreadable: Optional[str] = None
+    header_line: Optional[int] = None
 
     def add(self, problem: str) -> None:
         self.total += 1
@@ -899,20 +909,27 @@ def card_text(root: Path, slug: str, task: str) -> str:
     return "".join(line + ending for line, ending in zip(lines[start:end], endings[start:end]))
 
 
-def examine(root: Path, slug: str) -> Report:
-    """What is wrong with the package's plan, without refusing. A plan that cannot be read is one problem."""
+def _examine(root: Path, slug: str) -> Tuple[Report, Optional[Plan]]:
+    """Every problem with the package's plan, and the plan when it has none. No plan gives an empty report."""
     report = Report()
     try:
         data = project.read_bounded(root, path(root, slug))
     except project.Unreadable as exc:
         if exc.reason != "missing":
+            report.unreadable = exc.reason
             report.add(_FILE_PROBLEMS[exc.reason])
-        return report
+        return report, None
     try:
-        return _check(root, slug, data.decode("utf-8"))[0]
-    except _HeaderUnreadable as exc:
+        return _check(root, slug, data.decode("utf-8"))
+    except _HeaderUnreadable as exc:  # the parser's own message can quote the file, so only the line is kept
+        report.header_line = exc.line
         report.add("line %d of the header could not be read; fix that line" % exc.line)
-        return report
+        return report, None
+
+
+def examine(root: Path, slug: str) -> Report:
+    """What is wrong with the package's plan, without refusing. A plan that cannot be read is one problem."""
+    return _examine(root, slug)[0]
 
 
 def problems(root: Path, slug: str) -> List[str]:
@@ -920,23 +937,31 @@ def problems(root: Path, slug: str) -> List[str]:
     return examine(root, slug).problems
 
 
+def listed(shown: str, report: Report) -> List[str]:
+    """The report's problems as items of a longer list whose first line names the command to run again: each
+    begins with the plan's path, so it stands alone among other problems. At most MAX_LISTED; the rest are only
+    counted, by `report.total`."""
+    if report.unreadable is not None:
+        return [unreadable(shown, report.unreadable, alone=False)]
+    if report.header_line is not None:
+        return [_HEADER_LISTED % (shown, report.header_line) + "."]
+    return ["%s, %s" % (shown, problem) for problem in report.problems]
+
+
 def _refuse(shown: str, report: Report) -> None:
+    if report.unreadable is not None:
+        raise GuardError(unreadable(shown, report.unreadable))
+    if report.header_line is not None:
+        raise GuardError(_HEADER_ALONE % (shown, report.header_line) + ", then run the command again.")
     count = "this problem" if report.total == 1 else "these %d problems" % report.total
     raise GuardError("%s cannot be used yet. Fix %s in %s, then run the command again:\n%s"
                      % (PLAN_FILE, count, shown, "\n".join(report.lines())))
 
 
 def load(root: Path, slug: str) -> Optional[Plan]:
-    """The package's plan, checked, or None when it has none. Every problem is refused in one message."""
-    data = _read(root, slug)
-    if data is None:
-        return None
-    shown = rel(root, path(root, slug))
-    try:
-        report, found = _check(root, slug, data.decode("utf-8"))
-    except _HeaderUnreadable as exc:
-        raise MasterworkError("%s: line %d could not be read. Fix that line, then run the command again."
-                              % (shown, exc.line))
-    if found is None:
-        _refuse(shown, report)
+    """The package's plan, checked, or None when it has none: `examine`, then one refusal that lists every
+    problem at once, so the two can never disagree."""
+    report, found = _examine(root, slug)
+    if report.total:
+        _refuse(rel(root, path(root, slug)), report)
     return found

@@ -492,7 +492,7 @@ def test_a_change_mark_without_flagged_is_not_in_the_form_mw_writes(started):
     del m.production["tasks"][0]["changes"]["flagged"]
     package.save(started, m)
     assert mw(started, "production", "status", SLUG) == (
-        1, "package.md: the production record is not in the form mw writes (package export-csv)\n")
+        1, "error: package.md: the production record is not in the form mw writes (package export-csv)\n")
 
 
 # --- a change the person made themselves ---
@@ -558,7 +558,8 @@ def test_accept_change_is_refused_without_a_refusal_at_this_step(started):
     assert refused(started, "production", "accept-change", SLUG, "store", "build", "0" * 64, "--since", since,
                    "--note", "n") == (
         "nothing was refused for task store, stage build at this step, so there is no change to accept. Run the "
-        "command that was refused, then use the record sha256 it prints.")
+        "command that was refused, then use the record sha256 it prints. mw production status export-csv shows "
+        "where the run stands.")
 
 
 def test_accept_change_is_refused_with_the_wrong_record_sha256(started):

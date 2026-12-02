@@ -44,16 +44,18 @@ def append_log(root: Path, slug: str, text: str) -> Path:
 
 def _role(m: package.Manifest, role: str) -> None:
     if role not in m.screening:
-        raise GuardError("%s does not screen package %s: choose one of %s"
+        raise GuardError("%r does not screen package %s: choose one of %s"
                          % (role, m.slug, ", ".join(sorted(m.screening)) or "none"))
     if m.screening[role] == "n/a":
-        raise GuardError("%s screening is not applicable to package %s" % (role, m.slug))
+        raise GuardError("%s screening is not applicable to package %s. mw package status %s shows which screens it "
+                         "has." % (role, m.slug, m.slug))
 
 
 def _note(note: str) -> str:
     note = " ".join((note or "").split())
     if not note:
-        raise GuardError("a note is required")
+        raise GuardError("a note is required. Add one line in quotes at the end of the mw screening command, "
+                         "saying what was found.")
     return note
 
 
@@ -64,8 +66,9 @@ def record(root: Path, slug: str, role: str, outcome: str, note: str) -> None:
     package.require_shaping(m)
     _role(m, role)
     if m.screening[role] != "pending":
-        raise GuardError("%s has already screened package %s (%s): a flagged screen is cleared only by "
-                         "a full review" % (role, slug, m.screening[role]))
+        raise GuardError("%s has already screened package %s (%s): a flagged screen is cleared only by a full "
+                         "review. After the full review, record it with mw screening reviewed %s %s '<note>'."
+                         % (role, slug, m.screening[role], slug, role))
     note = _note(note)
     m.screening[role] = outcome
     append_log(root, slug, "Screening — %s: %s — %s" % (role, outcome, note))
@@ -77,8 +80,8 @@ def reviewed(root: Path, slug: str, role: str, note: str) -> None:
     package.require_shaping(m)
     _role(m, role)
     if m.screening[role] != "flagged":
-        raise GuardError("%s has not flagged package %s: only a flagged screen needs a full review"
-                         % (role, slug))
+        raise GuardError("%s has not flagged package %s: only a flagged screen needs a full review. mw package "
+                         "status %s shows each screen." % (role, slug, slug))
     note = _note(note)
     m.screening[role] = "reviewed"
     append_log(root, slug, "Screening — %s: reviewed — %s" % (role, note))
@@ -109,7 +112,8 @@ def plan_read(root: Path, slug: str, outcome: str, note: str) -> None:
                          % (slug, plan.rel(root, plan.path(root, slug))))
     if outcome == "reviewed" and m.plan_read != {"outcome": "flagged", "sha256": digest}:
         raise GuardError("the plan has not been flagged as it is now, so there is nothing to review. Only a flagged "
-                         "read needs a full review. Record clear or flagged instead.")
+                         "read needs a full review. Record clear or flagged instead, with mw screening plan-read %s "
+                         "<clear or flagged> '<note>'." % slug)
     note = _note(note)
     m.plan_read = {"outcome": outcome, "sha256": digest}
     append_log(root, slug, "Screening \u2014 %s: plan read %s \u2014 plan sha256 %s \u2014 %s"
@@ -124,7 +128,7 @@ def plan_read_problem(root: Path, m: package.Manifest) -> Optional[str]:
     digest = plan.sha256(root, m.slug)
     if digest is None:  # no plan, so there is nothing to read
         return None
-    again = "mw screening plan-read %s <clear|flagged> '<note>'" % m.slug
+    again = "mw screening plan-read %s <clear or flagged> '<note>'" % m.slug
     if m.plan_read is None:
         return "the production plan has not had its security read. After the Security Engineer reads it, run " + again
     if m.plan_read["sha256"] != digest:

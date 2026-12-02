@@ -4,10 +4,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Tuple
 
-from . import GuardError, conflicts, escalation, package, plan, screening
+from . import GuardError, MasterworkError, conflicts, drafts, escalation, package, plan, project, screening
+from .package import STATES  # noqa: F401  (the states are defined beside the manifest that holds one)
 from .screening import append_log
 
-STATES = ("draft", "shaping", "approved", "in-production", "finished", "abandoned")
 AMENDABLE = ("approved", "in-production")
 
 
@@ -42,38 +42,109 @@ def assert_plan_frozen(root: Path, m: package.Manifest) -> None:
                      % (plan.PLAN_FILE, amend_it))
 
 
-def _hint(m: package.Manifest) -> str:
+def _refused_move(m: package.Manifest, to: str, allowed: Tuple[str, ...]) -> str:
+    """Why a package cannot move to `to`, and the way on. For an approved package the way on follows what approval
+    recorded (whether there was a plan), never whether a plan file is there now."""
     if m.state == "approved":
-        return (" (start production with mw production start %s if it has a plan, or finish it with "
-                "mw package finish %s)" % (m.slug, m.slug))
+        build = ("Build it with /masterwork:build-package, or start it by hand with mw production start %s."
+                 % m.slug if m.approved_plan_sha256 is not None
+                 else "Build it with your own tools, then run mw package finish %s." % m.slug)
+        return ("cannot move package %s from approved to %r: an approved package has no next state here. %s To "
+                "change what was agreed, run mw package amend %s --reason '<why>'." % (m.slug, to, build, m.slug))
     if m.state == "in-production":
-        return " (finish it with mw package finish %s once production is complete)" % m.slug
-    return ""
+        return ("cannot move package %s from in-production to %r: it is being built. Carry on with "
+                "/masterwork:build-package, and run mw package finish %s once production is complete."
+                % (m.slug, to, m.slug))
+    return "cannot move package %s from %s to %r; allowed next: %s" % (m.slug, m.state, to,
+                                                                       ", ".join(allowed) or "none")
 
 
-def _refuse(problems: List[str]) -> None:
-    if problems:
-        raise GuardError("; ".join(problems))
+def _disagreement(m: package.Manifest, e: package.Escalation) -> str:
+    """An open disagreement, with the one command that closes it: settled by its owner if internal, else the
+    human's answer recorded."""
+    if e.klass == "internal":
+        return ("disagreement %s is still open. Have the Role that owns it settle it with mw escalation settle %s %s "
+                "--owner-role <role-id> --decision '<decision>'" % (e.id, m.slug, e.id))
+    return ("disagreement %s is still open. Record the human's answer with mw escalation resolve %s %s --decision "
+            "'<the answer>'" % (e.id, m.slug, e.id))
 
 
-def _open_and_screening(m: package.Manifest) -> List[str]:
-    problems = ["open escalation %s must be settled" % e.id for e in m.escalations if e.status == "open"]
-    problems += ["%s has not screened the package" % r for r in screening.outstanding(m)]
-    return problems
+def _screen(m: package.Manifest, role: str) -> str:
+    if m.screening[role] == "flagged":  # a flagged screen is cleared only by its full review
+        return ("%s flagged package %s. After its full review, record it with mw screening reviewed %s %s '<note>'"
+                % (role, m.slug, m.slug, role))
+    return ("%s has not screened package %s. Record its screen with mw screening record %s %s <clear or flagged> "
+            "'<note>'" % (role, m.slug, m.slug, role))
 
 
-def _check_approval(root: Path, m: package.Manifest) -> List[str]:
-    problems = _open_and_screening(m)
-    if m.kind == "adoption":
-        problems += ["artifact %s is undecided: mark it present or not-applicable" % e.file
-                     for e in escalation.effective_index(root, m.slug) if e.state == "undecided"]
-    problems += ["amendment conflicts with open package %s (%s overlaps %s)" % (other, ours, theirs)
+def _undecided(root: Path, m: package.Manifest) -> List[str]:
+    """One line for each way an undecided document can be marked, each with its one command. A dangerous document
+    is offered only as present: leaving it out needs the human's answer first."""
+    dangerous = {e.file for e in escalation.template_index() if e.dangerous}
+    known = package.document_names()  # the drafted index can be edited by hand: only a document's own name is shown
+    lines = []
+    for e in escalation.effective_index(root, m.slug):
+        if e.state != "undecided" or e.file not in known:
+            continue
+        lines.append("project document %s is undecided. Mark it present with mw canon set-state %s %s present"
+                     % (e.file, m.slug, e.file))
+        if e.file not in dangerous:
+            lines.append("project document %s is undecided. If it does not apply, mark it with mw canon set-state %s "
+                         "%s not-applicable --reason '<why>'" % (e.file, m.slug, e.file))
+    return lines
+
+
+def _linked_drafts(root: Path, slug: str) -> List[str]:
+    """A link on the package's `canon/` or `adrs/` path: finishing refuses one, so approval says so first."""
+    lines = []
+    for folder in drafts.FOLDERS:
+        link = project.symlink_on_path(root, package.dir_for(root, slug) / folder)
+        if link is not None:
+            lines.append("%s is a symbolic link, or sits under one. Masterwork writes only real files inside the "
+                         "project. Replace it with a real file or folder." % link.relative_to(root).as_posix())
+    return lines
+
+
+def _plan_read(root: Path, m: package.Manifest) -> List[str]:
+    """The plan's security read, when the plan can be read; one that cannot be read is listed with the plan's own
+    problems instead."""
+    try:
+        unread = screening.plan_read_problem(root, m)  # a plan is agreed only as the Security Engineer read it
+    except MasterworkError:
+        return []
+    return [unread] if unread else []
+
+
+def _check_approval(root: Path, m: package.Manifest) -> Tuple[List[str], plan.Report]:
+    """Every reason the package cannot be approved yet, in a fixed order, and the plan's own problems."""
+    problems = [_disagreement(m, e) for e in m.escalations if e.status == "open"]
+    problems += [_screen(m, r) for r in screening.outstanding(m)]
+    linked = _linked_drafts(root, m.slug)
+    if m.kind == "adoption" and not linked:  # nothing is read through a link
+        problems += _undecided(root, m)
+    problems += ["this package and open package %s both change the same part of a document (%s overlaps %s). "
+                 "Finish or abandon one of the two with mw package finish or mw package abandon, then run the "
+                 "command above again." % (other, ours, theirs)
                  for other, ours, theirs in conflicts.find(root, m.slug)]
-    problems += escalation.unapproved_removals(root, m)
-    unread = screening.plan_read_problem(root, m)  # a plan is agreed only as the Security Engineer read it
-    if unread:
-        problems.append(unread)
-    return problems
+    stray = drafts.stray_problem(root, m.slug, listed=True)
+    problems += ([stray] if stray else []) + linked
+    if not linked:
+        problems += escalation.unapproved_removals(root, m)
+    problems += _plan_read(root, m)
+    return problems, plan.examine(root, m.slug)
+
+
+def _approval_refusal(root: Path, slug: str, problems: List[str], report: plan.Report) -> GuardError:
+    """One refusal for every problem: the whole count and the command to run again, then one problem to a line,
+    the plan's own last and each with the plan's path, at most MAX_LISTED in all, then how many more."""
+    total = len(problems) + report.total
+    count = "this problem" if total == 1 else "these %d problems" % total
+    lines = (problems + plan.listed(plan.rel(root, plan.path(root, slug)), report))[:plan.MAX_LISTED]
+    out = ["package %s cannot be approved yet. Fix %s, then run mw package advance %s approved again:"
+           % (slug, count, slug)] + ["  - %s" % line for line in lines]
+    if total > len(lines):  # not marked as a list item, so it is not read as one more problem to fix
+        out.append("  and %d more problem%s, not listed" % (total - len(lines), "" if total - len(lines) == 1 else "s"))
+    return GuardError("\n".join(out))
 
 
 def advance(root: Path, slug: str, to: str) -> package.Manifest:
@@ -81,12 +152,13 @@ def advance(root: Path, slug: str, to: str) -> package.Manifest:
     m = package.load(root, slug)
     allowed = _allowed(m)
     if to not in allowed:
-        raise GuardError("cannot move package %s from %s to %s; allowed next: %s"
-                         % (slug, m.state, to, ", ".join(allowed) or "none" + _hint(m)))
+        raise GuardError(_refused_move(m, to, allowed))
     if to == "approved":
-        _refuse(_check_approval(root, m))
-        found = plan.load(root, slug)  # a plan with problems is refused here, every problem at once
-        for format_id in sorted({t.format for t in found.tasks} | {plan.CLOSING}) if found else ():
+        problems, report = _check_approval(root, m)
+        if problems or report.total:
+            raise _approval_refusal(root, slug, problems, report)
+        found = plan.load(root, slug)  # checked above; refused here only if the plan changed meanwhile
+        for format_id in (sorted({t.format for t in found.tasks} | {plan.CLOSING}) if found else ()):
             plan.load_format(format_id)
         m.approved_spec_sha256 = package.spec_sha256(root, slug)
         m.approved_plan_sha256 = plan.sha256(root, slug)  # None records that there was no plan
@@ -98,10 +170,11 @@ def advance(root: Path, slug: str, to: str) -> package.Manifest:
 def amend(root: Path, slug: str, reason: str) -> package.Manifest:
     m = package.load(root, slug)
     if m.state not in AMENDABLE:
-        raise GuardError("only an approved package can be amended; package %s is %s" % (slug, m.state))
+        raise GuardError("package %s is %s, so there is nothing to amend: it can still be changed. mw package status "
+                         "%s shows where it stands." % (slug, m.state, slug))
     reason = " ".join((reason or "").split())
     if not reason:
-        raise GuardError("a reason is required")
+        raise GuardError("a reason is required. Add --reason '<why>'.")
     m.state, m.approved_spec_sha256, m.approved_plan_sha256 = "shaping", None, None
     m.production = {}  # last_step is kept: a file left from this run can never satisfy a later one
     m.plan_read = None  # like screening: whatever is agreed next is read again

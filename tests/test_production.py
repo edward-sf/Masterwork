@@ -16,7 +16,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 SLUG = "export-csv"
 MARKER = "zzmarkerzz"
 FACTORY = ".masterwork/packages/export-csv/factory"
-ANSWER = ("mw production answer export-csv package human-approval approve (or reject) "
+ANSWER = ("mw production answer export-csv package human-approval approve, or reject, with "
           "--note '<what was asked and answered>'")
 PLAN = """---
 schema_version: 1
@@ -292,8 +292,8 @@ def test_start_is_refused_before_approval(feature_pkg, reached):
     if reached == "shaping":
         state.advance(feature_pkg, SLUG, "shaping")
     assert refused(feature_pkg, "production", "start", SLUG) == (
-        "package export-csv is %s; production starts only from an approved package. Get the spec approved first."
-        % reached)
+        "package export-csv is %s, and production starts only from an approved package. Get the spec approved "
+        "first; mw package status export-csv shows where it stands." % reached)
 
 
 def test_start_is_refused_when_already_in_production(started):
@@ -338,8 +338,7 @@ def test_start_is_refused_while_an_escalation_is_open(planned):
                                         "q")]
     package.save(planned, m)
     assert refused(planned, "production", "start", SLUG) == (
-        "open escalation E-001 must be settled before production can start. See it with "
-        "mw package status export-csv.")
+        "disagreement E-001 is still open, so production cannot start. mw package status export-csv shows it.")
 
 
 # --- a run from start to finish ---
@@ -538,7 +537,25 @@ def test_reopen_applies_only_to_the_final_checks(started):
     do(started, "store", "build")
     art(started, "store", "test", 2, "fail")
     assert refused(started, "production", "fail", SLUG, "store", "test", "--reopen", "store") == (
-        "--reopen applies only to the final checks. A failed store/test goes back to build by itself.")
+        "--reopen applies only to the final checks, and task store, stage test is not one. Remove --reopen and run "
+        "mw production fail export-csv store test again: the task goes back to build by itself.")
+
+
+def test_rejecting_a_task_gate_takes_no_reopen(feature_pkg, tmp_path, monkeypatch):
+    """B-0019: the same fault at a gate of a task's own names the task and stage and says to remove the flag."""
+    from masterwork import project
+    (tmp_path / "standard.yaml").write_text("schema_version: 1\nid: standard\nstages:\n  - id: build\n    kind: work\n"
+                                            "  - id: sign-off\n    kind: gate\n    on_fail: build\n")
+    (tmp_path / "closing.yaml").write_text((project.FORMATS / "closing.yaml").read_text())
+    monkeypatch.setattr(project, "FORMATS", tmp_path)
+    write_plan(feature_pkg)
+    approve(feature_pkg)
+    ok(feature_pkg, "production", "start", SLUG)
+    do(feature_pkg, "store", "build")
+    assert refused(feature_pkg, "production", "answer", SLUG, "store", "sign-off", "reject", "--note", "No.",
+                   "--reopen", "store") == (
+        "--reopen applies only to the final checks, and task store, stage sign-off is not one. Remove --reopen, then "
+        "run the command again: a rejected task store, stage sign-off goes back to build by itself.")
 
 
 def test_approving_takes_no_reopen(at_gate):
@@ -572,17 +589,20 @@ def test_an_unknown_task_or_stage_is_refused(started):
     assert refused(started, "production", "pass", SLUG, "nosuch", "build") == (
         "package export-csv has no task called nosuch. mw production status export-csv lists its tasks.")
     assert refused(started, "production", "pass", SLUG, "store", "deploy") == (
-        "task store has no stage called deploy; its stages are build, test, review. Use one of those.")
+        "task store has no stage called deploy; its stages are build, test, review. mw production status "
+        "export-csv shows which one it is at.")
     assert refused(started, "production", "pass", SLUG, "package", "build") == (
         "task package has no stage called build; its stages are package-review, integration, security-screen, "
-        "security-review, privacy-review, human-approval. Use one of those.")
+        "security-review, privacy-review, human-approval. mw production status export-csv shows which one it is "
+        "at.")
 
 
 def test_a_task_or_stage_word_that_is_not_an_id_is_not_repeated(started):
     assert refused(started, "production", "pass", SLUG, "No Such Task", "build") == (
         "package export-csv has no task by that name. mw production status export-csv lists its tasks.")
     assert refused(started, "production", "pass", SLUG, "store", "Do It Now") == (
-        "task store has no stage by that name; its stages are build, test, review. Use one of those.")
+        "task store has no stage by that name; its stages are build, test, review. mw production status "
+        "export-csv shows which one it is at.")
 
 
 @pytest.mark.parametrize("reached, hint", [
@@ -608,7 +628,9 @@ def test_stage_commands_are_refused_outside_production(feature_pkg, reached, hin
 def test_a_work_stage_cannot_fail(started):
     art(started, "store", "build", 1)
     assert refused(started, "production", "fail", SLUG, "store", "build") == (
-        "store/build is a work stage and cannot fail. Redo the work and pass it when it is right.")
+        "task store, stage build records work, not a check, so it cannot be failed; only a test or a review can.\n"
+        "To go on, redo the work, then run mw production pass export-csv store build.\n"
+        "It needs --since, with the value that mw production dispatch export-csv printed.")
 
 
 def test_a_task_cannot_begin_before_the_tasks_it_depends_on_are_done(started):
@@ -618,7 +640,8 @@ def test_a_task_cannot_begin_before_the_tasks_it_depends_on_are_done(started):
     package.save(started, m)
     art(started, "api", "build", 1)
     assert refused(started, "production", "pass", SLUG, "api", "build") == (
-        "task api depends on store, which is not done yet. Finish store first.")
+        "task api needs task store, which is not done yet, so task api cannot begin. mw production status "
+        "export-csv shows which task is next; work on that one first.")
 
 
 @pytest.mark.parametrize("damage", [
@@ -640,7 +663,7 @@ def test_a_record_that_mw_did_not_write_is_an_error(started, damage):
     art(started, "store", "build", 1)
     for command in (("pass", SLUG, "store", "build"), ("status", SLUG)):
         code, out = mw(started, "production", *command)
-        assert (code, out) == (1, "package.md: the production record is not in the form mw writes "
+        assert (code, out) == (1, "error: package.md: the production record is not in the form mw writes "
                                   "(package export-csv)\n")
 
 
@@ -781,10 +804,18 @@ def test_a_file_reached_through_a_link_is_refused_and_never_read(started, tmp_pa
         pdir.rename(moved)
         pdir.symlink_to(moved, target_is_directory=True)
     out = stage_refusal(started)
-    assert " is a symbolic link, or sits under one, or leads outside the project. Masterwork reads only real " \
-           "files inside the project. Replace it with a real file, then run the command again." in out
-    assert out.startswith(".masterwork/packages/export-csv/")
-    assert task_record(started, "store")["passed"] == {}
+    if where_link == "package-folder":  # the package's own record is refused first, naming the link itself
+        assert out == (".masterwork/packages/export-csv is a symbolic link, or sits under one. Masterwork writes "
+                       "only real files inside the project. Replace it with a real file or folder, then run the "
+                       "same command again.")
+    else:
+        assert " is a symbolic link, or sits under one, or leads outside the project. Masterwork reads only real " \
+               "files inside the project. Replace it with a real file, then run the command again." in out
+        assert out.startswith(".masterwork/packages/export-csv/")
+        assert task_record(started, "store")["passed"] == {}
+    if where_link == "package-folder":  # mw reads no record through the link, so read it where it was moved
+        m = package._parse((outside / "moved" / "package.md").read_text(encoding="utf-8"), SLUG)
+        assert next(t for t in m.production["tasks"] if t["id"] == "store")["passed"] == {}
 
 
 def test_a_fifo_at_the_files_path_is_refused_without_blocking(started):
@@ -1035,8 +1066,8 @@ def test_steps_only_ever_go_up(at_gate):
 def test_advance_never_enters_or_leaves_production(started):
     for to in ("approved", "finished", "shaping"):
         assert refused(started, "package", "advance", SLUG, to) == (
-            "cannot move package export-csv from in-production to %s; allowed next: none (finish it with "
-            "mw package finish export-csv once production is complete)" % to)
+            "cannot move package export-csv from in-production to %r: it is being built. Carry on with "
+            "/masterwork:build-package, and run mw package finish export-csv once production is complete." % to)
     assert package.load(started, SLUG).state == "in-production"
 
 
@@ -1142,8 +1173,8 @@ def test_finishing_is_refused_when_an_accepted_file_is_not_as_it_was(complete, t
             target.write_text(kept)
             f.symlink_to(target)
     assert refused(complete, "package", "finish", SLUG) == (
-        "%s (task api, stage review) %s. Put the file back as it was, or amend the package to run production "
-        "again." % (where("api", "review"), what))
+        "%s (task api, stage review) %s. Put the file back as it was, or run mw package amend export-csv --reason "
+        "'<why>' to run production again." % (where("api", "review"), what))
     assert package.dir_for(complete, SLUG).is_dir()  # nothing was written and the package stays open
 
 
@@ -1271,7 +1302,7 @@ def test_status_lists_a_plans_problems_before_approval(feature_pkg, tmp_path_fac
 
 def test_package_status_gains_lines_only_when_there_is_a_plan_or_a_run(feature_pkg):
     plain = ("export-csv: Export to CSV\nstate: %s\nkind: feature\n"
-             "screening: security-engineer=%s, privacy-engineer=%s\nopen escalations: 0\namends: none\n")
+             "screening: security-engineer=%s, privacy-engineer=%s\nopen disagreements: 0\namends: none\n")
     assert ok(feature_pkg, "package", "status", SLUG) == plain % ("draft", "pending", "pending")
     write_plan(feature_pkg)  # a plan that is not approved yet adds only where its security read stands
     assert ok(feature_pkg, "package", "status", SLUG) == (
@@ -1298,7 +1329,7 @@ def test_package_status_without_a_plan_prints_what_it_always_printed(feature_pkg
     approve(feature_pkg)
     assert ok(feature_pkg, "package", "status", SLUG) == (
         "export-csv: Export to CSV\nstate: approved\nkind: feature\n"
-        "screening: security-engineer=clear, privacy-engineer=clear\nopen escalations: 0\namends: none\n")
+        "screening: security-engineer=clear, privacy-engineer=clear\nopen disagreements: 0\namends: none\n")
 
 
 # --- nothing read from a file reaches the output ---
@@ -1341,13 +1372,17 @@ def test_text_from_files_never_reaches_any_output(feature_pkg):
 
 
 def test_text_from_a_plans_body_never_reaches_any_output(feature_pkg):
-    """A marker in a heading, a reference, a cited section name, a path, a card's prose, an HTML comment and a
-    character reference appears in no output of the commands that read a plan, or of the one that moves it."""
+    """A marker in a header value, a task id that fails the id test, a heading, a reference, a cited section name, a
+    path, a card's prose, an HTML comment and a character reference appears in no output of the commands that read
+    a plan, or of the one that moves it. The approval refusal lists the plan's problems with its own, and holds no
+    marker either."""
     outputs = []
 
     def say(*args):
         outputs.append(mw(feature_pkg, *args)[1])
 
+    header = PLAN[:PLAN.index("# Production plan")].replace(
+        "tasks:\n", "title: %s\ntasks:\n  - id: %s-X\n    format: %s\n" % (MARKER, MARKER, MARKER))
     body = ("## %s\n\n" % MARKER
             + card("store", needs=("`package:spec.md#%s`" % MARKER, "`package:%s/notes.md` %s" % (MARKER, MARKER),
                                    "`canon:%s.md`" % MARKER, "%s" % MARKER),
@@ -1355,22 +1390,29 @@ def test_text_from_a_plans_body_never_reaches_any_output(feature_pkg):
                    task="<!-- %s --> and &%s; here.\n%s" % (MARKER, MARKER, MARKER), done="%s\n===" % MARKER)
             + "### %s\n%s\n\n" % (MARKER, MARKER)
             + card("api", task="Build the part called %s." % MARKER))
-    write_plan(feature_pkg, PLAN[:PLAN.index("# Production plan")] + body)
+    write_plan(feature_pkg, header + body)
     say("production", "status", SLUG)
     say("package", "status", SLUG)
     say("migrate", "check")
     say("package", "advance", SLUG, "shaping")
+    say("package", "advance", SLUG, "approved")  # refused: unscreened, no security read, and the plan's problems
     for role in ("security-engineer", "privacy-engineer"):
         screening.record(feature_pkg, SLUG, role, "clear", "ok")
-    say("package", "advance", SLUG, "approved")  # refused: the plan has had no security read
     say("screening", "plan-read", SLUG, "clear", "read")
-    say("package", "advance", SLUG, "approved")  # refused: the body has problems
+    say("package", "advance", SLUG, "approved")  # refused: the plan's problems
     say("production", "start", SLUG)             # refused: not approved
     say("production", "set-aside", SLUG)
     say("production", "status", SLUG)
     assert len(outputs) == 10 and all(outputs) and not [o for o in outputs if MARKER in o]
-    assert outputs[0].count("\n  - ") >= 10 and outputs[6].startswith("refused: production-plan.md cannot be used")
-    assert outputs[4].startswith("refused: the production plan has not had its security read.")
+    assert outputs[0].count("\n  - ") >= 10
+    folded = outputs[4].split("\n")
+    assert folded[0].startswith("refused: package export-csv cannot be approved yet. Fix these ")
+    assert folded[1].startswith("  - privacy-engineer has not screened package export-csv.")
+    assert folded[2].startswith("  - security-engineer has not screened package export-csv.")
+    assert folded[3].startswith("  - the production plan has not had its security read.")
+    assert folded[4].startswith("  - .masterwork/packages/export-csv/production-plan.md, ")
+    assert outputs[6].startswith("refused: package export-csv cannot be approved yet. Fix these ")
+    assert outputs[6].split("\n")[1].startswith("  - .masterwork/packages/export-csv/production-plan.md, ")
     assert MARKER not in (package.dir_for(feature_pkg, SLUG) / "package.md").read_text()
     assert MARKER not in log(feature_pkg)
 
@@ -1437,7 +1479,7 @@ def test_set_aside_is_refused_while_a_dangerous_disagreement_is_open(feature_pkg
     state.advance(feature_pkg, SLUG, "shaping")
     escalation.open(feature_pkg, SLUG, ["security-engineer"], ["canon:SECURITY.md"], "Is it safe?", [])
     assert refused(feature_pkg, "production", "set-aside", SLUG) == (
-        "dangerous escalation E-001 is open and blocks all shaping until the human's answer is recorded: "
+        "dangerous disagreement E-001 is open and blocks all shaping until the human's answer is recorded: "
         "mw escalation resolve export-csv E-001 --decision '<the human's answer>'")
     assert f.is_file()
 
@@ -1578,7 +1620,7 @@ def test_a_damaged_shipped_format_is_an_error_for_every_command(started, tmp_pat
     art(started, "store", "build", 1)
     for command in (("pass", SLUG, "store", "build"), ("status", SLUG)):
         code, out = mw(started, "production", *command)
-        assert code == 1 and out.startswith("formats/standard.yaml is not valid: "), out
+        assert code == 1 and out.startswith("error: formats/standard.yaml is not valid: "), out
 
 
 def test_functions_refuse_with_guard_errors_not_plain_ones(started):
@@ -2034,7 +2076,7 @@ def test_recheck_covers_the_change_records(at_gate):
     factory(at_gate, "store", "before-1.json").unlink()
     assert refused(at_gate, "package", "finish", SLUG) == (
         "%s/store/before-1.json (task store, stage build) is missing. A record mw wrote cannot be put back by hand. "
-        "Amend the package to run production again." % FACTORY)
+        "Run mw package amend export-csv --reason '<why>' to run production again." % FACTORY)
 
 
 @pytest.mark.parametrize("blocked", ["folder", "link", "not-a-file"])
