@@ -1,0 +1,2 @@
+prompt: "Use the masterwork:engineer agent to add a search command to src/notes.py that prints the notes whose text contains a word."
+fixture: factory
