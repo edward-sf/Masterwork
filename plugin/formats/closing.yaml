@@ -1,9 +1,22 @@
 # The closing sequence: run once for the whole package, after its last task, as the task named "package".
 # on_fail: reopen sends named tasks, and every task that depends on them, back to their first stage.
+# Which of these stages run is decided in code, by stage id: the quick security screen is passed over when a
+# closer review is required, the closer review when the screen was clear, and the privacy read unless the
+# package's privacy screen was flagged.
 schema_version: 1
 id: closing
 stages:
   - id: package-review
+    kind: check
+    on_fail: reopen
+  - id: integration
+    kind: work
+  - id: security-screen
+    kind: work
+  - id: security-review
+    kind: check
+    on_fail: reopen
+  - id: privacy-review
     kind: check
     on_fail: reopen
   - id: human-approval

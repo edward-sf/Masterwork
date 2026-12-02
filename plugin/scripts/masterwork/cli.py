@@ -9,7 +9,8 @@ from typing import List, Optional, Tuple
 from . import (GuardError, MasterworkError, briefs, canonedit, conflicts, escalation, finish, hooks,
                migrate, package, production, project, screening, state)
 
-REOPEN_HELP = "comma-separated task ids to redo (final review only)"
+REOPEN_HELP = ("comma-separated task ids to redo, or package to redo only the documents and decision records "
+               "(final checks only)")
 NOTE_HELP = ("what the person was asked and what they answered, on one line (up to 500 characters), in your own "
              "words; name Roles or \"the human\", never people; no personal data or secrets")
 SET_ASIDE_HELP = ("set-aside [<package>]: move production-plan.md into the package's production-planner folder,\n"
@@ -36,7 +37,8 @@ SINCE_HELP = "the value mw production dispatch printed for this step"
 DISPATCH_HELP = (
     "dispatch [<package>]\n"
     "Begins the current stage again under a new step number and prints the Role, the paths and the text to give "
-    "it, and the since value. Run it before every Role is dispatched, and again to resume.\n"
+    "it, and the since value. Run it before every Role is dispatched, and again to resume. At the final checks it "
+    "names the closing Roles.\n"
     "Refused when no Role works the stage, when production moved, or when git changed since the task began.")
 ACCEPT_HELP = (
     "accept-change [<package>] <task> <stage> <record-sha256> --since <value> --note <text>\n"
@@ -45,6 +47,14 @@ ACCEPT_HELP = (
     "The note is what the person was asked and what they answered, on one line (up to 500 characters), in your "
     "own words; name Roles or \"the human\", never people; no personal data or secrets. Quote nothing from the "
     "settings file or the git change.")
+SUMMARY_HELP = (
+    "summary [<package>]\n"
+    "Shows what the final approval covers: the counts of changed files and their risky kinds, the outcome of each "
+    "final check, how many documents and decision records are drafted, and a since value, which you hand back to "
+    "mw production answer to approve. It changes nothing.\n"
+    "Refused except at the final approval, and refused when a file changed after the final checks read it.")
+ANSWER_HELP = ("record a person's answer to a stage that waits for one. To approve the final approval, --since is "
+               "required: it is the value mw production summary printed with what the person was shown.")
 RUN_NOTE_HELP = (
     "note [<package>] <task> --note <text>\n"
     "Adds one line to the run's notes file. Nothing else writes it, and no command prints it.\n"
@@ -170,10 +180,14 @@ def _build_parser() -> argparse.ArgumentParser:
                                 help="add one line to the run's notes file; nothing else writes it")
     _named(pnote, "task")
     pnote.add_argument("--note", help="one line, up to 500 characters, in your own words")
-    pans = prod_sub.add_parser("answer", help="record a person's answer to a stage that waits for one")
+    pans = prod_sub.add_parser("answer", help=ANSWER_HELP, description=ANSWER_HELP)
     _named(pans, "task", "stage", "approve|reject")
     pans.add_argument("--note", help=NOTE_HELP)  # a missing note is refused in plain words, not as a usage error
     pans.add_argument("--reopen", help=REOPEN_HELP)
+    pans.add_argument("--since", help="the value mw production summary printed with what the person was shown")
+    _named(prod_sub.add_parser("summary", description=SUMMARY_HELP,
+                               formatter_class=argparse.RawDescriptionHelpFormatter,
+                               help="print what the final approval covers; allowed only at the final approval"))
     _named(prod_sub.add_parser("status", help="show each task's stage and the answers recorded"))
     _named(prod_sub.add_parser("set-aside", description=SET_ASIDE_HELP,
                                formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -269,7 +283,9 @@ def _production(args: argparse.Namespace, root: Path) -> int:
         print(production.note(root, slug, words[0], args.note))
     elif args.action == "answer":
         task, stage, word = words
-        print(production.answer(root, slug, task, stage, word, args.note, reopen=args.reopen))
+        print(production.answer(root, slug, task, stage, word, args.note, reopen=args.reopen, since=args.since))
+    elif args.action == "summary":
+        print(production.summary(root, slug))
     elif args.action == "set-aside":
         print(production.set_aside(root, slug))
     else:

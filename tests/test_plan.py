@@ -129,10 +129,12 @@ def test_the_standard_format_is_build_test_review_with_checks_going_back_to_buil
         ("build", "work", None), ("test", "check", "build"), ("review", "check", "build")]
 
 
-def test_the_closing_sequence_is_a_review_then_a_human_gate_and_both_reopen():
+def test_the_closing_sequence_reviews_integrates_screens_then_asks_the_person():
     stages = plan.load_format("closing").stages
     assert [(s.id, s.kind, s.on_fail) for s in stages] == [
-        ("package-review", "check", "reopen"), ("human-approval", "gate", "reopen")]
+        ("package-review", "check", "reopen"), ("integration", "work", None), ("security-screen", "work", None),
+        ("security-review", "check", "reopen"), ("privacy-review", "check", "reopen"),
+        ("human-approval", "gate", "reopen")]
 
 
 def test_task_formats_leave_out_the_closing_sequence():
@@ -370,6 +372,13 @@ def test_each_form_a_card_may_cite_or_touch_loads(feature_pkg):
         "package:spec.md#scope", "package:technical-architect/design.md", "canon:ARCHITECTURE.md",
         "canon:ARCHITECTURE.md#interfaces", "canon:decisions/0015"]
     assert loaded.cards["store"].touches == ["src/app.py", "tests/", "docs/my notes.md"]
+
+
+def test_a_card_may_cite_the_privacy_engineers_review(feature_pkg):
+    loaded = loads(feature_pkg, card("store", needs=("`package:spec.md` what was agreed",
+                                                     "`package:privacy-engineer/review.md` the requirements")))
+    assert [str(r) for r in loaded.cards["store"].needs] == ["package:spec.md", "package:privacy-engineer/review.md"]
+    assert "integrator" not in plan._citable_roles() and "spec-reviewer" not in plan._citable_roles()
 
 
 def test_a_task_without_a_card_is_refused(feature_pkg):

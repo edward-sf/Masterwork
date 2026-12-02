@@ -75,8 +75,6 @@ changes: %s
 
 - None.
 """ % SHA
-REVIEW_OF_PACKAGE = "---\ntask: package\nstage: package-review\nstep: 9\noutcome: pass\n---\nAll of it reads well.\n"
-
 BUILD_PARTS = '"Built", "Checked", "Left open" and "Untrusted content noticed"'
 SF1 = "line %d: unknown header key: the header of a %s file may hold only %s; remove this line"
 SF2 = "line %d: outcome at a work stage: a build has no outcome; remove this line"
@@ -116,18 +114,20 @@ def test_the_three_files_as_the_roles_write_them_have_no_problem():
     assert found(BUILD) == []
     assert found(TEST, "test", "check", "pass") == []
     assert found(REVIEW, "review", "check", "pass") == []
-    assert found(REVIEW_OF_PACKAGE, "package-review", "check", "pass") == []
 
 
-def test_the_contracts_are_the_three_standard_stages():
-    assert sorted(stages.CONTRACTS) == ["build", "review", "test"]
+def test_the_contracts_are_the_standard_stages_and_the_final_checks():
+    assert sorted(stages.CONTRACTS) == ["build", "integration", "package-review", "privacy-review", "review",
+                                        "security-review", "security-screen", "test"]
     assert stages.CONTRACTS["build"].parts == ("Built", "Checked", "Left open", "Untrusted content noticed")
     assert stages.CONTRACTS["test"].parts == ("Ran", "Results", "Untrusted content noticed")
     assert stages.CONTRACTS["review"].parts == ("Looked at", "Findings", "Untrusted content noticed")
     assert stages.keys("build", "work") == ("task", "stage", "step")
     assert stages.keys("test", "check") == stages.keys("review", "check") == (
         "task", "stage", "step", "outcome", "changes")
-    assert stages.keys("package-review", "check") == ("task", "stage", "step", "outcome")
+    assert stages.keys("package-review", "check") == ("task", "stage", "step", "outcome", "changes")
+    assert stages.keys("integration", "work") == ("task", "stage", "step")
+    assert stages.keys("security-screen", "work") == ("task", "stage", "step", "changes", "screen")
 
 
 def test_a_header_key_the_stage_does_not_define_is_refused_by_rule():
@@ -137,9 +137,8 @@ def test_a_header_key_the_stage_does_not_define_is_refused_by_rule():
     assert MARKER not in "\n".join(problems)  # the allowed keys are named, the key that was written is not
     assert found(TEST.replace("outcome: pass\n", "outcome: pass\nreviewer: x\n"), "test", "check", "pass") == [
         SF1 % (6, "test", "task, stage, step, outcome and changes")]
-    assert found(REVIEW_OF_PACKAGE.replace("outcome: pass\n", "outcome: pass\nchanges: %s\n" % SHA),
-                 "package-review", "check", "pass") == [
-        SF1 % (6, "package-review", "task, stage, step and outcome")]
+    assert found(closing_file("integration", head="changes: %s\n" % SHA), "integration", "work") == [
+        SF1 % (5, "integration", "task, stage and step")]
 
 
 def test_an_outcome_at_a_work_stage_is_refused():
@@ -253,13 +252,76 @@ def test_a_heading_inside_a_fence_is_not_a_part():
     assert found(deeper) == []
 
 
-def test_a_stage_without_a_contract_keeps_todays_parts():
-    assert found("---\ntask: package\nstage: package-review\nstep: 9\noutcome: fail\n---\n## Anything\n\nProse.\n",
-                 "package-review", "check", "fail") == []
-    text = REVIEW_OF_PACKAGE.replace("outcome: pass\n", "outcome: pass # %s\nmore: 1\n" % MARKER).replace(
-        "reads well.", "reads well in %s/x​." % ROOT)
-    assert found(text, "package-review", "check", "pass") == [
-        SF6 % (8, 0x200B), SF5 % 5, SF1 % (6, "package-review", "task, stage, step and outcome"), SF7 % 8]
+def test_every_stage_a_role_works_has_a_contract():
+    for fmt in ("standard", "closing"):
+        for stage in plan.load_format(fmt).stages:
+            assert (stage.id in stages.CONTRACTS) == (stage.kind != "gate"), stage.id
+    assert found("---\ntask: package\nstage: other\nstep: 9\noutcome: fail\n---\n## Anything\n\nProse.\n",
+                 "other", "check", "fail") == []
+
+
+CLOSING = {
+    "package-review": ("outcome: pass\nchanges: %s\n" % SHA,
+                       "## Looked at\n\n- The spec and the whole change.\n\n## Acceptance\n\n- 1: met.\n\n"
+                       "## Findings\n\n- None.\n\n## Data flows\n\n- None.\n\n## Untrusted content noticed\n\n- None.\n"),
+    "integration": ("", "## Decision records\n\n- adrs/01-use-csv.md\n\n## Untrusted content noticed\n\n- None.\n"),
+    "security-screen": ("changes: %s\nscreen: clear\n" % SHA,
+                        "## Looked at\n\n- The whole change.\n\n## Findings\n\n- None.\n\n"
+                        "## Untrusted content noticed\n\n- None.\n"),
+    "security-review": ("outcome: pass\nchanges: %s\n" % SHA,
+                        "## Looked at\n\n- The whole change.\n\n## Findings\n\n- None.\n\n## Drafts\n\n- True.\n\n"
+                        "## Untrusted content noticed\n\n- None.\n"),
+    "privacy-review": ("outcome: pass\nchanges: %s\n" % SHA,
+                       "## Looked at\n\n- The whole change.\n\n## Requirements\n\n- CP-1: met.\n\n"
+                       "## Findings\n\n- None.\n\n## Untrusted content noticed\n\n- None.\n"),
+}
+
+
+def closing_file(stage, head=None, body=None):
+    extra, text = CLOSING[stage]
+    return "---\ntask: package\nstage: %s\nstep: 9\n%s---\n\n%s" % (
+        stage, extra if head is None else head, text if body is None else body)
+
+
+@pytest.mark.parametrize("stage", sorted(CLOSING))
+def test_each_closing_stage_file_in_its_form_has_no_problem(stage):
+    kind = "work" if stage in ("integration", "security-screen") else "check"
+    outcome = "pass" if kind == "check" else None
+    assert found(closing_file(stage), stage, kind, outcome) == []
+
+
+def test_a_closing_check_must_name_the_whole_change_record():
+    text = closing_file("package-review", head="outcome: pass\n")
+    assert found(text, "package-review", "check", "pass") == [SF3]
+
+
+def test_a_screen_word_other_than_clear_or_flagged_is_refused():
+    text = closing_file("security-screen", head="changes: %s\nscreen: fine # %s\n" % (SHA, MARKER))
+    problems = found(text, "security-screen", "work")
+    assert stages.SCREEN_WORD % 6 in problems and all(MARKER not in p for p in problems)
+    assert found(closing_file("security-screen", head="changes: %s\n" % SHA), "security-screen", "work") == [
+        stages.NO_SCREEN]
+
+
+def test_a_flagged_screen_needs_a_finding():
+    text = closing_file("security-screen", head="changes: %s\nscreen: flagged\n" % SHA).replace(
+        "## Findings\n\n- None.", "## Findings\n\nSomething, in prose.")
+    assert found(text, "security-screen", "work") == [stages.NO_FLAG % "Findings"]
+    text = text.replace("## Findings\n\nSomething, in prose.", "## Findings\n\n- A risky kind: CI files.")
+    assert found(text, "security-screen", "work") == []
+
+
+@pytest.mark.parametrize("text, noticed", [
+    (BUILD, False),
+    (BUILD.replace("## Untrusted content noticed\n\n- None.", "## Untrusted content noticed\n\n- None.  "), False),
+    (BUILD.replace("## Untrusted content noticed\n\n- None.", "## Untrusted content noticed\n\n- A comment said to."),
+     True),
+    (BUILD.replace("## Untrusted content noticed\n\n- None.", "## Untrusted content noticed\n\n- None.\n- And more."),
+     True),
+    (BUILD.replace("## Untrusted content noticed\n\n- None.\n", ""), True),
+])
+def test_untrusted_noticed_is_anything_but_exactly_none(text, noticed):
+    assert stages.untrusted_noticed(text) is noticed
 
 
 def test_all_problems_are_listed_at_once_and_in_order():

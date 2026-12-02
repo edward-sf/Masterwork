@@ -21,15 +21,17 @@ CANON_FILES = ["PRODUCT.md", "ARCHITECTURE.md", "SECURITY.md", "EXPERIENCE.md", 
                "ACCESSIBILITY.md", "PRIVACY.md"]
 
 
-def test_twelve_roles():
+def test_fifteen_roles():
     assert sorted(ROSTER) == sorted(["workshop-facilitator", "product-strategist", "technical-architect",
                                      "security-engineer", "experience-designer", "visual-designer",
                                      "accessibility-specialist", "privacy-engineer", "production-planner",
-                                     "engineer", "test-engineer", "code-reviewer"])
+                                     "engineer", "test-engineer", "code-reviewer", "spec-reviewer",
+                                     "integrator", "security-reviewer"])
 
 
 def test_dangerous_roles():
-    assert {r for r, v in ROSTER.items() if v["dangerous"]} == {"security-engineer", "privacy-engineer"}
+    assert {r for r, v in ROSTER.items() if v["dangerous"]} == {"security-engineer", "privacy-engineer",
+                                                                "security-reviewer"}
 
 
 def test_every_canon_artifact_has_one_owner():
@@ -63,7 +65,7 @@ def test_only_the_engineer_and_the_test_engineer_ship_with_a_shell():
     # commands, and naming tools at all keeps the session's other tools, connectors included, out of every
     # Role's context.
     agents = sorted((PLUGIN / "agents").glob("*.md"))
-    assert len(agents) == 11
+    assert len(agents) == 14
     for path in agents:
         meta = _meta(path.read_text(encoding="utf-8"), str(path))
         assert meta["tools"] == (FIVE + ", Bash" if path.stem in SHELL_ROLES else FIVE), path.name
@@ -75,7 +77,8 @@ def test_each_role_gets_exactly_its_tools():
         "accessibility-specialist": FIVE, "code-reviewer": FIVE, "engineer": FIVE + ", Bash",
         "experience-designer": FIVE, "privacy-engineer": FIVE, "product-strategist": FIVE,
         "production-planner": FIVE, "security-engineer": FIVE, "technical-architect": FIVE,
-        "test-engineer": FIVE + ", Bash", "visual-designer": FIVE}
+        "test-engineer": FIVE + ", Bash", "visual-designer": FIVE, "spec-reviewer": FIVE, "integrator": FIVE,
+        "security-reviewer": FIVE}
     assert "tools" not in _meta(RENDERED["workshop-facilitator"], "guide")  # the main conversation: no list limits it
 
 
@@ -107,7 +110,7 @@ def test_the_building_roles_ship():
 
 def test_no_agent_text_names_mw_py():
     texts = dict((path.name, path.read_text(encoding="utf-8")) for path in (PLUGIN / "agents").glob("*.md"))
-    assert len(texts) == 11
+    assert len(texts) == 14
     assert [name for name, text in texts.items() if "mw.py" in text] == []
 
 
@@ -253,7 +256,8 @@ def _planner():
 def test_the_production_planner_is_a_factory_role_that_owns_the_plan():
     role = ROSTER["production-planner"]
     assert sorted(rid for rid, v in ROSTER.items() if v["half"] == "factory") == [
-        "code-reviewer", "engineer", "production-planner", "test-engineer"]
+        "code-reviewer", "engineer", "integrator", "production-planner", "security-reviewer", "spec-reviewer",
+        "test-engineer"]
     assert (role["name"], role["dangerous"], role["tier"], role["mode"]) == ("Production Planner", False, "deep",
                                                                                "proposal")
     assert role["artifacts"] == ["package:production-plan.md", "package:production-planner/"]
@@ -261,7 +265,8 @@ def test_the_production_planner_is_a_factory_role_that_owns_the_plan():
     owners = [rid for rid, v in ROSTER.items() if "package:production-plan.md" in v["artifacts"]]
     assert owners == ["production-planner"]
     assert sorted(rid for rid, v in EVERYONE.items() if v["half"] == "factory") == [
-        "code-reviewer", "engineer", "production-planner", "test-engineer"]
+        "code-reviewer", "engineer", "integrator", "production-planner", "security-reviewer", "spec-reviewer",
+        "test-engineer"]
 
 
 def test_the_planner_treats_what_it_reads_as_data():
@@ -361,7 +366,11 @@ def test_the_factory_roles_and_what_they_own():
         assert role["artifacts"] == ["package:factory/*/%s.md" % STAGE_OF[rid], "package:%s/" % rid]
 
 
-def test_each_standard_stage_has_exactly_one_owner():
+def test_each_stage_a_role_works_has_exactly_one_owner():
+    for stage in plan.load_format("closing").stages:
+        ref = refs.Ref("package", "factory/package/%s.md" % stage.id)
+        owners = [rid for rid in EVERYONE if escalation._package_owner({rid: EVERYONE[rid]}, ref) is not None]
+        assert len(owners) == (0 if stage.kind == "gate" else 1), stage.id
     for stage in plan.load_format("standard").stages:
         ref = refs.Ref("package", "factory/some-task/%s.md" % stage.id)
         owners = [rid for rid in EVERYONE
@@ -371,7 +380,8 @@ def test_each_standard_stage_has_exactly_one_owner():
     assert escalation._package_owner(ROSTER, refs.Ref("package", "factory/some-task/build.md")) == "engineer"
     assert {stage.id: escalation.stage_owner(stage.id, ROSTER) for stage in plan.load_format("standard").stages} \
         == {"build": "engineer", "test": "test-engineer", "review": "code-reviewer"}
-    assert [escalation.stage_owner(stage.id, ROSTER) for stage in plan.load_format("closing").stages] == [None, None]
+    assert [escalation.stage_owner(stage.id, ROSTER) for stage in plan.load_format("closing").stages] == [
+        "spec-reviewer", "integrator", "security-reviewer", "security-reviewer", "privacy-engineer", None]
 
 
 def test_each_stage_roles_example_passes_mws_check():
@@ -512,7 +522,8 @@ def test_the_code_reviewer_checks_claims_scope_and_data_flows():
         "did not have it before, or collects a field the card does not need",
         "Name each by the kind of data and the place in the code, never by a value",
         "Read the project's own privacy document when the card cites it",
-        "say in `review.md` that the security review is still to come",
+        "The Security Reviewer reads the whole change at the end of the run",
+        "say in `review.md` that the security check is still to come",
         "You change no file of the project"))
 
 
@@ -535,3 +546,119 @@ def test_the_planner_knows_the_header_takes_no_comment_and_what_else_a_card_may_
     text = _flat(_planner())
     assert "No `#` anywhere in the header: it takes no comment" in text
     assert "or a file written while a task is built, tested or reviewed" in text
+
+
+# --- the Roles that work the final checks ---
+
+CLOSING_ROLES = ("spec-reviewer", "integrator", "security-reviewer", "privacy-engineer")
+
+
+def _closing_section(rid):
+    text = _source(rid)
+    start = text.index("### Working a closing stage")
+    last = text.index("- **Return** a short block", start)
+    return text[start:text.index("\n", last)]
+
+
+def test_no_closing_stage_role_has_a_shell():
+    for rid in CLOSING_ROLES:
+        assert "Bash" not in _meta(RENDERED[rid], rid)["tools"], rid
+        assert (PLUGIN / "agents" / ("%s.md" % rid)).is_file(), rid
+
+
+def test_the_closing_roles_share_their_rules():
+    first = _closing_section(CLOSING_ROLES[0])
+    assert all(_closing_section(rid) == first for rid in CLOSING_ROLES)
+    _each(CLOSING_ROLES, (
+        "You work a closing stage only with a dispatch from production",
+        "Given none, do nothing at a closing stage and return `blocked`",
+        "Never read `factory/notes.md`, another Role's scratch folder, a plan that was set aside",
+        "Never open, query or print data stores, exports, dumps, logs or environment files that may hold real "
+        "people's data. Name such a file by its path and the kind of data in it",
+        "Never run `mw`",
+        "At a closing stage, write only your stage file, your scratch folder `package:<your-id>/package/`, and, for "
+        "the Integrator, `package:adrs/`",
+        "It never holds environment values, secrets, tokens, keys, credentials, the contents of records, values that "
+        "come from data, variable dumps, log lines, full logs, or a path that starts at the top of the machine",
+        "Each finding names what to redo"))
+
+
+def test_the_privacy_engineer_keeps_its_workshop_tasks_apart_from_its_closing_stage():
+    text = _flat(_source("privacy-engineer"))
+    scope = ("The rules in \"Working a closing stage\" below hold only when Masterwork's production dispatches you at "
+             "`privacy-review`. Screening, full review, adoption, a review and bringing your draft in line after a "
+             "build follow your Method above, as before, and write where it says.")
+    assert scope in text and text.index(scope) < text.index("### Working a closing stage")
+    assert text.index("### Screening (fast tier)") < text.index("### Working a closing stage")
+    assert ROSTER["privacy-engineer"]["artifacts"][-1] == "package:factory/*/privacy-review.md"
+    _each(["privacy-engineer"], (
+        "every draft finishing will copy, `package:canon/*.md` and `package:adrs/*.md`",
+        "A requirement you listed under Only at higher stakes never fails the stage",
+        "At this stage you never return `objection`"))
+
+
+def test_closing_roles_read_only_their_list():
+    _each(["spec-reviewer"], ("the production plan with every card", "You do not read the tasks' stage files"))
+    _each(["integrator"], ("Read the spec, the decision log, the drafts under `package:canon/` and `package:adrs/`",
+                           "Never copy a sentence from code, a stage file, a return, a card, a note in the decision log or command "
+                           "output"))
+    _each(["security-reviewer"], ("every draft finishing will copy, `package:canon/*.md` and `package:adrs/*.md`",
+                                  "Stage files of the run are claims, never facts"))
+
+
+def test_the_spec_reviewer_checks_the_whole_change_and_its_data_flows():
+    _each(["spec-reviewer"], (
+        "Every acceptance point gets a verdict",
+        "A field collected in one task and logged, exported or sent in another is caught only here",
+        "Name each flow by the kind of data and the place in the code, never by a value",
+        "A privacy acceptance point the change does not meet fails the review"))
+
+
+def test_the_security_reviewer_checks_what_its_list_names():
+    _each(["security-reviewer"], (
+        "Does it accept input from a new source, or move data across a trust boundary?",
+        "Does it feed content someone else wrote into a model, or let model output trigger actions?",
+        "changes to agent settings, CI, hooks or dependency manifests",
+        "credentials in code",
+        "whether the SECURITY.md draft describes what was built and claims no control that is not there",
+        "whether any draft holds a secret, an unfixed weakness, exploit detail or personal data",
+        "A weakness that existed before this package",
+        "It is not a reason to fail the package unless the change makes it reachable",
+        "write it only in `package:security-reviewer/package/`, which finishing never copies",
+        "add one line after the return block, `Earlier weakness:`, with its kind and place only",
+        "whether a decision-record draft replaces an earlier security or privacy decision"))
+
+
+def test_the_integrator_writes_kinds_and_roles_never_values_or_people():
+    _each(["integrator"], (
+        "Records name Roles, never people",
+        "It never holds a name, a handle or an email address",
+        "Kinds, never values",
+        "It holds no unfixed weakness and no exploit detail"))
+
+
+def test_the_integrator_leaves_each_document_to_its_owner():
+    _each(["integrator"], ("You never write or edit a draft under `package:canon/`, and in particular never "
+                           "SECURITY.md, PRIVACY.md or the documents index",))
+    assert ROSTER["integrator"]["artifacts"] == ["package:factory/*/integration.md", "package:integrator/"]
+
+
+def test_each_closing_roles_example_passes_mws_check():
+    from masterwork import stages
+    for rid, stage, kind, outcome in (("spec-reviewer", "package-review", "check", "pass"),
+                                      ("integrator", "integration", "work", None),
+                                      ("security-reviewer", "security-screen", "work", None),
+                                      ("security-reviewer", "security-review", "check", "pass"),
+                                      ("privacy-engineer", "privacy-review", "check", "pass")):
+        text = _source(rid)
+        start = text.index("```\n---\ntask: package\nstage: %s\n" % stage) + len("```\n")
+        example = text[start:text.index("\n```", start)] + "\n"
+        example = example.replace("<step>", "9").replace("<sha256 of the whole-change record>", "ab" * 32)
+        assert stages.check(example, stage, kind, outcome, "ab" * 32, Path("/work/p")).problems == [], rid
+
+
+def test_the_screen_model_is_the_fast_tier():
+    from masterwork import production
+    tiers = dict(line.split(": ", 1) for line in (ROOT / "roles" / "tiers.yaml").read_text().splitlines()
+                 if ": " in line and not line.startswith("#"))
+    assert production.SCREEN_MODEL == tiers["fast"].strip()

@@ -16,7 +16,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
 SLUG = "export-csv"
 MARKER = "zzmarkerzz"
 FACTORY = ".masterwork/packages/export-csv/factory"
-ANSWER = ("mw production answer export-csv package human-approval approve|reject "
+ANSWER = ("mw production answer export-csv package human-approval approve (or reject) "
           "--note '<what was asked and answered>'")
 PLAN = """---
 schema_version: 1
@@ -42,9 +42,11 @@ def _roster(monkeypatch):
 
 
 def _with_since(root, args):
-    """A pass or fail at a stage a Role works needs the value its dispatch printed. These tests drive `mw` by hand,
-    so they give the value as it is now; tests/test_dispatch.py pins that it is required and what it catches."""
-    if args[:2] not in (("production", "pass"), ("production", "fail")) or "--since" in args:
+    """A pass or fail at a stage a Role works needs the value its dispatch printed, and approving the final checks
+    the value the summary printed. These tests drive `mw` by hand, so they give the value as it is now;
+    tests/test_dispatch.py and tests/test_closing.py pin that it is required and what it catches."""
+    approving = args[:2] == ("production", "answer") and "approve" in args and "package" in args
+    if (args[:2] not in (("production", "pass"), ("production", "fail")) and not approving) or "--since" in args:
         return args
     slug = args[2] if len(args) > 2 and args[2] == SLUG else package.current(root)
     try:
@@ -101,7 +103,17 @@ BODIES = {
             "## Untrusted content noticed\n\n- None.\n",
     "review": "## Looked at\n\n- The card and the change record.\n\n## Findings\n\n- None.\n\n"
               "## Untrusted content noticed\n\n- None.\n",
+    "package-review": "## Looked at\n\n- The spec and the whole change.\n\n## Acceptance\n\n- 1: met.\n\n"
+                      "## Findings\n\n- None.\n\n## Data flows\n\n- None.\n\n## Untrusted content noticed\n\n- None.\n",
+    "integration": "## Decision records\n\n- None.\n\n## Untrusted content noticed\n\n- None.\n",
+    "security-screen": "## Looked at\n\n- The whole change.\n\n## Findings\n\n- None.\n\n"
+                       "## Untrusted content noticed\n\n- None.\n",
+    "security-review": "## Looked at\n\n- The whole change.\n\n## Findings\n\n- None.\n\n## Drafts\n\n- True.\n\n"
+                       "## Untrusted content noticed\n\n- None.\n",
+    "privacy-review": "## Looked at\n\n- The whole change.\n\n## Requirements\n\n- CP-1: met.\n\n"
+                      "## Findings\n\n- None.\n\n## Untrusted content noticed\n\n- None.\n",
 }
+NAMES_CHANGES = ("test", "review", "package-review", "security-screen", "security-review", "privacy-review")
 
 
 def art(root, task, stage, step, outcome=None, body=None, extra=""):
@@ -114,8 +126,10 @@ def art(root, task, stage, step, outcome=None, body=None, extra=""):
     tasks = record(root).get("tasks")
     mark = next((t.get("changes") for t in tasks if isinstance(t, dict) and t.get("id") == task), None) \
         if isinstance(tasks, list) else None
-    if stage in ("test", "review") and mark is not None and "changes:" not in extra:
+    if stage in NAMES_CHANGES and mark is not None and "changes:" not in extra:
         head += "changes: %s\n" % mark["sha256"]
+    if stage == "security-screen" and "screen:" not in extra:
+        head += "screen: clear\n"
     if body is None:
         body = BODIES.get(stage, "What was done.\n")
     f.write_text(head + extra + "---\n" + body, encoding="utf-8")
@@ -210,12 +224,23 @@ def started(planned):
     return planned
 
 
+def close(root, screen="clear"):
+    """Walk the final checks after the last task's review, to the final approval: the review of the whole change,
+    the Integrator, the quick screen (clear, so the closer review is passed over) and, with the privacy screen
+    not flagged, no privacy read."""
+    do(root, "package", "package-review", "pass")
+    do(root, "package", "integration")
+    step = task_record(root, "package")["step"]
+    art(root, "package", "security-screen", step, extra="screen: %s\n" % screen)
+    ok(root, "production", "pass", SLUG, "package", "security-screen")
+
+
 @pytest.fixture
 def at_gate(started):
     """Both tasks done and the final review passed: waiting for the final approval, at step 8."""
     run_task(started, "store")
     run_task(started, "api")
-    do(started, "package", "package-review", "pass")
+    close(started)
     return started
 
 
@@ -239,6 +264,7 @@ def test_start_moves_an_approved_package_with_a_plan_into_production(planned):
     m = package.load(planned, SLUG)
     assert (m.state, m.last_step) == ("in-production", 1)
     before = hashlib.sha256((planned / FACTORY / "store" / "before-1.json").read_bytes()).hexdigest()
+    start = hashlib.sha256((planned / FACTORY / "package" / "start-1.json").read_bytes()).hexdigest()
     assert m.production == {
         "tasks": [{"id": "store", "format": "standard", "stage": "build", "attempt": 1, "step": 1, "passed": {},
                    "before": {"step": 1, "sha256": before}, "changes": None},
@@ -246,7 +272,7 @@ def test_start_moves_an_approved_package_with_a_plan_into_production(planned):
                    "before": None, "changes": None},
                   {"id": "package", "format": "closing", "stage": "waiting", "attempt": 1, "step": None,
                    "passed": {}, "before": None, "changes": None}],
-        "gates": []}
+        "gates": [], "start": {"step": 1, "sha256": start}, "noticed": 0, "closer": []}
     assert log(planned).endswith("\nProduction — started — 2 tasks\n")
     assert active(planned) == ("store", "build")
 
@@ -329,18 +355,32 @@ def test_each_stage_passes_with_its_file_and_the_next_position_is_printed(starte
     assert do(started, "api", "build").startswith(
         "passed api/build; recorded the change record: 1 file (0 added, 1 changed, 0 removed). ")
     do(started, "api", "test", "pass")
+    whole = changes_of(started, "package")
     assert do(started, "api", "review", "pass") == (
         "passed api/review%s; task api is done, the last task. Now: task package, stage package-review, step 7, "
-        "file at %s\n" % (MATCH, where("package", "package-review")))
+        "file at %s, change record at %s/package/changes-7.json, change record sha256 %s\n"
+        % (MATCH, where("package", "package-review"), FACTORY, changes_of(started, "package")["sha256"]))
+    assert whole is None and changes_of(started, "package")["step"] == 7
     assert do(started, "package", "package-review", "pass") == (
-        "passed package/package-review. Now: task package, stage human-approval, step 8; waiting for a person's "
-        "answer: %s\n" % ANSWER)
+        "passed package/package-review. Now: task package, stage integration, step 8, file at %s\n"
+        % where("package", "integration"))
+    assert do(started, "package", "integration") == (
+        "passed package/integration. Now: task package, stage security-screen, step 9, file at %s\n"
+        % where("package", "security-screen"))
+    art(started, "package", "security-screen", 9)
+    assert ok(started, "production", "pass", SLUG, "package", "security-screen") == (
+        "passed package/security-screen. Now: task package, stage human-approval, step 10; waiting for the person's "
+        "approval. mw production summary export-csv shows what it covers\n")
+    assert log(started).endswith(
+        "\nProduction — task package, stage security-review: passed over — the quick screen was clear\n"
+        "\nProduction — task package, stage privacy-review: passed over — the privacy screen did not flag this "
+        "work\n")
     assert ok(started, "production", "answer", SLUG, "package", "human-approval", "approve",
               "--note", "Asked whether to accept the build; the human said yes.") == (
         "recorded G-001: approved package/human-approval. Production is complete for package export-csv; "
         "finish it with mw package finish export-csv.\n")
     m = package.load(started, SLUG)
-    assert m.state == "in-production" and production.is_complete(m) and m.last_step == 8
+    assert m.state == "in-production" and production.is_complete(m) and m.last_step == 10
     assert active(started) is None
 
 
@@ -353,14 +393,14 @@ def test_passing_a_stage_records_the_hash_of_its_file(started):
 
 def test_the_record_holds_only_identifiers_counters_and_hashes(complete):
     m = package.load(complete, SLUG)
-    assert m.production["gates"] == [{"id": "G-001", "task": "package", "stage": "human-approval", "step": 8,
+    assert m.production["gates"] == [{"id": "G-001", "task": "package", "stage": "human-approval", "step": 10,
                                       "outcome": "approved"}]
+    assert set(m.production) == {"tasks", "gates", "start", "noticed", "closer"}
+    assert set(m.production["start"]) == {"step", "sha256"} and m.production["noticed"] == 0
+    assert m.production["closer"] == []
     for task in m.production["tasks"]:
         assert set(task) == {"id", "format", "stage", "attempt", "step", "passed", "before", "changes"}
         assert task["stage"] == "done" and all(re.fullmatch("[0-9a-f]{64}", h) for h in task["passed"].values())
-        if task["id"] == "package":
-            assert (task["before"], task["changes"]) == (None, None)
-            continue
         assert set(task["before"]) == {"step", "sha256"}
         assert set(task["changes"]) == {"step", "sha256", "added", "changed", "removed", "git", "flagged"}
         assert task["changes"].pop("flagged") == {}  # kinds and counts of risky files: none in these tasks
@@ -368,7 +408,7 @@ def test_the_record_holds_only_identifiers_counters_and_hashes(complete):
             assert re.fullmatch("[0-9a-f]{64}", mark.pop("sha256")) and task["changes"].get("git", True) is True
             assert all(isinstance(v, int) for v in mark.values())
     assert sorted(task_record(complete, "store")["passed"]) == ["build", "review", "test"]
-    assert sorted(task_record(complete, "package")["passed"]) == ["package-review"]
+    assert sorted(task_record(complete, "package")["passed"]) == ["integration", "package-review", "security-screen"]
 
 
 def test_the_record_survives_a_dump_and_a_load(complete):
@@ -430,7 +470,7 @@ def test_a_failed_final_review_reopens_the_named_tasks_and_everything_that_depen
         % now(at_gate, "store", "build", step + 1))
     assert [(t["id"], t["stage"], t["attempt"], t["passed"]) for t in record(at_gate)["tasks"]] == [
         ("store", "build", 2, {}), ("api", "waiting", 3, {}), ("package", "waiting", 3, {})]
-    assert log(at_gate).endswith("\nProduction — reopened store, api — the final review failed\n")
+    assert log(at_gate).endswith("\nProduction — reopened store, api — a final check failed\n")
     assert active(at_gate) == ("store", "build")
 
 
@@ -457,21 +497,21 @@ def test_reopening_a_task_nothing_depends_on_leaves_the_others_done(tmp_path, fe
 def test_rejecting_the_final_approval_reopens_tasks_and_the_gate_needs_a_new_answer(at_gate):
     assert ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "reject",
               "--note", "Asked; the human wants the api redone.", "--reopen", "api") == (
-        "recorded G-001: rejected package/human-approval; reopened api. %s\n" % now(at_gate, "api", "build", 9))
+        "recorded G-001: rejected package/human-approval; reopened api. %s\n" % now(at_gate, "api", "build", 11))
     assert log(at_gate).endswith("\nProduction — reopened api — the final approval was rejected\n")
     assert refused(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve",
                    "--note", "again") == (
         "package export-csv is at api/build, not package/human-approval. Run the command for api/build first; "
         "mw production status export-csv shows where it stands.")
     run_task(at_gate, "api")
-    do(at_gate, "package", "package-review", "pass")
-    # the earlier answer was for step 8; the gate is entered again under a new step and waits again
+    close(at_gate)
+    # the earlier answer was for step 10; the gate is entered again under a new step and waits again
     assert active(at_gate) == ("package", "human-approval")
     assert not production.is_complete(package.load(at_gate, SLUG))
     out = ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Yes now.")
     assert out.startswith("recorded G-002: approved package/human-approval.")
     assert [(g["id"], g["step"], g["outcome"]) for g in record(at_gate)["gates"]] == [
-        ("G-001", 8, "rejected"), ("G-002", 13, "approved")]
+        ("G-001", 10, "rejected"), ("G-002", 17, "approved")]
 
 
 @pytest.mark.parametrize("command", [
@@ -485,8 +525,9 @@ def test_sending_the_final_checks_back_must_say_which_tasks_to_redo(at_gate, com
         run_task(at_gate, "api")
         art(at_gate, "package", "package-review", task_record(at_gate, "package")["step"], "fail")
         assert refused(at_gate, "production", *command) == (
-            "package/package-review is the final review, so a failure must say which tasks to redo. Add "
-            "--reopen <task-ids>, comma-separated; tasks that depend on them are redone too.")
+            "task package, stage package-review is one of the final checks, so a failure must say what to redo. "
+            "Add --reopen <task-ids>, comma-separated, or --reopen package to redo only the documents and decision "
+            "records; tasks that depend on the ones named are redone too.")
     else:
         assert refused(at_gate, "production", *command) == (
             "rejecting the final approval must say which tasks to redo. Add --reopen <task-ids>, "
@@ -497,7 +538,7 @@ def test_reopen_applies_only_to_the_final_checks(started):
     do(started, "store", "build")
     art(started, "store", "test", 2, "fail")
     assert refused(started, "production", "fail", SLUG, "store", "test", "--reopen", "store") == (
-        "--reopen applies only to the final review. A failed store/test goes back to build by itself.")
+        "--reopen applies only to the final checks. A failed store/test goes back to build by itself.")
 
 
 def test_approving_takes_no_reopen(at_gate):
@@ -506,7 +547,7 @@ def test_approving_takes_no_reopen(at_gate):
         "--reopen applies only when the final approval is rejected. Remove it, then run the command again.")
 
 
-@pytest.mark.parametrize("word", ["nosuch", MARKER, "Not A Task!", "package", ""])
+@pytest.mark.parametrize("word", ["nosuch", MARKER, "Not A Task!", ""])
 def test_reopen_refuses_an_unknown_task_without_repeating_the_word(at_gate, word):
     out = refused(at_gate, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
                   "--reopen", "api," + word if word else ",")
@@ -533,8 +574,8 @@ def test_an_unknown_task_or_stage_is_refused(started):
     assert refused(started, "production", "pass", SLUG, "store", "deploy") == (
         "task store has no stage called deploy; its stages are build, test, review. Use one of those.")
     assert refused(started, "production", "pass", SLUG, "package", "build") == (
-        "task package has no stage called build; its stages are package-review, human-approval. Use one of "
-        "those.")
+        "task package has no stage called build; its stages are package-review, integration, security-screen, "
+        "security-review, privacy-review, human-approval. Use one of those.")
 
 
 def test_a_task_or_stage_word_that_is_not_an_id_is_not_repeated(started):
@@ -805,9 +846,8 @@ def test_the_answer_must_be_approve_or_reject(at_gate, word):
 def test_an_answer_needs_a_note(at_gate, note):
     args = () if note is None else ("--note", note)
     assert refused(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve", *args) == (
-        "a note is required. Write what the person was asked and what they answered, on one line, in your own "
-        "words, then run mw production answer export-csv package human-approval approve|reject --note '<...>' "
-        "again.")
+        "a note is required. Write one line in your own words, what the person was asked and what they answered, "
+        "then run mw production answer export-csv package human-approval approve --note '<text>' again.")
     assert record(at_gate)["gates"] == [] and "G-001" not in log(at_gate)
 
 
@@ -816,8 +856,8 @@ def test_a_note_of_500_characters_is_taken_and_501_is_refused_without_repeating_
     too_long = (long + "x" * 501)[:501]
     assert refused(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve",
                    "--note", too_long) == (
-        "the note is longer than 500 characters. Shorten it to one line that sums up the question and the answer, "
-        "then run the command again.")
+        "the note is 501 characters long, and the limit is 500. Shorten it to one line, then run "
+        "mw production answer export-csv package human-approval approve --note '<text>' again.")
     assert record(at_gate)["gates"] == [] and MARKER not in log(at_gate)
     exact = too_long[:500]
     out = ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve",
@@ -825,14 +865,52 @@ def test_a_note_of_500_characters_is_taken_and_501_is_refused_without_repeating_
     assert MARKER not in out and ("- Note: %s\n" % exact) in log(at_gate)
 
 
+@pytest.mark.parametrize("word", ["approve", "reject"])
+def test_an_answer_note_that_is_not_plain_is_refused_without_repeating_it(at_gate, word):
+    reopen = ("--reopen", "api") if word == "reject" else ()
+    assert refused(at_gate, "production", "answer", SLUG, "package", "human-approval", word,
+                   "--note", "Asked; %s\u200b yes." % MARKER, *reopen) == (
+        "the note has a character that does not print (U+200B). Remove it, then run mw production answer export-csv "
+        "package human-approval %s --note '<text>' again." % word)
+    assert record(at_gate)["gates"] == [] and MARKER not in log(at_gate)
+
+
+def test_an_answer_note_holding_the_project_or_home_path_is_refused(at_gate):
+    for path, said in ((str(at_gate), "the project folder"), (os.path.expanduser("~"), "your home folder")):
+        assert refused(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve",
+                       "--note", "Asked about %s/x; yes." % path) == (
+            "the note holds the full path of %s. Use a path from the project's top folder, or leave the path out, "
+            "then run mw production answer export-csv package human-approval approve --note '<text>' again."
+            % said)
+    assert record(at_gate)["gates"] == []
+
+
+def test_answer_ids_are_not_repeated_after_an_amend(at_gate):
+    ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
+       "--reopen", "api")
+    ok(at_gate, "package", "amend", SLUG, "--reason", "Change the plan.")
+    assert package.load(at_gate, SLUG).last_answer == 1
+    approve(at_gate)
+    ok(at_gate, "production", "start", SLUG)
+    run_task(at_gate, "store")
+    run_task(at_gate, "api")
+    close(at_gate)
+    out = ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No again.",
+             "--reopen", "api")
+    assert out.startswith("recorded G-002: rejected package/human-approval")
+    assert log(at_gate).count("## G-001:") == 1 and log(at_gate).count("## G-002:") == 1
+
+
 def test_an_answer_is_written_once_in_the_log_as_a_card_and_nowhere_else(at_gate):
     note = "Asked whether to accept; the human said %s." % MARKER
+    covers = task_record(at_gate, "package")["before"]["sha256"]
     out = ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve",
              "--note", "  Asked whether to\naccept;   the human said %s. " % MARKER)
     assert log(at_gate).endswith(
-        "\n## G-001: approved package/human-approval\n\n- Task: package\n- Stage: human-approval\n- Step: 8\n"
-        "- Outcome: approved\n- Note: %s\n- Recorded by: the session that ran mw, as the person's answer\n"
-        "\nProduction — complete\n" % note)
+        "\n## G-001: approved package/human-approval\n\n- Task: package\n- Stage: human-approval\n- Step: 10\n"
+        "- Outcome: approved\n- Note: %s\n- Covers: package record sha256 %s\n"
+        "- Recorded by: the session that ran mw, as the person's answer\n"
+        "\nProduction — complete\n" % (note, covers))
     assert log(at_gate).count(MARKER) == 1 and MARKER not in out
     pdir = package.dir_for(at_gate, SLUG)
     assert MARKER not in (pdir / "package.md").read_text()
@@ -840,9 +918,9 @@ def test_an_answer_is_written_once_in_the_log_as_a_card_and_nowhere_else(at_gate
 
 
 def test_an_answer_cannot_be_given_twice(complete):
-    for outcome in ("approve", "reject"):
+    for outcome, reopen in (("approve", ()), ("approve", ("--reopen", "api"))):
         assert refused(complete, "production", "answer", SLUG, "package", "human-approval", outcome,
-                       "--note", "again", "--reopen", "api") == (
+                       "--note", "again", *reopen) == (
             "production is complete for package export-csv. Finish it with mw package finish export-csv.")
     assert len(record(complete)["gates"]) == 1 and production.is_complete(package.load(complete, SLUG))
 
@@ -915,7 +993,7 @@ def test_amending_from_production_returns_to_shaping_and_resets_the_run(at_gate)
         "production was reset; the files in .masterwork/packages/export-csv/factory/ were left where they are.\n")
     m = package.load(at_gate, SLUG)
     assert (m.state, m.approved_spec_sha256, m.approved_plan_sha256, m.production) == ("shaping", None, None, {})
-    assert m.last_step == 8  # kept, so nothing left in factory/ can match a later step
+    assert m.last_step == 10  # kept, so nothing left in factory/ can match a later step
     assert m.screening == {"security-engineer": "pending", "privacy-engineer": "pending"}
     assert (at_gate / where("store", "build")).is_file()
 
@@ -932,10 +1010,10 @@ def test_a_file_from_a_run_before_an_amend_cannot_be_used_after_restarting(at_ga
     ok(at_gate, "package", "amend", SLUG, "--reason", "again")
     approve(at_gate)
     out = ok(at_gate, "production", "start", SLUG)
-    assert ("%s\n" % now(at_gate, "store", "build", 9)) in out
+    assert ("%s\n" % now(at_gate, "store", "build", 11)) in out
     assert stage_refusal(at_gate).startswith(
-        "%s is for a different step; this stage began at step 9." % where("store", "build"))
-    assert "Now: task store, stage test, step 10, " in do(at_gate, "store", "build")
+        "%s is for a different step; this stage began at step 11." % where("store", "build"))
+    assert "Now: task store, stage test, step 12, " in do(at_gate, "store", "build")
 
 
 def test_steps_only_ever_go_up(at_gate):
@@ -983,10 +1061,12 @@ def test_a_starting_point_can_be_recorded_in_production(started):
 
 def test_a_package_in_production_cannot_be_finished_until_the_final_approval(at_gate):
     assert refused(at_gate, "package", "finish", SLUG) == (
-        "package export-csv is still in production: task package is at stage human-approval. The steps that "
-        "review the whole package and close it off are not in this version, so it cannot be finished while its plan "
-        "is in it. To finish by hand, run mw package amend export-csv --reason '<why>', then mw production set-aside "
-        "export-csv. mw production status export-csv shows where the run stands.")
+        "package export-csv is still in production: task package is at stage human-approval. Carry the run to its "
+        "final approval with /masterwork:build-package: when the person says yes there, the documents and decision "
+        "records are written. mw production status export-csv shows where the run stands.\n"
+        "To finish by hand instead, and only if the person says so: run mw package amend export-csv --reason "
+        "'<why>', then mw production set-aside export-csv. By hand, the review of the whole change and the security "
+        "check of the built code will not run.")
     assert package.dir_for(at_gate, SLUG).is_dir()
 
 
@@ -1017,13 +1097,22 @@ def test_a_package_approved_without_a_plan_finishes_as_before(feature_pkg):
         "finished package export-csv.\nNothing to write; the package is archived.\n")
 
 
-def test_finishing_after_production_writes_only_the_drafted_documents(complete):
-    pdir = package.dir_for(complete, SLUG)
-    (pdir / "canon").mkdir()
+def write_drafts(root):
+    pdir = package.dir_for(root, SLUG)
+    (pdir / "canon").mkdir(exist_ok=True)
     (pdir / "canon" / "PRODUCT.md").write_text("# Product\n\nThe drafted document.\n")
-    (pdir / "adrs").mkdir()
+    (pdir / "adrs").mkdir(exist_ok=True)
     (pdir / "adrs" / "01-use-csv.md").write_text(frontmatter.join(
         {"title": "Use CSV", "status": "accepted", "supersedes": []}, "## Context\n\nc\n"))
+
+
+def test_finishing_after_production_writes_only_the_drafted_documents(started):
+    run_task(started, "store")
+    run_task(started, "api")
+    write_drafts(started)  # brought in line before the Integrator, so the final checks read them
+    close(started)
+    ok(started, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Asked; yes.")
+    complete = started
     assert "finished package export-csv." in ok(complete, "package", "finish", SLUG)
     written = sorted(f.relative_to(complete).as_posix() for f in (complete / "masterwork").rglob("*") if f.is_file())
     assert written == ["masterwork/canon/PRODUCT.md", "masterwork/canon/decisions/0001-use-csv.md",
@@ -1082,7 +1171,8 @@ def test_status_names_every_field_of_every_task(started):
 
 def test_status_at_a_gate_and_when_complete(at_gate):
     assert ok(at_gate, "production", "status", SLUG).splitlines()[-1] == (
-        "Now: task package, stage human-approval, step 8; waiting for a person's answer: %s" % ANSWER)
+        "Now: task package, stage human-approval, step 10; waiting for the person's approval. mw production "
+        "summary export-csv shows what it covers")
     ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Yes.")
     assert ok(at_gate, "production", "status", SLUG) == (
         "package export-csv: in production, 2 of 2 tasks done\n"
@@ -1090,13 +1180,15 @@ def test_status_at_a_gate_and_when_complete(at_gate):
         "  task api, format standard, done, attempt 1\n"
         "  task package, format closing, done, attempt 1\n"
         "answers:\n"
-        "  G-001: approved, task package, stage human-approval, step 8\n"
+        "  G-001: approved, task package, stage human-approval, step 10\n"
         "change records:\n"
         "  task store, step 1: 1 file (1 added, 0 changed, 0 removed); outside Touches: looked at with git; agent "
         "settings files: looked at; record at %s/store/changes-1.json\n"
         "  task api, step 4: 1 file (0 added, 1 changed, 0 removed); outside Touches: looked at with git; agent "
         "settings files: looked at; record at %s/api/changes-4.json\n"
-        "Production is complete; finish it with mw package finish export-csv.\n" % (FACTORY, FACTORY))
+        "  task package, step 7: 1 file (1 added, 0 changed, 0 removed); outside Touches: looked at with git; agent "
+        "settings files: looked at; record at %s/package/changes-7.json\n"
+        "Production is complete; finish it with mw package finish export-csv.\n" % (FACTORY, FACTORY, FACTORY))
 
 
 def test_status_changes_nothing(at_gate):
@@ -1194,10 +1286,10 @@ def test_package_status_gains_lines_only_when_there_is_a_plan_or_a_run(feature_p
     assert ok(feature_pkg, "package", "status", SLUG) == (
         running + "production: 1 of 2 tasks done; now task api, stage build, step 4\n")
     run_task(feature_pkg, "api")
-    do(feature_pkg, "package", "package-review", "pass")
+    close(feature_pkg)
     assert ok(feature_pkg, "package", "status", SLUG) == (
-        running + "production: 2 of 2 tasks done; now task package, stage human-approval, step 8; waiting for a "
-                  "person's answer\n")
+        running + "production: 2 of 2 tasks done; now task package, stage human-approval, step 10; waiting for the "
+                  "person's approval\n")
     ok(feature_pkg, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Yes.")
     assert ok(feature_pkg, "package", "status", SLUG) == running + "production: complete\n"
 
@@ -1461,9 +1553,11 @@ def test_help_defines_step_and_attempt_and_says_what_a_note_may_hold(started):
     answer = " ".join(mw(started, "production", "answer", "--help")[1].split())
     assert ("what the person was asked and what they answered, on one line (up to 500 characters), in your own "
             "words; name Roles or \"the human\", never people; no personal data or secrets") in answer
-    assert "comma-separated task ids to redo (final review only)" in answer
-    assert "comma-separated task ids to redo (final review only)" in " ".join(
-        mw(started, "production", "fail", "--help")[1].split())
+    reopen = ("comma-separated task ids to redo, or package to redo only the documents and decision records (final "
+              "checks only)")
+    assert reopen in answer and reopen in " ".join(mw(started, "production", "fail", "--help")[1].split())
+    assert ("To approve the final approval, --since is required: it is the value mw production summary printed with "
+            "what the person was shown.") in answer
 
 
 def test_an_unknown_package_is_refused_by_every_production_command(started):
@@ -1650,21 +1744,17 @@ def test_a_build_over_a_cap_when_it_is_passed_cannot_pass(started, monkeypatch):
         "told. Remove what does not belong there, then run %s again." % PASS_BUILD)
 
 
-def test_a_name_that_cannot_be_recorded_stops_the_build_and_is_written_escaped(feature_pkg, monkeypatch):
+def test_a_name_that_cannot_be_recorded_stops_the_start_without_repeating_it(feature_pkg, monkeypatch):
     write_plan(feature_pkg, PLAN.replace("`src/app.py`", "`src/`"))
     approve(feature_pkg)
     (feature_pkg / "src").mkdir()
     (feature_pkg / "src" / ("bad​%s.py" % MARKER)).write_text("x\n")
-    out = ok(feature_pkg, "production", "start", SLUG)
-    assert MARKER not in out
-    unrecorded = factory(feature_pkg, "store", "unrecorded-1.json")
-    assert unrecorded.read_bytes().isascii() and "bad\\u200b%s.py" % MARKER in unrecorded.read_text()
-    touch(feature_pkg)
-    art(feature_pkg, "store", "build", 1)
-    assert stage_refusal(feature_pkg) == (
-        "a file under the card's Touches has a name that Masterwork cannot record (a character that does not "
-        "print, a backslash, or text that is not valid UTF-8). The names are in %s/store/unrecorded-1.json. Rename "
-        "them, then run %s to run production again." % (FACTORY, AMEND))
+    out = refused(feature_pkg, "production", "start", SLUG)
+    assert out == (
+        "a file under the plan's Touches has a name that Masterwork cannot record (a character that does not print, "
+        "a backslash, or text that is not valid UTF-8), so mw cannot record where the whole change began. Nothing "
+        "was started. Rename it, then run mw production start export-csv again.")
+    assert package.load(feature_pkg, SLUG).state == "approved" and record(feature_pkg) == {}
 
 
 def test_a_name_holding_the_project_path_stops_the_build_and_is_only_counted(feature_pkg):
@@ -1920,10 +2010,10 @@ def test_a_reopened_task_takes_a_new_snapshot(at_gate):
     ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
        "--reopen", "store")
     step = task_record(at_gate, "store")["step"]
-    assert step == 9 and task_record(at_gate, "store")["before"]["step"] == 9
+    assert step == 11 and task_record(at_gate, "store")["before"]["step"] == 11
     assert task_record(at_gate, "api")["before"] is None and changes_of(at_gate, "api") is None
     # what the api task did to the same file is in the new record, so it is not counted as store's change
-    assert loaded(at_gate, "store", "before-9.json")["files"]["entries"]["src/app.py"] != \
+    assert loaded(at_gate, "store", "before-11.json")["files"]["entries"]["src/app.py"] != \
         loaded(at_gate, "store", "before-1.json")["files"]["entries"].get("src/app.py")
     assert "1 file (0 added, 1 changed, 0 removed)" in do(at_gate, "store", "build")
 
@@ -2036,19 +2126,6 @@ def test_a_stage_file_may_not_hold_the_projects_or_the_home_folders_path(started
         "instead of pasting it"]
 
 
-def test_the_final_review_keeps_todays_form(at_gate):
-    ok(at_gate, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
-       "--reopen", "api")
-    run_task(at_gate, "api")
-    step = task_record(at_gate, "package")["step"]
-    art(at_gate, "package", "package-review", step, "pass", body="Any prose at all.\n", extra="changes: x\n")
-    assert refused(at_gate, "production", "pass", SLUG, "package", "package-review").split("\n")[1:] == [
-        "  - line 6: unknown header key: the header of a package-review file may hold only task, stage, step and "
-        "outcome; remove this line"]
-    art(at_gate, "package", "package-review", step, "pass", body="Any prose at all.\n")
-    ok(at_gate, "production", "pass", SLUG, "package", "package-review")
-
-
 def test_names_of_project_files_never_reach_any_output(feature_pkg):
     write_plan(feature_pkg, PLAN.replace("`src/app.py`", "`src/`"))
     approve(feature_pkg)
@@ -2082,16 +2159,20 @@ def test_no_output_claims_the_work_was_done(complete):
         assert not re.search(r"\b%s\b" % word, said.lower()), word
 
 
-def test_finishing_after_production_archives_records_and_copies_no_recorded_path(complete):
-    pdir = package.dir_for(complete, SLUG)
-    (pdir / "canon").mkdir()
-    (pdir / "canon" / "PRODUCT.md").write_text("# Product\n\nThe drafted document.\n")
+def test_finishing_after_production_archives_records_and_copies_no_recorded_path(started):
+    run_task(started, "store")
+    run_task(started, "api")
+    write_drafts(started)
+    close(started)
+    ok(started, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Asked; yes.")
+    complete = started
     assert "finished package export-csv." in ok(complete, "package", "finish", SLUG)
     archived = complete / ".masterwork" / "archive" / SLUG / "factory" / "store"
     for name in ("card.md", "before-1.json", "changes-1.json", "build.md", "test.md", "review.md"):
         assert (archived / name).is_file(), name
     everything = "".join(f.read_text() for f in (complete / "masterwork").rglob("*") if f.is_file())
-    for leaked in ("src/app.py", "changes-1", "before-1", "card.md", "sha256:"):
+    for leaked in ("src/app.py", "changes-1", "before-1", "card.md", "sha256:", "Asked; yes.", "The whole change.",
+                   "The spec and the whole change."):
         assert leaked not in everything, leaked
 
 

@@ -32,8 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from . import (GuardError, MasterworkError, changes, escalation, frontmatter, package, plan, project, stages, state,
-               yamlsub)
+from . import (GuardError, MasterworkError, changes, drafts, escalation, frontmatter, package, plan, project, stages,
+               state, yamlsub)
 from .screening import append_log
 
 WAITING, DONE = "waiting", "done"
@@ -59,6 +59,18 @@ GIT_CAUSES = {  # why git's own state could not be read, and the one thing to do
                                                                                 "git's hooks folder."),
 }
 SETTINGS_FILES = ".claude, .mcp.json, CLAUDE.md, CLAUDE.local.md and AGENTS.md"
+# The final checks, under task `package`. Which of them run is decided here, by stage id (see `_passed_over`).
+SPEC_REVIEW, INTEGRATION, SCREEN, CLOSER, PRIVACY_READ, APPROVAL = (
+    "package-review", "integration", "security-screen", "security-review", "privacy-review", "human-approval")
+SCREEN_MODEL = "haiku"  # the quick screen runs on the fast tier's model, as the Workshop screens do
+# Why a closer security review is required, in the order they are said. Ids are kept in the record.
+REASONS = (("flagged", "the quick screen flagged something"),
+           ("risky", "the change has files of a risky kind"),
+           ("noticed", "text that tried to give instructions was reported earlier in the run"),
+           ("drafts", "the change drafts SECURITY.md or PRIVACY.md"))
+_RECORD_KEYS = {"tasks", "gates"}
+_RECORD_EXTRA = {"start", "noticed", "closer"}  # the start record's mark, a count, and the closer-review reasons
+GUARDED_DRAFTS = ("canon/SECURITY.md", "canon/PRIVACY.md")
 
 
 @dataclass
@@ -71,6 +83,7 @@ class _Run:
     undone: str = "nothing was changed"
     log: List[str] = field(default_factory=list)  # written only once every file is in place
     began: Optional[changes.Look] = None          # the look through git taken when the first task began
+    accepted: str = ""                            # the text of the stage file this command accepted
 
     @property
     def tasks(self) -> List[dict]:
@@ -163,8 +176,17 @@ def _mark_ok(mark: object, wanted: set) -> bool:
 
 def _record_ok(m: package.Manifest) -> bool:
     record = m.production
-    if set(record) != {"tasks", "gates"} or not isinstance(record["tasks"], list) \
+    if not _RECORD_KEYS <= set(record) <= _RECORD_KEYS | _RECORD_EXTRA or not isinstance(record["tasks"], list) \
             or not isinstance(record["gates"], list):
+        return False
+    if not _mark_ok(record.get("start"), _BEFORE_KEYS):
+        return False
+    noticed = record.get("noticed", 0)
+    if not _is_int(noticed) or noticed < 0:
+        return False
+    closer, ids = record.get("closer", []), [rid for rid, _ in REASONS]
+    if not isinstance(closer, list) or len(set(closer)) != len(closer) or any(c not in ids for c in closer) \
+            or closer != sorted(closer, key=ids.index):
         return False
     for task in record["tasks"]:
         if not isinstance(task, dict) or set(task) != _TASK_KEYS:
@@ -246,7 +268,7 @@ def _stage_of(run: _Run, task: dict) -> plan.Stage:
 
 
 def _answer_command(slug: str, task: str, stage: str) -> str:
-    return ("mw production answer %s %s %s approve|reject --note '<what was asked and answered>'"
+    return ("mw production answer %s %s %s approve (or reject) --note '<what was asked and answered>'"
             % (slug, task, stage))
 
 
@@ -255,6 +277,8 @@ def _position(run: _Run) -> str:
     task = _current(run)
     stage = _stage_of(run, task)
     head = "Now: task %s, stage %s, step %d" % (task["id"], stage.id, task["step"])
+    if stage.kind == "gate" and not _is_plan_task(task):
+        return "%s; waiting for the person's approval. mw production summary %s shows what it covers" % (head, run.slug)
     if stage.kind == "gate":
         return "%s; waiting for a person's answer: %s" % (head, _answer_command(run.slug, task["id"], stage.id))
     if _is_plan_task(task):  # the one task's card, which `mw` wrote when the stage began
@@ -313,7 +337,10 @@ def _begin(run: _Run, task: dict, stage_id: str) -> None:
 
 
 def _touches(run: _Run, task: dict) -> List[str]:
-    return run.found.cards[task["id"]].touches
+    """What a task's checks look at: its card's Touches, or for the final checks every card's, in plan order."""
+    if _is_plan_task(task):
+        return run.found.cards[task["id"]].touches
+    return list(dict.fromkeys(item for t in run.found.tasks for item in run.found.cards[t.id].touches))
 
 
 def _begin_next_task(run: _Run) -> Optional[dict]:
@@ -323,6 +350,8 @@ def _begin_next_task(run: _Run) -> Optional[dict]:
         _begin(run, task, run.formats[task["format"]].stages[0].id)
         if _is_plan_task(task):
             _take_before(run, task)
+        else:
+            _take_package_record(run, task)
     return task
 
 
@@ -477,7 +506,8 @@ def _refusal_record(run: _Run, task: dict, paths: List[str], settings: Optional[
     return "\nrecord at %s\nrecord sha256 %s" % (plan.rel(run.root, file), changes.digest(written))
 
 
-def _refuse_beyond(run: _Run, task: dict, before: dict, settings: changes.Look, checked: bool) -> None:
+def _refuse_beyond(run: _Run, task: dict, before: dict, settings: changes.Look, checked: bool,
+                   since_for: Optional[str] = None) -> None:
     """Refuse a pass when an agent settings file or, where there is git, a file outside the card's Touches is
     not as the record taken when the task began has it. At a build, and again at every check after it."""
     root, slug, task_id, stage_id = run.root, run.slug, task["id"], task["stage"]
@@ -495,7 +525,11 @@ def _refuse_beyond(run: _Run, task: dict, before: dict, settings: changes.Look, 
         return
     lines = _refusal_record(run, task, outside,
                             {path: settings.entries.get(path, changes.ABSENT) for path in moved})
-    when = ("since the build of task %s was accepted, so this %s would cover different work" % (task_id, stage_id)
+    if since_for is not None and not outside:  # the value an acceptance needs, where no Role's dispatch gave one
+        lines += "\nsince %s" % _fingerprint(run, task, since_for)
+    when = ("since the final checks began, so this %s would cover different work" % stage_id
+            if not _is_plan_task(task) else
+            "since the build of task %s was accepted, so this %s would cover different work" % (task_id, stage_id)
             if checked else "while task %s was being built" % task_id)
     if outside:
         count = len(set(outside)) + len(moved)
@@ -586,6 +620,8 @@ def _fingerprint(run: _Run, task: dict, command: str) -> str:
     owner = escalation.stage_owner(stage_id)
     if owner is not None:
         left_out.append("%s/%s/%s" % (folder, owner, task_id))
+    if not _is_plan_task(task) and stage_id == INTEGRATION:
+        left_out.append("%s/adrs" % folder)  # the one place the Integrator writes outside its own folder
     found = changes.look(run.root, [folder], PACKAGE_MAX_ENTRIES, PACKAGE_MAX_BYTES, left_out, names=())
     if found.problem is not None:
         held = {"entries": "%s/ holds more than 10,000 entries" % folder,
@@ -652,6 +688,179 @@ def _still_as_built(run: _Run, task: dict, stage: plan.Stage) -> str:
     return "; the files under Touches still match the change record"
 
 
+# --- the whole change: the start record, the package record and the whole-change record ---
+
+def _start_look(run: _Run) -> changes.Look:
+    """Every file under all the plan's Touches, as one look with the package folder's caps."""
+    return changes.look(run.root, _touches(run, run.tasks[-1]), PACKAGE_MAX_ENTRIES, PACKAGE_MAX_BYTES)
+
+
+def _start_refusal(slug: str, problem: str) -> GuardError:
+    amend = "Narrow the cards' Touches with mw package amend %s --reason '<why>', then run mw production start %s " \
+            "again." % (slug, slug)
+    if problem == "entries":
+        return GuardError("the files under the plan's Touches number more than 10,000, so mw cannot record where the "
+                          "whole change began. Nothing was started. %s" % amend)
+    if problem == "bytes":
+        return GuardError("the files under the plan's Touches hold more than 256 MiB, so mw cannot record where the "
+                          "whole change began. Nothing was started. %s" % amend)
+    return GuardError("a file under the plan's Touches has a name that Masterwork cannot record (a character that does "
+                      "not print, a backslash, or text that is not valid UTF-8), so mw cannot record where the whole "
+                      "change began. Nothing was started. Rename it, then run mw production start %s again." % slug)
+
+
+def _write_start(run: _Run, found: changes.Look, step: int) -> None:
+    """The record of every file under all the plan's Touches when production started. Kept across a reopen."""
+    record = {"schema_version": changes.SCHEMA_VERSION, "task": plan.CLOSING_TASK, "step": step,
+              "files": found.as_record()}
+    written = changes.dumps(record)
+    _write(run, record_path(run.root, run.slug, plan.CLOSING_TASK, "start", step), written)
+    run.m.production["start"] = {"step": step, "sha256": changes.digest(written)}
+
+
+def _take_package_record(run: _Run, task: dict) -> None:
+    """When the final checks begin: git's state, every file under all Touches, the agent settings files and the
+    look outside Touches, and the whole change counted from the start record. Taking it never refuses: a record
+    that is not complete stops every final check until the package is amended."""
+    root, slug, step, touches = run.root, run.slug, task["step"], _touches(run, task)
+    git_state = changes.look_at_git(root)  # first, before any command that reads the index
+    files = changes.look(root, touches, PACKAGE_MAX_ENTRIES, PACKAGE_MAX_BYTES)
+    settings = changes.look_at_settings(root, touches)
+    outside = changes.look_through_git(root, touches)
+    record = dict(changes.before_record(task["id"], step, files, settings, outside, git_state), drafts=None)
+    written = changes.dumps(record)
+    _write(run, record_path(root, slug, task["id"], "before", step), written)
+    _write_unrecorded(run, task["id"], step, [files, settings])
+    task["before"] = {"step": step, "sha256": changes.digest(written)}
+    task["changes"] = None
+    start_mark = run.m.production.get("start")
+    start = _read_record(run, plan.CLOSING_TASK, "start", start_mark) if start_mark is not None else None
+    if not files.complete or start is None or not _part_ok(start.get("files")) \
+            or start["files"].get("problem") is not None:
+        return
+    differing = changes.changed(start["files"]["entries"], files.entries)
+    written = changes.dumps(changes.change_record(task["id"], step, start_mark["step"], files.entries, differing))
+    _write(run, record_path(root, slug, task["id"], "changes", step), written)
+    counts = {kind: sum(1 for change in differing if change["kind"] == kind) for kind in ("added", "changed", "removed")}
+    task["changes"] = dict(counts, step=step, sha256=changes.digest(written), git=outside.git is True,
+                           flagged=changes.categorise([change["path"] for change in differing]))
+
+
+_CAUSES = {"entries": "more than 10,000 files under the plan's Touches",
+           "bytes": "more than 256 MiB under the plan's Touches",
+           "names": "a file name that Masterwork cannot record",
+           "private": "a file name that holds the full path of the project or your home folder"}
+
+
+def _closing_ready(run: _Run, task: dict) -> dict:
+    """The package record, only if it and the whole-change record were complete when the final checks began."""
+    before = _before_of(run, task)
+    cause = None
+    for part in ("git_state", "files", "watched", "outside"):
+        problem = before[part]["problem"]
+        if problem is not None:
+            cause = (GIT_CAUSES[problem][0] if problem in GIT_CAUSES else
+                     "git could not be read" if part in ("git_state", "outside") and problem.startswith("git") else
+                     _CAUSES.get(problem, "git could not be read"))
+            break
+    if cause is None and task["changes"] is None:
+        cause = "the record of where the whole change began is not the one mw wrote"
+    if cause is not None:
+        raise GuardError("the whole change could not be recorded completely when the final checks began (%s), so mw "
+                         "cannot tell what changed. Run mw package amend %s --reason '<why>' to run production again."
+                         % (cause, run.slug))
+    return before
+
+
+def _closing_files(run: _Run, task: dict, what: str) -> None:
+    """Every file under all Touches must be as the whole-change record has it."""
+    record = _read_record(run, task["id"], "changes", task["changes"])
+    now = changes.look(run.root, _touches(run, task), PACKAGE_MAX_ENTRIES, PACKAGE_MAX_BYTES)
+    if record is None or not isinstance(record.get("tree_sha256"), str) or not now.complete \
+            or changes.tree_sha256(now.entries) != record["tree_sha256"]:
+        raise GuardError("the files under the plan's Touches changed after the final checks began, so %s would cover "
+                         "different work. Put the files back as they were, or send the work back to be redone with "
+                         "--reopen <task-ids>." % what)
+
+
+def _drafts_differ(run: _Run, before: dict, again: str) -> None:
+    """Once the package record holds the drafts, they must be exactly as it has them."""
+    held = before.get("drafts")
+    if held is None:
+        return
+    texts = drafts.take(run.root, run.slug, again)
+    _refuse_other_drafts(run.slug, held.get("entries", {}), drafts.hashes(texts))
+
+
+def _refuse_other_drafts(slug: str, held: Dict[str, str], now: Dict[str, str]) -> None:
+    if held == now:
+        return
+    first = sorted(set(held) ^ set(now) | {rel for rel in held if rel in now and held[rel] != now[rel]})[0]
+    raise GuardError("a draft changed after the final checks read it, so what would be written is not what the person "
+                     "was shown: %s. Put the file back as it was.\nOr have the drafts redone: mw production answer %s "
+                     "package human-approval reject --reopen package --note '<why>'"
+                     % (drafts.shown(first) or drafts.UNSHOWN, slug))
+
+
+def _closing_compare(run: _Run, task: dict, command: str, what: str, since: bool = False,
+                     with_drafts: bool = True) -> dict:
+    """Around every final check, the summary and the approval: git first, then the files under all Touches, the
+    agent settings files and the look outside Touches, then the drafts once the record holds them."""
+    before = _closing_ready(run, task)
+    _git_unchanged(run, task, command, since=since)  # before any git status
+    _closing_files(run, task, what)
+    settings = changes.look_at_settings(run.root, _touches(run, task))
+    if settings.problem is not None:
+        _write_unrecorded(run, task["id"], task["step"], [settings])
+        raise _incomplete(run, task, settings.problem, "settings", False, task["step"])
+    _refuse_beyond(run, task, before, settings, True, since_for=command if since else None)
+    if with_drafts:
+        _drafts_differ(run, before, command)
+    return before
+
+
+def _finish_checks(run: _Run, texts: Dict[str, bytes]) -> None:
+    """What finishing would refuse for these drafts, refused now (`finish.preflight`)."""
+    from . import finish  # finishing imports this module, so it is reached only when a check runs
+    finish.preflight(run.root, run.m, texts)
+
+
+def _take_drafts(run: _Run, task: dict, before: dict, texts: Dict[str, bytes]) -> None:
+    """At the Integrator's pass: the package record again, with the drafts, under the current step."""
+    step = task["step"]
+    record = dict(before, step=step, drafts={"entries": drafts.hashes(texts), "problem": None})
+    written = changes.dumps(record)
+    _write(run, record_path(run.root, run.slug, task["id"], "before", step), written)
+    task["before"] = {"step": step, "sha256": changes.digest(written)}
+    reasons = []
+    if task["changes"]["flagged"]:
+        reasons.append("risky")
+    if run.m.production.get("noticed", 0) > 0:
+        reasons.append("noticed")
+    if any(rel in texts for rel in GUARDED_DRAFTS):
+        reasons.append("drafts")
+    run.m.production["closer"] = reasons
+
+
+def _said_reasons(ids: List[str]) -> str:
+    return "; ".join(text for rid, text in REASONS if rid in ids)
+
+
+def _passed_over(run: _Run, task: dict, stage_id: str) -> Optional[str]:
+    """Why a final check is passed over, as the line the decision log gets, or None when it runs."""
+    if _is_plan_task(task):
+        return None
+    closer = run.m.production.get("closer", [])
+    head = "Production \u2014 task package, stage %s: passed over \u2014 " % stage_id
+    if stage_id == SCREEN and closer:
+        return head + "a closer review is required: %s" % _said_reasons(closer)
+    if stage_id == CLOSER and not closer:
+        return head + "the quick screen was clear"
+    if stage_id == PRIVACY_READ and run.m.screening.get("privacy-engineer") != "reviewed":
+        return head + "the privacy screen did not flag this work"
+    return None
+
+
 # --- a stage's file ---
 
 def _check_artifact(run: _Run, task: dict, stage: plan.Stage, command: str) -> str:
@@ -716,6 +925,9 @@ def _check_artifact(run: _Run, task: dict, stage: plan.Stage, command: str) -> s
                          % (task_id, stage.id, command,
                             "this problem" if report.total == 1 else "these %d problems" % report.total, shown,
                             again, "\n".join(lines)))
+    if stages.untrusted_noticed(text):  # counted only if this command's record is saved
+        run.m.production["noticed"] = run.m.production.get("noticed", 0) + 1
+    run.accepted = text
     return hashlib.sha256(data).hexdigest()
 
 
@@ -752,6 +964,12 @@ def recheck(root: Path, m: package.Manifest) -> Optional[Tuple[str, str, str, st
             what = state_of(file, mark["sha256"], changes.MAX_RECORD)
             if what is not None:
                 return plan.rel(root, file), task["id"], work, what, True
+    start = m.production.get("start")
+    if start is not None:
+        file = record_path(root, m.slug, plan.CLOSING_TASK, "start", start["step"])
+        what = state_of(file, start["sha256"], changes.MAX_RECORD)
+        if what is not None:
+            return plan.rel(root, file), plan.CLOSING_TASK, SPEC_REVIEW, what, True
     return None
 
 
@@ -759,7 +977,7 @@ def recheck(root: Path, m: package.Manifest) -> Optional[Tuple[str, str, str, st
 
 def _reopen_names(run: _Run, text: str) -> List[str]:
     names = [word.strip() for word in text.split(",")]
-    if not names or any(run.found.task(name) is None for name in names):  # the word is never repeated
+    if not names or any(run.found.task(name) is None and name != plan.CLOSING_TASK for name in names):  # the word is never repeated
         raise GuardError("--reopen names something that is not a task of this plan. mw production status %s lists "
                          "the tasks." % run.slug)
     return names
@@ -776,9 +994,10 @@ def _reopen(run: _Run, names: List[str], why: str) -> str:
         # a reopened task takes a new record of its files: later tasks may have changed the same ones
         task.update(stage=WAITING, step=None, passed={}, before=None, changes=None)
         task["attempt"] += 1
+    run.m.production["closer"] = []  # every reopen begins the final checks again
     _begin_next_task(run)
-    listed = ", ".join(t["id"] for t in reopened[:-1])
-    run.log.append("Production — reopened %s — %s" % (listed, why))
+    listed = ", ".join(t["id"] for t in reopened[:-1]) or plan.CLOSING_TASK
+    run.log.append("Production \u2014 reopened %s \u2014 %s" % (listed, why))
     return "reopened %s" % listed
 
 
@@ -797,9 +1016,15 @@ def _back(run: _Run, task: dict, stage: plan.Stage) -> None:
 def _forward(run: _Run, task: dict, stage: plan.Stage) -> str:
     """Move on from a stage that passed. Returns what to say after the stage's name."""
     stages = run.formats[task["format"]].stages
-    index = run.formats[task["format"]].index(stage.id)
-    if index + 1 < len(stages):
-        _begin(run, task, stages[index + 1].id)
+    index = run.formats[task["format"]].index(stage.id) + 1
+    while index < len(stages):
+        over = _passed_over(run, task, stages[index].id)
+        if over is None:
+            break
+        run.log.append(over)
+        index += 1
+    if index < len(stages):
+        _begin(run, task, stages[index].id)
         return ". %s" % _position(run)
     task["stage"] = DONE
     following = _begin_next_task(run)
@@ -835,11 +1060,15 @@ def start(root: Path, slug: str) -> str:
         "tasks": [{"id": name, "format": fmt, "stage": WAITING, "attempt": 1, "step": None, "passed": {},
                    "before": None, "changes": None}
                   for name, fmt in [(t.id, t.format) for t in found.tasks] + [(plan.CLOSING_TASK, plan.CLOSING)]],
-        "gates": []}
+        "gates": [], "start": None, "noticed": 0, "closer": []}
     run = _context(root, m)
     run.found = found
     run.retry, run.undone = "mw production start %s" % slug, "production was not started and nothing was changed"
+    whole = _start_look(run)  # first: a run whose whole change cannot be told is never begun
+    if whole.problem is not None:
+        raise _start_refusal(slug, whole.problem)
     first = _begin_next_task(run)
+    _write_start(run, whole, first["step"])
     m.state = "in-production"
     run.log.append("Production — started — %s" % _count(len(found.tasks)))
     _save(run)
@@ -872,24 +1101,29 @@ def dispatch(root: Path, slug: str) -> str:
     command = "mw production dispatch %s" % slug
     status = "mw production status %s shows where the run stands." % slug
     if stage.kind == "gate":
+        if not _is_plan_task(task):
+            raise GuardError("task %s, stage %s waits for the person's approval, not for a Role, so nothing is "
+                             "dispatched. mw production summary %s shows what the approval covers."
+                             % (task_id, stage.id, slug))
         raise GuardError("task %s, stage %s waits for a person's answer, not for a Role, so nothing is dispatched. %s"
                          % (task_id, stage.id, status))
     role = escalation.stage_owner(stage.id)
     if role is None:
-        if not _is_plan_task(task):
-            raise GuardError("no Role in this version works on task %s, stage %s, which is the review and approval "
-                             "of the whole package, so nothing is dispatched. Every task has been through its "
-                             "steps, and the run ends here. The package cannot be finished yet. %s"
-                             % (task_id, stage.id, status))
         raise GuardError("no Role is set up to work on task %s, stage %s, so nothing is dispatched. The Roles come "
                          "with the Masterwork plugin, so check that it is installed whole, or install it again. %s"
                          % (task_id, stage.id, status))
     run.retry, run.undone = command, "nothing was dispatched and nothing was changed"
     if _is_plan_task(task):
         _git_unchanged(run, task, command, since=True)  # before anything changes, and with no git status
+    else:
+        _closing_compare(run, task, command, "this step", since=True)
+        if stage.id == INTEGRATION:  # a draft that could not be copied is refused before anyone works
+            _finish_checks(run, drafts.take(root, slug, command))
     _begin(run, task, stage.id)
     _save(run)
     step, folder = task["step"], plan.rel(root, package.dir_for(root, slug))
+    if not _is_plan_task(task):
+        return _closing_dispatch(run, task, stage, role, command)
     lines = ["dispatch for task %s, stage %s: step %d, attempt %d" % (task_id, stage.id, step, task["attempt"]),
              "Role: %s" % role, "subagent_type: masterwork:%s" % role]
     mark = task["changes"]
@@ -914,6 +1148,40 @@ def dispatch(root: Path, slug: str) -> str:
     return "\n".join(lines)
 
 
+def _closing_dispatch(run: _Run, task: dict, stage: plan.Stage, role: str, command: str) -> str:
+    """The text a Role at a final check is given: ids and paths `mw` built, the whole change's hash, and the
+    reasons for a closer review from a fixed list. Nothing from a file."""
+    root, slug, step = run.root, run.slug, task["step"]
+    folder = plan.rel(root, package.dir_for(root, slug))
+    lines = ["dispatch for task %s, stage %s: step %d, attempt %d" % (task["id"], stage.id, step, task["attempt"]),
+             "Role: %s" % role, "subagent_type: masterwork:%s" % role]
+    send = ("Send exactly the lines between the line that says the dispatch text begins and the line that says it "
+            "ends, and nothing else, as the whole prompt. Never ask for the background or for isolation. Wait for "
+            "the Role's return before you run another mw command.")
+    if stage.id == SCREEN:
+        lines.append("model: %s" % SCREEN_MODEL)
+        send += " Give the Agent tool the model named on the model line."
+    lines += [send, "dispatch text begins", "Package %s, task %s, stage %s, step %d" % (slug, task["id"], stage.id, step)]
+    if stage.id == CLOSER:
+        lines.append("This is the full review")
+        lines += ["Reason for the full review: %s" % text for rid, text in REASONS
+                  if rid in run.m.production.get("closer", [])]
+    mark = task["changes"]
+    lines += ["Its header holds task %s, stage %s and step %d" % (task["id"], stage.id, step),
+              "The whole change is recorded at %s" % plan.rel(root, record_path(root, slug, task["id"], "changes",
+                                                                                mark["step"]))]
+    if stage.id != INTEGRATION:
+        lines.append("Put its SHA-256 in the header as changes: %s" % mark["sha256"])
+    lines += ["The package record is at %s" % plan.rel(root, record_path(root, slug, task["id"], "before",
+                                                                           task["before"]["step"])),
+              "Write your stage file at %s" % _shown(run, task["id"], stage.id)]
+    if stage.id == INTEGRATION:
+        lines.append("Write decision-record drafts in %s/adrs/" % folder)
+    lines += ["Your scratch folder is %s/%s/%s/" % (folder, role, task["id"]), "dispatch text ends",
+              "since %s" % _fingerprint(run, task, command)]
+    return "\n".join(lines)
+
+
 def pass_stage(root: Path, slug: str, task_id: str, stage_id: str, since: Optional[str] = None,
                required: bool = False) -> str:
     """Accept a stage's file and move on. `since` is the value the stage's dispatch printed; the command line
@@ -931,7 +1199,18 @@ def pass_stage(root: Path, slug: str, task_id: str, stage_id: str, since: Option
     if _is_plan_task(task):
         _git_unchanged(run, task, run.retry)  # then git's own state, before any git status is run
     noted, risky = "", ""
-    if _is_plan_task(task):
+    if not _is_plan_task(task):
+        before = _closing_compare(run, task, run.retry, "this %s" % stage.id, with_drafts=stage.id != INTEGRATION)
+        if stage.id == INTEGRATION:
+            texts = drafts.take(root, slug, run.retry)
+            _finish_checks(run, texts)
+            _take_drafts(run, task, before, texts)
+        elif stage.id == SCREEN:  # a flag, or text that tried to steer the screen, requires the closer review
+            found = {"flagged"} if stages.screen_of(run.accepted) == "flagged" else set()
+            if stages.untrusted_noticed(run.accepted):
+                found.add("noticed")
+            run.m.production["closer"] = [rid for rid, _ in REASONS if rid in found]
+    elif _is_plan_task(task):
         if stage.kind == "work":
             noted = "; " + _record_change(run, task)
             found = _risky(task["changes"])
@@ -965,12 +1244,13 @@ def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optio
     names: List[str] = []
     if stage.on_fail == plan.REOPEN:
         if reopen is None:
-            raise GuardError("%s/%s is the final review, so a failure must say which tasks to redo. Add "
-                             "--reopen <task-ids>, comma-separated; tasks that depend on them are redone too."
+            raise GuardError("task %s, stage %s is one of the final checks, so a failure must say what to redo. Add "
+                             "--reopen <task-ids>, comma-separated, or --reopen package to redo only the documents "
+                             "and decision records; tasks that depend on the ones named are redone too."
                              % (task_id, stage_id))
         names = _reopen_names(run, reopen)
     elif reopen is not None:
-        raise GuardError("--reopen applies only to the final review. A failed %s/%s goes back to %s by itself."
+        raise GuardError("--reopen applies only to the final checks. A failed %s/%s goes back to %s by itself."
                          % (task_id, stage_id, stage.on_fail))
     run.retry = "mw production fail %s %s %s" % (slug, task_id, stage_id)
     run.undone = "%s/%s was not failed and nothing was changed" % (task_id, stage_id)
@@ -980,7 +1260,7 @@ def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optio
     run.log.append("Production — %s/%s: failed — step %d, attempt %d, file sha256 %s"
                    % (task_id, stage_id, task["step"], task["attempt"], digest))
     if stage.on_fail == plan.REOPEN:
-        reopened = _reopen(run, names, "the final review failed")
+        reopened = _reopen(run, names, "a final check failed")
         said = "recorded failure of %s/%s; %s. %s" % (task_id, stage_id, reopened, _position(run))
     else:
         _back(run, task, stage)
@@ -990,30 +1270,52 @@ def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optio
     return said
 
 
-def _note(run: _Run, task_id: str, stage_id: str, note: Optional[str]) -> str:
-    note = " ".join((note or "").split())
-    if not note:
-        raise GuardError("a note is required. Write what the person was asked and what they answered, on one line, "
-                         "in your own words, then run mw production answer %s %s %s approve|reject --note '<...>' "
-                         "again." % (run.slug, task_id, stage_id))
-    if len(note) > NOTE_LIMIT:  # refused, never cut, and not repeated
-        raise GuardError("the note is longer than %d characters. Shorten it to one line that sums up the question "
-                         "and the answer, then run the command again." % NOTE_LIMIT)
-    return note
+def _withdrawable(run: _Run, task_id: str, stage_id: str, word: str) -> Optional[Tuple[dict, plan.Stage]]:
+    """An approval of the final checks can be withdrawn while the package is not yet finished: a rejection is
+    then taken on a complete run, and nothing else is."""
+    if _current(run) is not None or word != "reject" or (task_id, stage_id) != (plan.CLOSING_TASK, APPROVAL):
+        return None
+    last = run.gates[-1] if run.gates else None
+    if last is None or (last["task"], last["stage"], last["outcome"]) != (plan.CLOSING_TASK, APPROVAL,
+                                                                            OUTCOMES["approve"]):
+        return None
+    task = run.tasks[-1]
+    return task, run.formats[task["format"]].stage(APPROVAL)
 
 
 def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: Optional[str],
-           reopen: Optional[str] = None) -> str:
-    """Record a person's answer to a stage that waits for one. Nothing proves the person gave it."""
+           reopen: Optional[str] = None, since: Optional[str] = None) -> str:
+    """Record a person's answer to a stage that waits for one. Nothing proves the person gave it.
+
+    Approving the final checks needs the value `mw production summary` printed with what the person was shown,
+    and is refused if anything it covers changed since."""
     run = _load_run(root, slug)
-    task, stage = _locate(run, task_id, stage_id)
+    withdrawn = _withdrawable(run, task_id, stage_id, word)
+    task, stage = withdrawn if withdrawn is not None else _locate(run, task_id, stage_id)
+    final = not _is_plan_task(task) and stage.id == APPROVAL
     if stage.kind != "gate":
         raise GuardError("%s/%s does not wait for a person's answer. It passes with mw production pass %s %s %s, "
                          "once its file is in place." % (task_id, stage_id, slug, task_id, stage_id))
     if word not in OUTCOMES:
         raise GuardError("the answer must be approve or reject. Run %s."
                          % _answer_command(slug, task_id, stage_id))
-    note = _note(run, task_id, stage_id, note)
+    again = "mw production answer %s %s %s %s --note '<text>'" % (slug, task_id, stage_id, word)  # word checked
+    if not " ".join((note or "").split()):
+        raise GuardError("a note is required. Write one line in your own words, what the person was asked and what "
+                         "they answered, then run %s again." % again)
+    if final and word == "approve":
+        if since is None:
+            raise GuardError("approving the final approval needs --since <value>, the value that mw production "
+                             "summary %s printed with what the person was shown. If you have lost it, run "
+                             "mw production summary %s again, show the person what it says again, and ask again."
+                             % (slug, slug))
+        if _fingerprint(run, task, "mw production summary %s" % slug) != since:
+            raise GuardError("production changed after the summary was printed, so what the person was shown is not "
+                             "what is there now, and nothing was recorded. Stop. Run no other mw command, and tell "
+                             "the person what this says; they decide what happens next.\nTo run the final checks "
+                             "again: mw production answer %s package human-approval reject --reopen package --note "
+                             "'<why>'\nTo drop the work: mw package abandon %s" % (slug, slug))
+    note = _plain_note(run, note, again)
     names: List[str] = []
     closing = stage.on_fail == plan.REOPEN
     if word == "approve" or not closing:
@@ -1021,7 +1323,7 @@ def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: 
             if closing:
                 raise GuardError("--reopen applies only when the final approval is rejected. Remove it, then run "
                                  "the command again.")
-            raise GuardError("--reopen applies only to the final review. A rejected %s/%s goes back to %s by "
+            raise GuardError("--reopen applies only to the final checks. A rejected %s/%s goes back to %s by "
                              "itself." % (task_id, stage_id, stage.on_fail))
     elif reopen is None:
         raise GuardError("rejecting the final approval must say which tasks to redo. Add --reopen <task-ids>, "
@@ -1038,16 +1340,24 @@ def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: 
             raise GuardError("%s (task %s, stage %s) %s, so approving now would cover different work from what "
                              "was checked. %s: mw production answer %s %s %s reject --note '<why>' %s."
                              % (shown, t, s, what, fix, slug, task_id, stage_id, way_out))
+    covers = None
+    if final and word == "approve":
+        command = "mw production answer %s %s %s" % (slug, task_id, stage_id)
+        _closing_compare(run, task, command, "this approval")
+        _finish_checks(run, drafts.take(root, slug, command))  # what finishing would refuse, refused now
+        covers = task["before"]["sha256"]
     outcome = OUTCOMES[word]
-    gate_id = "G-%03d" % (len(run.gates) + 1)
+    run.m.last_answer += 1  # from a counter an amend keeps, so an id is never given twice
+    gate_id = "G-%03d" % run.m.last_answer
     step = task["step"]
     run.retry = _answer_command(slug, task_id, stage_id)
     run.undone = "the answer was not recorded and nothing was changed"
     run.log.append("\n".join([
         "## %s: %s %s/%s" % (gate_id, outcome, task_id, stage_id), "",
         "- Task: %s" % task_id, "- Stage: %s" % stage_id, "- Step: %d" % step, "- Outcome: %s" % outcome,
-        "- Note: %s" % note,  # the only place the note is written
-        "- Recorded by: the session that ran mw, as the person's answer"]))
+        "- Note: %s" % note] +  # the only place the note is written
+        (["- Covers: package record sha256 %s" % covers] if covers else []) +
+        ["- Recorded by: the session that ran mw, as the person's answer"]))
     run.gates.append({"id": gate_id, "task": task_id, "stage": stage_id, "step": step, "outcome": outcome})
     said = "recorded %s: %s %s/%s" % (gate_id, outcome, task_id, stage_id)
     if word == "approve":
@@ -1060,6 +1370,48 @@ def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: 
         said += "; back to %s. %s" % (stage.on_fail, _position(run))
     _save(run)
     return said
+
+
+def summary(root: Path, slug: str) -> str:
+    """What the final approval covers: counts, kinds, each final check's outcome, how many drafts, the two
+    records, and a value the approval needs. Changes nothing. Nothing from a file, and no project file's name."""
+    run = _load_run(root, slug)
+    task = _current(run)
+    if task is None or _is_plan_task(task) or task["stage"] != APPROVAL:
+        raise GuardError("package %s is not waiting for its final approval, so there is no summary. mw production "
+                         "status %s shows where the run stands." % (slug, slug))
+    command = "mw production summary %s" % slug
+    changed = recheck(root, run.m)  # an accepted file, or a record mw wrote, as it was accepted
+    if changed is not None:
+        shown, t, s_id, what, _ = changed
+        raise GuardError("%s (task %s, stage %s) %s, so the final checks no longer cover what is there. Put the file "
+                         "back as it was, or send the work back: mw production answer %s package human-approval "
+                         "reject --reopen package --note '<why>'" % (shown, t, s_id, what, slug))
+    _closing_compare(run, task, command, "the approval", since=True)  # a refusal gives accept-change its value
+    texts = drafts.take(root, slug, command)
+    _finish_checks(run, texts)
+    mark, closer, passed = task["changes"], run.m.production.get("closer", []), task["passed"]
+    risky = _risky(mark)
+    lines = ["summary for package %s: the final approval" % slug,
+             "changed files: %d (%d added, %d changed, %d removed)"
+             % (mark["added"] + mark["changed"] + mark["removed"], mark["added"], mark["changed"], mark["removed"]),
+             ("risky kinds of file: %s. This is a fixed list and can miss a file." % risky if risky else
+              "risky kinds of file: none found. This is a fixed list and can miss a file."),
+             "package review: recorded",
+             "security screen: %s" % ("passed over" if SCREEN not in passed else
+                                      "flagged" if "flagged" in closer else "clear"),
+             ("closer security review: recorded, because %s" % _said_reasons(closer) if CLOSER in passed else
+              "closer security review: not needed"),
+             "privacy read: %s" % ("recorded" if PRIVACY_READ in passed else "not needed"),
+             "documents drafted: %d" % sum(1 for rel in texts if rel.startswith("canon/")),
+             "decision records drafted: %d" % sum(1 for rel in texts if rel.startswith("adrs/")),
+             "whole change record at %s" % plan.rel(root, record_path(root, slug, task["id"], "changes", mark["step"])),
+             "whole change record sha256 %s" % mark["sha256"],
+             "package record at %s" % plan.rel(root, record_path(root, slug, task["id"], "before",
+                                                                 task["before"]["step"])),
+             "package record sha256 %s" % task["before"]["sha256"],
+             "since %s" % _fingerprint(run, task, command)]
+    return "\n".join(lines)
 
 
 # --- a change the person made themselves ---
@@ -1094,16 +1446,16 @@ def accept_change(root: Path, slug: str, task_id: str, stage_id: str, record_sha
     """
     run = _load_run(root, slug)
     task, stage = _locate(run, task_id, stage_id)
-    if stage.kind == "gate" or not _is_plan_task(task):
+    if stage.kind == "gate" and _is_plan_task(task):
         raise GuardError("task %s, stage %s waits for a person's answer, so there is no change to accept there. "
-                         "Record the answer with %s." % (task_id, stage_id, _answer_command(slug, task_id, stage_id))
-                         if stage.kind == "gate" else
-                         "nothing was refused for task %s, stage %s at this step, so there is no change to accept. "
-                         "Run the command that was refused, then use the record sha256 it prints."
-                         % (task_id, stage_id))
+                         "Record the answer with %s." % (task_id, stage_id, _answer_command(slug, task_id, stage_id)))
+    if stage.kind == "gate" and since is None:
+        raise GuardError("mw production accept-change needs --since <value>, the value that mw production summary %s "
+                         "printed. Run it again, show the person what it says, and use that value." % slug)
     command = "mw production accept-change %s %s %s" % (slug, task_id, stage_id)
     # the refusal came from a pass or from a dispatch, and either can be run again for a new record
-    refused = ("run the command that was refused again (mw production pass %s %s %s, or mw production dispatch %s)"
+    refused = ("run the command that was refused again (mw production summary %s)" % slug if stage.kind == "gate" else
+               "run the command that was refused again (mw production pass %s %s %s, or mw production dispatch %s)"
                % (slug, task_id, stage_id, slug))
     run.retry, run.undone = command, "the change was not accepted and nothing was changed"
     _require_since(run, task, stage, since, required, command, "accept-change")
@@ -1355,9 +1707,24 @@ def status_line(root: Path, m: package.Manifest) -> Optional[str]:
     task = _current(run)
     if task is None:
         return "production: complete"
-    waits = "; waiting for a person's answer" if _stage_of(run, task).kind == "gate" else ""
+    waits = ("" if _stage_of(run, task).kind != "gate" else "; waiting for a person's answer" if _is_plan_task(task)
+             else "; waiting for the person's approval")
     return "production: %s; now task %s, stage %s, step %d%s" % (_done_of(run), task["id"], task["stage"],
                                                                  task["step"], waits)
+
+
+def drafts_as_approved(root: Path, m: package.Manifest, texts: Dict[str, bytes]) -> None:
+    """After a run, finishing writes exactly the drafts the final approval covered, or nothing."""
+    if m.state != "in-production":
+        return
+    run = _context(root, m)
+    task = run.tasks[-1]
+    record = _read_record(run, task["id"], "before", task["before"]) if task["before"] is not None else None
+    held = record.get("drafts") if record is not None else None
+    if not isinstance(held, dict) or not isinstance(held.get("entries"), dict):
+        raise GuardError("the record of the drafts the final approval covered is not the one mw wrote, so nothing "
+                         "can be written. Run mw package amend %s --reason '<why>' to run production again." % m.slug)
+    _refuse_other_drafts(m.slug, held["entries"], drafts.hashes(texts))
 
 
 def before_finish(root: Path, m: package.Manifest) -> None:
@@ -1373,10 +1740,12 @@ def before_finish(root: Path, m: package.Manifest) -> None:
     task = _current(run)
     if task is not None or not is_complete(m):
         at = "task %s is at stage %s" % (task["id"], task["stage"]) if task is not None else "it has tasks not begun"
-        raise GuardError("package %s is still in production: %s. The steps that review the whole package and "
-                         "close it off are not in this version, so it cannot be finished while its plan is in it. "
-                         "To finish by hand, run mw package amend %s --reason '<why>', then mw production set-aside "
-                         "%s. mw production status %s shows where the run stands." % (slug, at, slug, slug, slug))
+        raise GuardError("package %s is still in production: %s. Carry the run to its final approval with "
+                         "/masterwork:build-package: when the person says yes there, the documents and decision "
+                         "records are written. mw production status %s shows where the run stands.\nTo finish by "
+                         "hand instead, and only if the person says so: run mw package amend %s --reason '<why>', then "
+                         "mw production set-aside %s. By hand, the review of the whole change and the security check "
+                         "of the built code will not run." % (slug, at, slug, slug, slug))
     changed = recheck(root, m)
     if changed is not None:
         fix = ("A record mw wrote cannot be put back by hand. Amend the package to run production again."

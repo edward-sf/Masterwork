@@ -1,6 +1,6 @@
 ---
 name: build-package
-description: Build an agreed plan, one task at a time, through build, test and review, with a fresh Role for each step. Changes files in your project and leaves them uncommitted. Changes nothing in git. Tells you first what runs, and stops where you are needed.
+description: Build an agreed plan, one task at a time, through build, test and review, then check the whole change and, once you approve it, write the project documents. Changes files in your project and leaves them uncommitted. Changes nothing in git. Tells you first what runs, and stops where you are needed.
 argument-hint: "[package-name]"
 ---
 

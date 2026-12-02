@@ -411,19 +411,22 @@ def test_each_stage_file_is_owned_by_its_stage_role(with_stage_roles, index):
     "factory/", "factory/store/", "factory/store", "factory/build.md", "factory/store/x/build.md",
     "factory/Store/build.md", "factory/-store/build.md", "factory/*/build.md", "factory/store/card.md",
     "factory/store/before-3.json", "factory/store/changes-3.json", "factory/store/outside-3.json",
-    "factory/store/unrecorded-3.json", "factory/store/package-review.md", "factory/package/human-approval.md",
+    "factory/store/unrecorded-3.json", "factory/store/package-reviewed.md", "factory/package/human-approval.md",
     "factory/store/build.md.bak", "factory/store/Build.md", "other/store/build.md", "x/factory/store/build.md"])
 def test_the_stage_pattern_owns_only_a_task_id_part(with_stage_roles, path):
     assert escalation._package_owner(with_stage_roles, refs.Ref("package", path)) is None, path
 
 
-def test_the_shipped_roster_owns_each_standard_stage_file(roster):
+def test_the_shipped_roster_owns_each_stage_file_a_role_works(roster):
     for rid, stage in STAGE_ROLES.items():
         assert escalation._package_owner(roster, refs.Ref("package", "factory/store/%s.md" % stage)) == rid
         assert escalation.stage_owner(stage, roster) == rid
-    assert escalation.stage_owner("package-review", roster) is None
+    assert escalation.stage_owner("package-review", roster) == "spec-reviewer"
+    assert escalation.stage_owner("human-approval", roster) is None
     assert sorted(item for entry in roster.values() for item in entry["artifacts"] if "*" in item) == [
-        "package:factory/*/build.md", "package:factory/*/review.md", "package:factory/*/test.md"]
+        "package:factory/*/build.md", "package:factory/*/integration.md", "package:factory/*/package-review.md",
+        "package:factory/*/privacy-review.md", "package:factory/*/review.md", "package:factory/*/security-review.md",
+        "package:factory/*/security-screen.md", "package:factory/*/test.md"]
 
 
 def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feature_pkg, with_stage_roles):
@@ -432,7 +435,8 @@ def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feat
     said = str(exc.value)
     assert said.startswith(
         "package:spec.md cannot be settled, because no Role owns it: name package:production-plan.md, or "
-        "package:factory/<task>/<stage>.md, where <stage> is build, review or test, or a path under a Role "
+        "package:factory/<task>/<stage>.md, where <stage> is build, integration, package-review, privacy-review, "
+        "review, security-review, security-screen or test, or a path under a Role "
         "directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, code-reviewer, "
         "engineer, ")
     assert "*" not in said

@@ -736,11 +736,13 @@ def _close(reading: Optional[_Reading], cards: Dict[str, Card], report: Report) 
 def _citable_roles() -> Set[str]:
     """The Roles whose own files a card may cite.
 
-    Not the Facilitator, and not a Role that works a stage: its files are written after the plan was agreed,
-    so nobody agreed them.
+    Not the Facilitator, and not a Factory Role that works a stage: its files are written after the plan was
+    agreed, so nobody agreed them. A Workshop Role that also works one closing stage (the Privacy Engineer) is
+    still citable: its review was written in shaping.
     """
     return {rid for rid, entry in escalation.load_roster().items() if rid != escalation.FACILITATOR
-            and not any(item.startswith("package:factory/") for item in entry.get("artifacts", []))}
+            and not (entry.get("half") != "workshop"
+                     and any(item.startswith("package:factory/") for item in entry.get("artifacts", [])))}
 
 
 def _body(root: Path, slug: str, lines: List[str], first: int, ids: List[str], report: Report) -> Dict[str, Card]:

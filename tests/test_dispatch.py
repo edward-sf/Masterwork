@@ -179,18 +179,6 @@ def test_every_line_of_the_dispatch_ends_with_its_value_and_names_only_header_ke
     assert named <= set(stages.keys("test", "check"))
 
 
-def test_dispatch_is_refused_at_the_final_checks(started):
-    for task in ("store", "api"):
-        for name, outcome in (("build", None), ("test", "pass"), ("review", "pass")):
-            stage(started, task, name, outcome)
-    out = refused(started, "production", "dispatch", SLUG)
-    assert out == (
-        "no Role in this version works on task package, stage package-review, which is the review and approval of "
-        "the whole package, so nothing is dispatched. Every task has been through its steps, and the run ends here. "
-        "The package cannot be finished yet. mw production status export-csv shows where the run stands.")
-    assert "amend" not in out and "set-aside" not in out
-
-
 def test_dispatch_is_refused_at_every_stage_while_no_role_owns_it(started, _roster):
     roles = json.loads(_roster.read_text())["roles"]
     for rid in ("engineer", "test-engineer", "code-reviewer"):

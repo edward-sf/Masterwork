@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from . import GuardError, MasterworkError, briefs, escalation, frontmatter, package, production, project, state
+from . import (GuardError, MasterworkError, briefs, drafts, escalation, frontmatter, package, production, project,
+               state, yamlsub)
 
 _ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
 
@@ -62,34 +63,43 @@ def _existing_adrs(root: Path) -> Dict[int, Path]:
     return found
 
 
-def _plan_adrs(root: Path, m: package.Manifest) -> Dict[Path, str]:
-    """Render every ADR change in memory, validating all drafts before anything is written."""
-    drafts = sorted((package.dir_for(root, m.slug) / "adrs").glob("*.md"))
+def _plan_adrs(root: Path, m: package.Manifest, texts: Dict[str, bytes]) -> Dict[Path, str]:
+    """Render every ADR change in memory, validating all drafts before anything is written.
+
+    `texts` holds the drafts as `drafts.take` read and checked them: each is read once, and what is written is
+    exactly what was checked.
+    """
+    adr_drafts = sorted(rel for rel in texts if rel.startswith("adrs/"))
     existing = _existing_adrs(root)
     template = (project.TEMPLATES / "adr.md").read_text(encoding="utf-8")
     t_meta, t_body = frontmatter.split(template, "templates/adr.md")
-    texts: Dict[Path, str] = {}      # path -> new text (planned writes)
+    planned: Dict[Path, str] = {}    # path -> new text (planned writes)
     by_number: Dict[int, Path] = dict(existing)
     number = max(existing, default=0)
-    for draft in drafts:
-        meta, body = frontmatter.split(draft.read_text(encoding="utf-8"), "adrs/%s" % draft.name)
+    for rel in adr_drafts:
+        name = drafts.shown(rel) or drafts.UNSHOWN  # a name written by a Role carries no text into the session
+        try:
+            meta, body = frontmatter.split(texts[rel].decode("utf-8"), rel)
+        except yamlsub.YamlSubsetError as exc:  # the parser's own message can quote the draft: the line only
+            raise GuardError("decision draft adrs/%s: its header could not be read (line %d); fix it, then run the "
+                             "command again" % (name, exc.line))
         title = " ".join(str(meta.get("title") or "").split())
         if not title:
-            raise GuardError("decision draft adrs/%s has no title: add a title to its frontmatter" % draft.name)
+            raise GuardError("decision draft adrs/%s has no title: add a title to its frontmatter" % name)
         kebab = _kebab(title)
         if not kebab:
-            raise GuardError("decision draft adrs/%s: the title needs letters or digits" % draft.name)
+            raise GuardError("decision draft adrs/%s: the title needs letters or digits" % name)
         supers = meta.get("supersedes") or []
         if not isinstance(supers, list):
-            raise GuardError("decision draft adrs/%s: supersedes must be a list" % draft.name)
+            raise GuardError("decision draft adrs/%s: supersedes must be a list" % name)
         numbers = []
         for s in supers:
             try:
                 n = int(str(s))
             except ValueError:
-                raise GuardError("decision draft adrs/%s: %r is not a decision number" % (draft.name, s))
+                raise GuardError("decision draft adrs/%s: one of its supersedes values is not a decision number" % name)
             if n not in by_number:
-                raise GuardError("decision draft adrs/%s supersedes %04d, which does not exist" % (draft.name, n))
+                raise GuardError("decision draft adrs/%s supersedes %04d, which does not exist" % (name, n))
             numbers.append(n)
         number += 1
         target = project.paths(root).decisions / ("%04d-%s.md" % (number, kebab))
@@ -100,12 +110,24 @@ def _plan_adrs(root: Path, m: package.Manifest) -> Dict[Path, str]:
                          .replace("{{body}}", body.strip("\n")))
         for n in numbers:
             old = by_number[n]
-            old_meta, old_body = frontmatter.split(texts.get(old) or old.read_text(encoding="utf-8"), old.name)
+            old_meta, old_body = frontmatter.split(planned.get(old) or old.read_text(encoding="utf-8"), old.name)
             old_meta["status"] = "superseded by %04d" % number
-            texts[old] = frontmatter.join(old_meta, old_body)
-        texts[target] = frontmatter.join(adr_meta, rendered_body)
+            planned[old] = frontmatter.join(old_meta, old_body)
+        planned[target] = frontmatter.join(adr_meta, rendered_body)
         by_number[number] = target
-    return texts
+    return planned
+
+
+def preflight(root: Path, m: package.Manifest, texts: Dict[str, bytes]) -> None:
+    """What finishing would refuse for the drafts, besides `drafts.take`: a dangerous document left out without the
+    human's answer, a decision draft finishing cannot render, and a document that changed since its draft began.
+    Run before the final approval, so a finish refused after the yes can only come from a change made after it."""
+    removals = escalation.unapproved_removals(root, m)
+    if removals:
+        raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
+                         "while a package is being shaped" % ("; ".join(removals), m.slug))
+    _plan_adrs(root, m, texts)
+    _refuse_changed(root, m, [package.dir_for(root, m.slug) / rel for rel in sorted(texts) if rel.startswith("canon/")])
 
 
 def _archive_dest(root: Path, slug: str) -> Path:
@@ -183,7 +205,9 @@ def finish(root: Path, slug: str) -> Result:
     if removals:
         raise GuardError("%s. First run mw package amend %s --reason '<why>', because escalations open only "
                          "while a package is being shaped" % ("; ".join(removals), slug))
-    adr_texts = _plan_adrs(root, m)  # validates every draft before anything is written
+    texts = drafts.take(root, slug, "mw package finish %s" % slug)  # each draft read once, and checked
+    production.drafts_as_approved(root, m, texts)  # after a run, exactly the drafts the final approval covered
+    adr_texts = _plan_adrs(root, m, texts)  # validates every draft before anything is written
     first = bool(canon_drafts or adr_texts) and not project.is_initialized(root)
     setup = [p.config, p.index, p.decisions] if first else []
     project.refuse_symlinks(root, [*setup, *(p.canon / f.name for f in canon_drafts), *sorted(adr_texts)])
@@ -205,7 +229,7 @@ def finish(root: Path, slug: str) -> Result:
             dest = p.canon / f.name
             keep(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+            dest.write_text(texts["canon/%s" % f.name].decode("utf-8"), encoding="utf-8")  # the text checked
         for path, text in sorted(adr_texts.items()):
             keep(path)
             path.parent.mkdir(parents=True, exist_ok=True)

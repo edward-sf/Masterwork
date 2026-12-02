@@ -26,7 +26,8 @@ class Contract:
     extra_keys: Tuple[str, ...]
     parts: Tuple[str, ...]
     command_part: Optional[str] = None   # the part that needs an item naming the command that was run
-    fail_part: Optional[str] = None      # the part that needs an item when the outcome is fail
+    fail_part: Optional[str] = None      # the part that needs an item when the outcome is fail, or the screen
+                                         # says flagged
 
 
 CONTRACTS: Dict[str, Contract] = {
@@ -34,7 +35,18 @@ CONTRACTS: Dict[str, Contract] = {
     "test": Contract(("outcome", "changes"), ("Ran", "Results", CLOSING_PART), command_part="Ran",
                      fail_part="Results"),
     "review": Contract(("outcome", "changes"), ("Looked at", "Findings", CLOSING_PART), fail_part="Findings"),
+    # the final checks, under task `package`: each check names the whole change record as `changes`
+    "package-review": Contract(("outcome", "changes"),
+                               ("Looked at", "Acceptance", "Findings", "Data flows", CLOSING_PART),
+                               fail_part="Findings"),
+    "integration": Contract((), ("Decision records", CLOSING_PART)),
+    "security-screen": Contract(("changes", "screen"), ("Looked at", "Findings", CLOSING_PART), fail_part="Findings"),
+    "security-review": Contract(("outcome", "changes"), ("Looked at", "Findings", "Drafts", CLOSING_PART),
+                                fail_part="Findings"),
+    "privacy-review": Contract(("outcome", "changes"), ("Looked at", "Requirements", "Findings", CLOSING_PART),
+                               fail_part="Findings"),
 }
+SCREENS = ("clear", "flagged")  # what the quick security screen may say
 
 UNKNOWN_KEY = "line %d: unknown header key: the header of a %s file may hold only %s; remove this line"
 WORK_OUTCOME = "line %d: outcome at a work stage: a build has no outcome; remove this line"
@@ -54,6 +66,10 @@ NO_COMMAND = ('the %s part names no command; add an item that starts with "- " a
               'in backticks, then what happened')
 NO_FAILURE = ('the file says outcome: fail, so the %s part needs at least one item; list what failed, each item '
               'starting with "- "')
+NO_FLAG = ('the file says screen: flagged, so the %s part needs at least one item; list what was flagged, each item '
+           'starting with "- "')
+SCREEN_WORD = "line %d: screen: must be clear or flagged; write one of those two words"
+NO_SCREEN = "the header has no screen line; add screen: clear or screen: flagged"
 
 
 def keys(stage_id: str, kind: str) -> Tuple[str, ...]:
@@ -96,8 +112,11 @@ def holds_private_path(text: str, root: Path) -> Optional[str]:
     return "home" if home and home in text else None
 
 
-def _header(lines: List[str], stage_id: str, kind: str, changes: Optional[str], report: plan.Report) -> None:
-    """The header's problems, in file order: a key the stage does not define, a # anywhere, the change record."""
+def _header(lines: List[str], stage_id: str, kind: str, changes: Optional[str], report: plan.Report) -> Optional[str]:
+    """The header's problems, in file order: a key the stage does not define, a # anywhere, the change record.
+
+    Returns the screen word the header holds, when it holds a valid one."""
+    screen: Optional[str] = None
     allowed = keys(stage_id, kind)
     seen: Set[str] = set()
     for number, line in enumerate(lines, 2):
@@ -117,12 +136,21 @@ def _header(lines: List[str], stage_id: str, kind: str, changes: Optional[str], 
                 value = value[1:-1]
             if changes is None or value != changes:  # the line as written, so no reading of it can differ
                 report.add(WRONG_CHANGES % number)
+        elif key == "screen":
+            value = line.partition(":")[2].strip(" \t\r")
+            if value in SCREENS:
+                screen = value
+            else:
+                report.add(SCREEN_WORD % number)
         if key is not None:
             seen.add(key)
         if "#" in line:
             report.add(plan.HEADER_NUMBER_SIGN % number)
     if "changes" in allowed and "changes" not in seen:
         report.add(NO_CHANGES)
+    if "screen" in allowed and "screen" not in seen:
+        report.add(NO_SCREEN)
+    return screen
 
 
 def _private(lines: List[str], root: Path, report: plan.Report) -> None:
@@ -168,6 +196,7 @@ class _Body:
     contract: Contract
     outcome: Optional[str]
     report: plan.Report
+    flagged: bool = False    # a screen that says flagged: its Findings need an item, as a failed check's do
     named: Set[str] = field(default_factory=set)
     kept: List[str] = field(default_factory=list)
     part: Optional[_Part] = None
@@ -184,6 +213,8 @@ class _Body:
             self.report.add(NO_COMMAND % part.label)
         elif part.label == self.contract.fail_part and self.outcome == "fail" and not part.item:
             self.report.add(NO_FAILURE % part.label)
+        elif part.label == self.contract.fail_part and self.flagged and not part.item:
+            self.report.add(NO_FLAG % part.label)
 
     def heading(self, number: int, text: str) -> None:
         self.close()
@@ -250,11 +281,42 @@ def check(text: str, stage_id: str, kind: str, outcome: Optional[str], changes: 
         report.add(plan.HIDDEN % (number, code))
     raw = text.split("\n")  # the header is counted as its own reader counts it, by LF
     close = next((n for n, line in enumerate(raw[1:], 1) if line.rstrip("\r") == frontmatter.DELIM), len(raw))
-    _header(raw[1:close], stage_id, kind, changes, report)
+    screen = _header(raw[1:close], stage_id, kind, changes, report)
     lines = plan._lines(text)
     _private(lines, root, report)
     contract = CONTRACTS.get(stage_id)
     if contract is not None:
         body_start = len(plan._lines("\n".join(raw[:close + 1]))) + 1
-        _parts(lines[body_start - 1:], body_start, _Body(stage_id, contract, outcome, report))
+        _parts(lines[body_start - 1:], body_start,
+               _Body(stage_id, contract, outcome, report, flagged=screen == "flagged"))
     return report
+
+
+def untrusted_noticed(text: str) -> bool:
+    """Whether a stage file's "Untrusted content noticed" part holds anything but exactly "- None.".
+
+    A file with no such part counts as having noticed something: `mw` cannot tell that it did not.
+    """
+    lines = plan._lines(text)
+    inside, held = False, []
+    for line in lines:
+        heading = plan._heading(line)
+        if heading is not None and heading[0] == 2:
+            if inside:
+                break
+            inside = heading[1] == CLOSING_PART
+            continue
+        if inside and line.strip(" \t"):
+            held.append(line.strip(" \t"))
+    return not inside and not held or held != ["- None."]
+
+
+def screen_of(text: str) -> Optional[str]:
+    """The word a screen's header holds, `clear` or `flagged`, or None. Read from a file `mw` already checked."""
+    for line in text.split("\n")[1:]:
+        if line.rstrip("\r") == frontmatter.DELIM:
+            break
+        key, _, value = line.partition(":")
+        if key.strip(" \t") == "screen" and value.strip(" \t\r") in SCREENS:
+            return value.strip(" \t\r")
+    return None

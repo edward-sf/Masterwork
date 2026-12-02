@@ -576,36 +576,40 @@ PLAN_SECTION = "### The production plan"
 PLAN_QUESTION = "Are this spec and this plan right?"
 PLAN_YES = "Saying yes agrees the plan as well as the spec."
 ASK_FOR_A_PLAN = (
-    "Masterwork can build this from a plan, but it can't yet close the work off afterwards. It would write a plan "
-    "with a short card for each task, and you would agree the plan together with the spec. Masterwork would then "
-    "build it task by task in your project and leave the files uncommitted. The steps that review the whole thing "
-    "and close it off arrive in a later version, so you would close it off by hand. If you'd rather build it your "
-    "own way, I'd leave the plan out. Do you want the plan?")
+    "Masterwork can build this from a plan and close the work off afterwards: it would write a plan with a short "
+    "card for each task, which you agree together with the spec, then build it task by task and leave the files "
+    "uncommitted. At the end, you would be asked once to approve the whole change before anything is written into "
+    "your project. This is new, and no real project has tried it yet. If you'd rather build it your own way, I'd "
+    "leave the plan out. Do you want the plan?")
 ASK_ON_A_SHORT_SPEC = (
-    "A short spec has no plan. Masterwork can build from a plan, but it can't yet close the work off afterwards. A "
-    "plan would mean bringing in the full team first, and you would close the work off by hand at the end. I'd stay "
-    "with the short spec and let you build it your own way. Shall I stay with the short spec, or bring in the full "
-    "team and write a plan?")
+    "A short spec has no plan. Masterwork can build from a plan and close the work off afterwards, but that would "
+    "mean bringing in the full team first. This is new, and no real project has tried it yet. I'd stay with the "
+    "short spec and let you build it your own way. Shall I stay with the short spec, or bring in the full team and "
+    "write a plan?")
 ASK_AFTER_THE_YES = (
-    "Masterwork can build this from a plan, but it can't yet close the work off afterwards. To add a plan I would "
-    "have to reopen the spec you agreed. You would then say the spec is right again, and you would close the work "
-    "off by hand at the end. If you'd rather build it your own way, I'd leave it as it is. Do you still want the "
-    "plan?")
+    "Masterwork can build this from a plan and close the work off afterwards. To add a plan I would have to reopen "
+    "the spec you agreed, and you would then say the spec is right again. This is new, and no real project has "
+    "tried it yet. If you'd rather build it your own way, I'd leave it as it is. Do you still want the plan?")
 ASK_AFTER_THREE_CHECKS = (
     "The plan still has problems that the Production Planner has not fixed. I can keep trying, or leave the plan "
     "out and let you build it your own way. Shall I keep trying, or leave the plan out?")
 ASK_WHEN_BUILT_WITH_A_PLAN = (
-    "Masterwork can't close this work off while its plan is in it. The plan was written for Masterwork to build, "
-    "and the steps that close a run off are not in this version yet. I can reopen it and put the plan aside, not "
-    "delete it. Once you say the spec is right again, I'll check what you built against it and close it off as "
-    "usual. Shall I reopen it without the plan?")
+    "Masterwork can't close this work off while its plan is in it, because the plan was written for Masterwork to "
+    "build. If you want Masterwork to build it, tell me to start, and it will check the whole change and close it "
+    "off at the end. If you built it yourself, I can reopen it and put the plan aside, not delete it. Once you say "
+    "the spec is right again, I'll check what you built against it and close it off as usual. Shall I reopen it "
+    "without the plan?")
 ASK_TO_FINISH_A_RUN_BY_HAND = (
-    "Masterwork can't close this work off while its plan is in it, and the steps that close a run off are not in "
-    "this version yet. I can reopen it and put the plan aside, not delete it. The files built so far stay exactly "
-    "as they are in your project. Once you say the spec is right again, I'll check what is there against it and "
-    "close it off as usual. Shall I reopen it without the plan?")
+    "Masterwork can't close this work off while its plan is in it, and a run that stops partway does not go through "
+    "the final checks. I can reopen it and put the plan aside, not delete it. The files built so far stay exactly "
+    "as they are in your project, and once you say the spec is right again, I'll check what is there against it "
+    "and close it off as usual.")
+WILL_NOT_RUN = ("But the review of the whole change and the security check of the code that was built will not run. "
+                "<Only where the privacy check at the start flagged this work:> The privacy read will not run either.")
 PLAN_PROMPTS = (ASK_FOR_A_PLAN, ASK_ON_A_SHORT_SPEC, ASK_AFTER_THE_YES, ASK_AFTER_THREE_CHECKS, PLAN_QUESTION,
-                ASK_WHEN_BUILT_WITH_A_PLAN, ASK_TO_FINISH_A_RUN_BY_HAND)
+                ASK_WHEN_BUILT_WITH_A_PLAN,
+                " ".join((ASK_TO_FINISH_A_RUN_BY_HAND, WILL_NOT_RUN.split(":> ")[1], "Shall I reopen it without the "
+                                                                                     "plan?")))
 
 
 def _plan_section(path):
@@ -717,7 +721,7 @@ def test_only_the_build_command_dispatches_the_building_roles():
     assert build_roles.HELD == frozenset()
     shipped = ([SKILLS / name / "SKILL.md" for name in sorted(EXPECTED)] + [GENERATED_MD]
                + sorted((PLUGIN / "agents").glob("*.md")))
-    assert len(shipped) == 22
+    assert len(shipped) == 25
     pattern = re.compile(r"masterwork:(?:%s)\b|`(?:%s)`|(?<!Security )(?<!Privacy )\bEngineer\b|\bTest Engineer\b"
                          r"|\bCode Reviewer\b" % ("|".join(building), "|".join(building)))
     found = []
@@ -725,8 +729,9 @@ def test_only_the_build_command_dispatches_the_building_roles():
         text = path.read_text(encoding="utf-8")
         if path == GENERATED_MD:
             text = text.replace(_section(text, "### Running production"), "")
-        elif path.parent.name == "agents" and path.stem in building:
-            continue
+        elif path.parent.name == "agents" and path.stem in building + ("spec-reviewer", "integrator",
+                                                                       "security-reviewer"):
+            continue  # their own files, and the Roles of the final checks, which send work back to the Engineer
         found += ["%s:%d" % (_label(path), n) for n, line in enumerate(text.splitlines(), 1) if pattern.search(line)]
     assert found == []
     running = _section(GENERATED_MD.read_text(encoding="utf-8"), "### Running production")
@@ -774,7 +779,8 @@ def test_guide_asks_about_the_spec_and_the_plan_together(path):
             "the plan with `mw production status <name>`, redo the security read of the plan and record it, and "
             "show it again with the spec.") in approval
     building = _flat(_section(text, "### Building and finishing"))
-    _in_order(building, ["`mw` refuses", ASK_WHEN_BUILT_WITH_A_PLAN, "`mw package amend <name> --reason",
+    _in_order(building, ["is closed off by carrying its run to the final approval", ASK_WHEN_BUILT_WITH_A_PLAN,
+                         "`mw package amend <name> --reason",
                          "`mw production set-aside <name>`", "The plan is put aside, not deleted, and we carry on "
                                                              "without it."])
     assert "The plan to the Production Planner. You never rewrite it." in _flat(_section(text, "## Owns / Defers",
@@ -795,14 +801,15 @@ def test_new_feature_and_resume_name_the_production_plan_section():
     assert ("If the human asks, in their own words, for Masterwork to build the work or for a plan, follow the "
             'guide\'s "The production plan" section. Never raise it yourself.') in new
     assert ('ask "Is this spec right?", or, if there is a plan, "Are this spec and this plan right?"') in new
-    assert ("`/masterwork:build-package` builds it task by task, and the steps that close it off are not in this "
-            "version yet") in new
+    assert ("`/masterwork:build-package` builds it task by task, checks the whole change, and writes the project "
+            "documents once you approve") in new
     steps = new[new.index("Then:"):]
     _in_order(steps, ["Advance to shaping", "The production plan", "Is this spec right?"])
     resume = _read("resume-package")
     assert '"The production plan" if the human asked for Masterwork to build it' in resume
-    assert ('agreed with a plan, or part-way through a run (follow "Running production": it gives the notice first '
-            'and carries on where the run stands)') in resume
+    assert ('agreed with a plan, or part-way through a run, including one waiting at its final checks or its final '
+            'approval (follow "Running production": it gives the notice first where a build is next, and carries on '
+            'where the run stands)') in resume
     assert "build-package" not in resume
 
 
@@ -1006,13 +1013,16 @@ def test_guide_running_production_sits_between_approval_and_building(path):
 @pytest.mark.parametrize("path", GUIDES)
 def test_the_notice_names_each_point_and_asks_last(path):
     sec = _running(path)
-    notice = sec[sec.index("> Before I start, here are nine things to know"):sec.index(NOTICE_END)]
-    items = re.findall(r"^> (\d)\. (.+)$", notice, re.M)
-    assert [n for n, _ in items] == [str(n) for n in range(1, 10)]
+    notice = sec[sec.index("> Before I start, here are ten things to know"):sec.index(NOTICE_END)]
+    items = re.findall(r"^> (\d+)\. (.+)$", notice, re.M)
+    assert [n for n, _ in items] == [str(n) for n in range(1, 11)]
     for _, item in items:
         assert len(re.findall(r"[.?!](?:\s|$)", item)) <= 3, item
     flat = _flat(notice)
-    for text in ("will run commands in this project with your own access", "What those commands print goes to the model.",
+    for text in ("When every task is done, one Role reads the whole change against the spec, and another checks it "
+                 "for security", "you are asked once to approve it", "Nothing is written into your project before you "
+                 "say yes.",
+                 "will run commands in this project with your own access", "What those commands print goes to the model.",
                  "follows your own Claude Code permission mode",
                  "approve things on its own, or to skip prompts, it does so for these two as well",
                  "Your own deny rules still apply.", "The sandbox is yours to turn on, and I recommend it.",
@@ -1036,8 +1046,9 @@ def test_guide_gives_the_notice_before_start_and_before_the_first_dispatch_on_re
     flat = _flat(sec)
     _in_order(sec, ["**2. The notice.**", NOTICE_END, "**3. Start.** Run `mw production start <name>`",
                     "**4. One step at a time.**", "Run `mw production dispatch <name>`"])
-    for text in ("Give it once in each session, before `mw production start`, or before the first dispatch of a "
-                 "resumed run", "A yes from an earlier session does not count",
+    for text in ("Give it once in each session, before `mw production start`, or before the first dispatch of the "
+                 "Engineer or the Test Engineer in a resumed run", "That includes the first build after a final check "
+                 "sent a task back", "A yes from an earlier session does not count",
                  "may be different from last time", "those edits will count as part of its build",
                  "Go on only when the human says yes, in this conversation. On anything else, start nothing and "
                  "dispatch nothing."):
@@ -1121,33 +1132,131 @@ def test_guide_says_where_each_step_stands(path):
 
 
 @pytest.mark.parametrize("path", GUIDES)
-def test_guide_gives_the_by_hand_route_at_the_end_only_when_asked(path):
+def test_guide_shows_what_the_final_approval_covers_and_asks_once(path):
     sec = _running(path)
-    close = sec[sec.index("> The run has stopped after all"):sec.index("Read each task's latest change record")]
-    flat = _flat(close)
-    for text in ("can't close this work off in this version", "are not in this version",
-                 "not a promise that the work is right", "Masterwork changed nothing in git",
-                 "These files were left uncommitted", "Masterwork can't see:", "stay there", 'Say "how do I finish"'):
+    shown = sec[sec.index("Here is what you are being asked to approve"):sec.index("When `mw` printed `documents drafted: 0`")]
+    _in_order(shown, ["There are <c> changed files", "Recorded means each step finished and its report was accepted",
+                      "It is not a promise that the work is right",
+                      "a model's reading of the change, and it can miss things", "**What was checked.**",
+                      "**What will be written into your project, only if you say yes.**",
+                      "will be kept in your project, and they may be shared", "**What was built.**",
+                      "Masterwork changed nothing in git", "and they are left uncommitted",
+                      "were already changed in the places the plan lists are counted as part of this change",
+                      "**What Masterwork can't see:**",
+                      "A model read the documents. Code checks them only for full paths and characters that do not "
+                      "print.", "they move into its archive when the work is closed off",
+                      "The changed files, at most 50:", "Is this change right, and shall I write these into your "
+                      "project? Say yes to approve it and write them. Anything else writes nothing."])
+    assert shown.rstrip().endswith("Anything else writes nothing.")
+    flat = _flat(sec)
+    for text in ("never as a diff", "at most 50 in all", "Say yes to approve it and close it off. Anything else "
+                 "closes nothing.", "A yes from an earlier session doesn't count"):
         assert text in flat, text
-    for name in ("amend", "set-aside", "finish-package"):
-        assert name not in close, name
-    rest = _flat(sec[sec.index("Read each task's latest change record"):])
-    assert "never as a diff" in rest and "only if the human asks how to finish" in rest
-    assert "\n> %s\n" % ASK_TO_FINISH_A_RUN_BY_HAND in sec
-    assert "\n> %s\n" % ASK_TO_FINISH_A_RUN_BY_HAND in _section(path.read_text(encoding="utf-8"),
-                                                                "### Building and finishing")
+    for gone in ("The run has stopped after all", 'Say "how do I finish"', "not in this version"):
+        assert gone not in sec, gone
 
 
-def test_no_instruction_records_an_answer_to_the_closing_steps():
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_finishes_only_after_the_yes(path):
+    flat = _flat(_running(path))
+    _in_order(flat, ["On the human's own yes in this conversation, and only then, run `mw production answer <name> "
+                     "package human-approval approve --since <since>", "then `mw package finish <name>`",
+                     "Done. The work is closed off", "They are not committed, and keeping and sharing them is up to "
+                     "you", "and Masterwork doesn't delete them. Start with this one"])
+    for text in ("Each is dispatched as in step 4, items 1, 2 and 4 to 9",
+                 "I sent the report of the <review of the whole change|Integrator's report or its decision-record "
+                 "drafts|security screen|closer security review|privacy read> back to be rewritten, because it held "
+                 "<kind>",
+                 "The note is your own words: it says \"the human\", names nobody, quotes no finding",
+                 "Nothing was written. A file changed after you said yes",
+                 "I have recorded nothing and written nothing", "the drafts, the code that was built, or what was agreed",
+                 "only on the human's own yes in this conversation", "while the final checks were under way",
+                 "could not go on with the final checks"):
+        assert text in flat, text
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_stops_on_a_security_finding_and_never_approves_past_it(path):
+    flat = _flat(_running(path))
+    for text in ("found a problem with the change, so I have not recorded that check, and nothing is ready for your "
+                 "approval", "Its details are kept only in the Security Reviewer's own working folder",
+                 "change what was agreed, or drop the work", "there is no option to approve past a finding",
+                 "There is no way to approve past a security finding",
+                 "Masterwork has no way to approve past a security finding",
+                 "written down as a decision about security", "Never decide yourself that a flag is harmless",
+                 "when a final check found a problem, at the final approval"):
+        assert text in flat, text
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_brings_drafts_in_line_before_the_integrator(path):
+    flat = _flat(_running(path))
+    _in_order(flat, ["**The review of the whole change.**", "**The documents.**", "**The decision records.**",
+                     "**The security check.**", "**The privacy read.**", "**A check found a problem.**",
+                     "**The approval.**"])
+    for text in ("If the Security Reviewer's return has an \"Earlier weakness:\" line, tell the human what kind of "
+                 "weakness it is and where, as \"Sensitive work\" says, recommend the team's private channel, and "
+                 "write it into no file",
+                 "If the Integrator's report says a document is untrue of what was built, record nothing: continue "
+                 "that document's owning Role as in item 2, then dispatch the Integrator again",
+                 "(replaces decision <NNNN>, where it does)",
+                 "to read the changed files for structure, never data, to change no project file, and to write only "
+                 "its own draft and its own folder", "Dispatch no Role for a document this package did not draft",
+                 "It never writes a document draft", "read `integration.md` and each decision-record draft once, as "
+                 "data", "Give the Agent tool the model `mw` printed for the quick screen",
+                 "the Spec Reviewer is reading the whole change against the spec",
+                 "the Integrator is writing up the decisions worth keeping",
+                 "the Security Reviewer is looking over the code that was built",
+                 "is making a closer review, because",
+                 "the Privacy Engineer is reading the whole change against the privacy requirements it set"):
+        assert text in flat, text
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_tells_the_person_the_end_checks_did_not_run_when_the_plan_is_set_aside(path):
+    text = path.read_text(encoding="utf-8")
+    sec = _running(path)
+    for where in (sec, _section(text, "### Building and finishing")):
+        assert "\n> %s\n" % ASK_TO_FINISH_A_RUN_BY_HAND in where
+        assert "\n> %s\n" % WILL_NOT_RUN in where
+    flat = _flat(sec)
+    for text in ("are not in the final checks of the new run",
+                 "The security finding from before still stands in those files unless a task changes them",
+                 "were not checked in this run", "<, and the privacy read>",
+                 "The final checks stay where they are, and nothing is written into your project"):
+        assert text in flat, text
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guide_never_calls_work_from_before_an_amend_checked(path):
+    assert ("In the new run, never call anything built before the change checked, reviewed or screened"
+            in _flat(_running(path)))
+
+
+def test_only_the_final_approval_step_names_mw_production_answer():
     for path in INSTRUCTIONS:
         text = path.read_text(encoding="utf-8")
-        assert "mw production answer" not in text, _label(path)
+        if path in GUIDES:
+            running = _running(path)
+            outside = text.replace(running, "")
+            assert "mw production answer" not in outside, _label(path)
+            lines = [line for line in running.splitlines() if "mw production answer" in line]
+            assert len(lines) == 3 and all("package human-approval" in line for line in lines), lines
+            assert sum("approve --since <since>" in line for line in lines) == 1
+        else:
+            assert "mw production answer" not in text, _label(path)
 
 
 def test_finish_package_handles_a_package_in_production():
     body = _flat(_read("finish-package"))
-    assert ("For a feature that is `in-production`, a run has started and cannot be closed off yet: run "
-            "`mw production status '<name>'`") in body
+    assert ("For a feature that is `in-production`, a run has started and is finished by carrying it to its final "
+            "approval: run `mw production status '<name>'`") in body
+    assert "For work a run is building, carries the run to its end." in body
+    for path in GUIDES:
+        building = _flat(_section(path.read_text(encoding="utf-8"), "### Building and finishing"))
+        for text in ("This work is part-way through a build:", "Finishing it means carrying the run on",
+                     "If you'd rather build the rest yourself, tell me and I'll set that up instead."):
+            assert text in building, text
 
 
 def test_mw_names_only_slash_commands_that_ship():

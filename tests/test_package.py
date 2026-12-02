@@ -128,8 +128,9 @@ def test_a_new_package_has_an_empty_production_record(initialized):
     run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")
     meta, _ = frontmatter.split((package.dir_for(initialized, "x") / "package.md").read_text(encoding="utf-8"),
                                 "package.md")
-    assert (meta["approved_plan_sha256"], meta["last_step"], meta["production"]) == (None, 0, {})
-    assert list(meta)[-4:] == ["approved_plan_sha256", "last_step", "production", "plan_read"]
+    assert (meta["approved_plan_sha256"], meta["last_step"], meta["last_answer"], meta["production"]) == (
+        None, 0, 0, {})
+    assert list(meta)[-5:] == ["approved_plan_sha256", "last_step", "last_answer", "production", "plan_read"]
     assert meta["plan_read"] is None
 
 
@@ -191,7 +192,7 @@ def test_manifest_round_trip_and_key_order(initialized):
     keys = [ln.split(":")[0] for ln in text.splitlines()[1:] if ln and not ln.startswith((" ", "-", "#"))]
     assert keys[:13] == ["schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends",
                          "baselines", "screening", "escalations", "approved_spec_sha256", "tracker"]
-    assert keys[13:17] == ["approved_plan_sha256", "last_step", "production", "plan_read"]
+    assert keys[13:18] == ["approved_plan_sha256", "last_step", "last_answer", "production", "plan_read"]
     assert "class: ruling" in text
 
 
