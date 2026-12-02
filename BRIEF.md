@@ -454,10 +454,11 @@ Accessibility is user-facing in v1. A future Compliance Role could raise it to d
 - **Production Planner:** writes `production-plan.md` late in shaping; straddles the hand-off.
 - **Engineer:** builds.
 - **Test Engineer:** writes and runs tests, including test-first formats.
-- **Code Reviewer:** agent review of correctness and quality.
-- **Security Reviewer:** dangerous-class review of the code. Like Workshop screening, it screens every package's diff before it is finished, on the `fast` tier, and performs a full review on its usual tier when the screen flags something.
+- **Code Reviewer:** agent review of correctness and quality of one task.
+- **Spec Reviewer:** reads the whole change against the spec's Acceptance and across all its tasks, after the last task's review, and reports where data flows.
+- **Security Reviewer:** dangerous-class review of the code. Like Workshop screening, it screens the change a run built before the person is asked to approve it, on the `fast` tier, and performs a full review on its usual tier when the screen flags something or the change has files of a risky kind. A package built by hand gets no such screen.
 - **Visual QA:** produces the screenshots and previews for visual check-ins. Arrives with the Visual format.
-- **Integrator:** finishes the package: applies its canonical amendments, distills its decisions into decision records, and archives it.
+- **Integrator:** writes the package's decision-record drafts and nothing else. Each project document stays with its owning Role. Once the person approves, finishing writes the documents and the records and archives the package.
 
 ## Disagreement and Escalation
 

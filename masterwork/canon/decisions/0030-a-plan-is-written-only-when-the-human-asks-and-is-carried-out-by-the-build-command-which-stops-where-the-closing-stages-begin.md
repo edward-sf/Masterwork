@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: A plan is written only when the human asks, and is carried out by the build command, which stops where the closing stages begin
-status: accepted
+status: superseded by 0040
 supersedes: ["0021"]
 ---
 # 0030. A plan is written only when the human asks, and is carried out by the build command, which stops where the closing stages begin
