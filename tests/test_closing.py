@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from conftest import card, git
+from conftest import card, git, make_feature_pkg
 from masterwork import changes, drafts, package, production, screening, state
 from test_dispatch import (PKG, dispatch, log, ok, refused, since_of, stage, step_of,  # noqa: F401
                            _roster)
@@ -26,10 +26,17 @@ def planned(feature_pkg):
     return feature_pkg
 
 
+def build_started(root):
+    make_feature_pkg(root)
+    write_plan(root)
+    approve(root)
+    ok(root, "production", "start", SLUG)
+
+
 @pytest.fixture
-def started(planned):
-    ok(planned, "production", "start", SLUG)
-    return planned
+def started(reuse_state):
+    """Started under the full roster: built once, and copied for each test."""
+    return reuse_state("closing-started", build_started)
 
 
 def built(root, tasks=("store", "api")):
@@ -84,10 +91,16 @@ def approve_final(root, note="Asked whether to approve and write; the human said
               "--since", since)
 
 
+def build_at_gate(root):
+    build_started(root)
+    to_gate(root, before_integration=lambda r: (draft(r, "canon/PRODUCT.md", "# Product\n"),
+                                                draft(r, "adrs/01-use-csv.md", ADR)))
+
+
 @pytest.fixture
-def at_gate(started):
-    return to_gate(started, before_integration=lambda r: (draft(r, "canon/PRODUCT.md", "# Product\n"),
-                                                         draft(r, "adrs/01-use-csv.md", ADR)))
+def at_gate(reuse_state):
+    """At the final approval with a document draft and a decision draft: built once, and copied for each test."""
+    return reuse_state("closing-at-gate", build_at_gate)
 
 
 # --- the start record and the whole change ---

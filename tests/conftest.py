@@ -41,17 +41,22 @@ def _no_real_git_identity(tmp_path_factory):
     os.environ.update(saved)
 
 
+def make_git_repo(root: Path) -> Path:
+    """A git repo on branch `main` at `root`, with an identity set and one initial commit."""
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.name", "Test User")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "commit.gpgsign", "false")
+    (root / "README.md").write_text("test repo\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "initial commit")
+    return root
+
+
 @pytest.fixture
 def git_repo(tmp_path: Path) -> Path:
     """A git repo on branch `main` with an identity set and one initial commit."""
-    git(tmp_path, "init", "-b", "main")
-    git(tmp_path, "config", "user.name", "Test User")
-    git(tmp_path, "config", "user.email", "test@example.com")
-    git(tmp_path, "config", "commit.gpgsign", "false")
-    (tmp_path / "README.md").write_text("test repo\n")
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-m", "initial commit")
-    return tmp_path
+    return make_git_repo(tmp_path)
 
 
 def _gated(char: str) -> bool:
@@ -103,6 +108,17 @@ def initialized(git_repo: Path) -> Path:
     return git_repo
 
 
+def make_feature_pkg(root: Path) -> Path:
+    """What `feature_pkg` gives a test, made at `root`: a git repo, the project layout and the package `export-csv`."""
+    from masterwork import project
+
+    make_git_repo(root)
+    project.scaffold(root)
+    code, out = run_mw(root, "package", "create", "export-csv", "--kind", "feature", "--title", "Export to CSV")
+    assert code == 0, out
+    return root
+
+
 @pytest.fixture
 def feature_pkg(initialized: Path) -> Path:
     """`initialized` plus a feature package `export-csv`."""
@@ -110,6 +126,50 @@ def feature_pkg(initialized: Path) -> Path:
                        "--title", "Export to CSV")
     assert code == 0, out
     return initialized
+
+
+# --- run states built once and copied for each test
+
+def holds_own_path(root: Path) -> list:
+    """The files under `root`, as paths relative to it, that hold `root`'s own path as it is or resolved."""
+    wanted = {str(root).encode(), str(root.resolve()).encode()}
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and not p.is_symlink() and any(w in p.read_bytes() for w in wanted))
+
+
+@pytest.fixture(scope="session")
+def _built_states(tmp_path_factory, _no_real_git_identity):
+    return tmp_path_factory.mktemp("built-states")
+
+
+@pytest.fixture
+def reuse_state(_built_states):
+    """`reuse_state(key, build, dest=None)` gives a fresh copy of the state `build(root)` makes, built once per session.
+
+    mw records where a run's git repository is when a task begins, and refuses a run whose repository moved, as it
+    should. So each state lives at the folder it was built in: every call deletes that folder and copies the kept
+    state back into it, so each test starts from the state as built and nothing one test changes reaches another.
+    A state that holds that folder's path in any file stops the build. `dest` copies the state somewhere else
+    instead, for a test of the copying itself. A test module's own monkeypatches (its roster) are in force when the
+    state is built, so a key belongs to one module.
+    """
+    import shutil
+
+    def reuse(key: str, build, dest: Path = None) -> Path:
+        site, kept = _built_states / "sites" / key, _built_states / "kept" / key
+        if not kept.exists():
+            site.mkdir(parents=True)
+            build(site)
+            leaks = holds_own_path(site)
+            assert not leaks, "the state %s holds the folder it was built in, in %s" % (key, leaks)
+            shutil.copytree(str(site), str(kept), symlinks=True)
+        target = site if dest is None else dest
+        if target.exists() and target == site:
+            shutil.rmtree(str(site))
+        shutil.copytree(str(kept), str(target), symlinks=True, dirs_exist_ok=True)
+        return target
+
+    return reuse
 
 
 def card(task_id: str, needs=("`package:spec.md` what was agreed",), touches=("`src/app.py`",),

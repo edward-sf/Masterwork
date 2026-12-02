@@ -14,7 +14,7 @@ Only `plugin/` ships. Everything outside it (`roles/`, `tools/`, `tests/`, `eval
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 
-.venv/bin/pytest                           # the whole suite, about 30 seconds, no model calls
+.venv/bin/pytest                           # the whole suite, about 5 minutes, no model calls
 .venv/bin/pytest tests/test_state.py       # one file
 .venv/bin/pytest tests/test_state.py -k <word>   # the tests whose names match a word
 

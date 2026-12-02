@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import card, cards, git, git_state, run_mw
+from conftest import card, cards, git, git_state, make_feature_pkg, run_mw
 from masterwork import (GuardError, MasterworkError, escalation, finish, frontmatter, package, plan, production,
                         screening, state, yamlsub)
 
@@ -218,10 +218,18 @@ def planned(feature_pkg):
     return feature_pkg
 
 
+def build_started(root):
+    """What `started` gives a test, built at `root`."""
+    make_feature_pkg(root)
+    write_plan(root)
+    approve(root)
+    ok(root, "production", "start", SLUG)
+
+
 @pytest.fixture
-def started(planned):
-    ok(planned, "production", "start", SLUG)
-    return planned
+def started(reuse_state):
+    """An approved package with a two-task plan, started: built once, and copied for each test."""
+    return reuse_state("production-started", build_started)
 
 
 def close(root, screen="clear"):
@@ -235,13 +243,18 @@ def close(root, screen="clear"):
     ok(root, "production", "pass", SLUG, "package", "security-screen")
 
 
+def build_at_gate(root):
+    build_started(root)
+    run_task(root, "store")
+    run_task(root, "api")
+    close(root)
+
+
 @pytest.fixture
-def at_gate(started):
-    """Both tasks done and the final review passed: waiting for the final approval, at step 8."""
-    run_task(started, "store")
-    run_task(started, "api")
-    close(started)
-    return started
+def at_gate(reuse_state):
+    """Both tasks done and the final review passed: waiting for the final approval, at step 8. Built once, and
+    copied for each test."""
+    return reuse_state("production-at-gate", build_at_gate)
 
 
 @pytest.fixture

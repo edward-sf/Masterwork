@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git, run_mw
+from conftest import git, make_feature_pkg, run_mw
 from masterwork import changes, escalation, package, plan, production, project
 from test_production import FACTORY, MARKER, PLAN, SLUG, approve, art, task_record, touch, where, write_plan
 
@@ -63,10 +63,17 @@ def planned(feature_pkg):
     return feature_pkg
 
 
+def build_started(root):
+    make_feature_pkg(root)
+    write_plan(root)
+    approve(root)
+    ok(root, "production", "start", SLUG)
+
+
 @pytest.fixture
-def started(planned):
-    ok(planned, "production", "start", SLUG)
-    return planned
+def started(reuse_state):
+    """Started under the full roster: built once, and copied for each test."""
+    return reuse_state("dispatch-started", build_started)
 
 
 def since_of(out):
