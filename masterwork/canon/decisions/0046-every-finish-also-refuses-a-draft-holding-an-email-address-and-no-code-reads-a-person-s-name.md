@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: Every finish also refuses a draft holding an email address, and no code reads a person's name
-status: accepted
+status: superseded by 0054
 supersedes: ["0045"]
 ---
 # 0046. Every finish also refuses a draft holding an email address, and no code reads a person's name

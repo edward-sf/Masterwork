@@ -90,6 +90,7 @@ The ten skills are `adopt-project`, `build-package`, `explore-ideas`, `finish-pa
 - **Dependencies.** The skills depend on the Facilitator guide and on `mw`. Nothing depends on them except the person.
 - **Guide sections.** `new-feature` and `resume-package` name the guide's "The production plan" section. `build-package` names "Running production". Every guide section a skill names must exist (Code: `tests/test_skills.py::test_skills_name_only_sections_the_guide_has`).
 - **Commands named.** Instruction text may name only the `/masterwork:` commands that ship (Code: `tests/test_skills.py::test_no_instruction_mentions_the_old_model`). `mw`'s own output may name only slash commands that ship as skills (Code: `tests/test_skills.py::test_mw_names_only_slash_commands_that_ship`).
+- **The help list and the README.** The `help` skill and the command table in `plugin/README.md` list the same ten commands with the same argument forms, and state the same facts (Code: `tests/test_skills.py::test_help_and_the_readme_list_the_same_command_forms`, `test_help_states_the_same_facts_as_the_readme`).
 - **`mw production answer`.** It is named only in the guide's "Running production": once to approve the final approval and twice to reject it with `--reopen`. No skill and no Role names it (Code: `tests/test_skills.py::test_only_the_final_approval_step_names_mw_production_answer`).
 - **A package in production.** `finish-package` finishes it by carrying the run to its final approval (Code: `tests/test_skills.py::test_finish_package_handles_a_package_in_production`).
 - **The building Roles.** Only the `build-package` skill and the guide's "Running production" name the three building Roles as something to dispatch, by id or by name. The building Roles' own agent files, and the three closing Roles' files (which say a failed check goes back to the Engineer), are exempt. No other skill and no Workshop Role names them (Code: `tests/test_skills.py::test_only_the_build_command_dispatches_the_building_roles`).
@@ -101,6 +102,8 @@ Generated from `roles/workshop-facilitator.md` and `roles/_preamble.md`.
 - It is not a subagent: the main session reads it and acts on it. In a package, it is the only Role that talks to the person and the only one that runs `mw`. That includes the session running the build command (Instruction: the guide and `roles/_preamble.md`).
 - Its frontmatter names a model, but the main session reads the file as text, so nothing in the repository shows that field taking effect (Observed).
 - **"Owns".** The Facilitator writes decision-record drafts at a finish only for work built without a plan. With a plan, the Integrator writes them (Instruction).
+- **Plain output.** Its Stance holds the output-style rule for what the session writes: plain text in short sentences, no emoji or box drawing, meaning carried by words and never by colour, symbols or layout alone, one item to a line for steps and paths, tables only to compare a few items, and the question or next step last. It says how to pass on a refusal that lists problems: the count first, then one problem to a line, then what to do next (Instruction; phrases pinned in `tests/test_skills.py`).
+- **Saying who is working.** "Dispatching a Role" tells the session to say, in one short message before Roles start, which Roles are working and what the person will be asked next, in its own words (Instruction; phrase test in `tests/test_skills.py`). In a run, the fixed lines of "Running production" say it instead.
 
 **"The production plan"** sits between "Keeping the spec current" and "Approval". It says when the Production Planner is brought in:
 
@@ -184,7 +187,7 @@ After approval with a plan, "Approval" names `/masterwork:build-package` as the 
   7. **The approval.** `mw production summary`, then what is shown in a fixed order, then one question. On a yes, `answer approve --since`, then `mw package finish`.
 
   Tests: `test_guide_brings_drafts_in_line_before_the_integrator`, `test_guide_stops_on_a_security_finding_and_never_approves_past_it`, `test_guide_shows_what_the_final_approval_covers_and_asks_once`, `test_guide_finishes_only_after_the_yes`.
-- **What is shown at the approval.** The number of changed files, documents and decision records. That "recorded" is not a promise, and that the security check is a model's reading. What was checked, and what will be written into the project, only on a yes, to be kept and perhaps shared. What was built, uncommitted. What Masterwork can't see. That a model read the documents, and that code checks them only for full paths, characters that do not print and email addresses, and not for names, secrets or anything else (test `test_guide_shows_what_the_final_approval_covers_and_asks_once`). That the reports stay in `.masterwork/`. The changed files by path, at most 50, never as a diff. The question comes last.
+- **What is shown at the approval.** The number of changed files, documents and decision records. That "recorded" is not a promise, and that the security check is a model's reading. What was checked, and what will be written into the project, only on a yes, to be kept and perhaps shared. What was built, uncommitted. What Masterwork can't see. That a model read the documents, and that code checks them only for full paths, characters that do not print, email addresses and the person's own name as git has it, and not for other names, secrets or anything else (test `test_guide_shows_what_the_final_approval_covers_and_asks_once`). That the reports stay in `.masterwork/`. The changed files by path, at most 50, never as a diff. The question comes last.
 - **Resuming** at the final checks says where the checks stand. At the final approval it runs `summary` again, shows it again and asks again: a yes from an earlier session does not count.
 - **After a change to the agreed spec** partway through a run, the person is told that files built before the change are not in the new run's final checks. The checks are named, the privacy read included where the privacy screen was flagged. After a security finding, the person is told that it still stands in those files. Nothing from before the change is called checked, reviewed or screened. Tests: `test_guide_tells_the_person_the_end_checks_did_not_run_when_the_plan_is_set_aside`, `test_guide_never_calls_work_from_before_an_amend_checked`.
 
@@ -203,6 +206,7 @@ Each is generated from `roles/<id>.md`, with the shared preamble prepended.
 - **Tools.** Every shipped agent carries `Read, Glob, Grep, Write, Edit`. Exactly two, the Engineer and the Test Engineer, also carry `Bash` (Code: `tests/test_roster_contract.py::test_only_the_engineer_and_the_test_engineer_ship_with_a_shell`, which reads the fourteen files in `plugin/agents/` and asserts the exact map). No Role that works a closing stage has a shell (Code: `tests/test_roster_contract.py::test_no_closing_stage_role_has_a_shell`, which crosses the roster's stage ownership with each Role's tools). No agent has web access or connectors, and none lists the Agent tool, so none can start another subagent (Claude Code's documentation; not tested live). The twelve Roles without a shell cannot run `mw` or git.
 - **Writing.** A Role has `Write` and `Edit`, so "write only your own files" is an Instruction (`roles/_preamble.md`), not a limit in code. A Role can therefore write a production plan or a stage file, though only a Role with a shell can run the command that accepts one. Production's fingerprint catches a write in the package folder made while a stage was being worked (see Interfaces).
 - **The preamble's shell sentence.** Two of the preamble's rules ("Masterwork writes files and leaves git to the human" and "Say what you could not reach") say "Unless your tools include a shell, you have none" (Instruction; test `tests/test_roster_contract.py::test_preamble_says_what_to_do_about_something_out_of_reach`).
+- **Writing for the human.** The preamble's "Writing for the human" section gives every Role the same output-style rule as the guide's Stance, for what a Role writes for the person (Instruction; phrases pinned in `tests/test_roster_contract.py`).
 
 **The Production Planner** has `half: factory`, `tier: deep` and `mode: proposal`.
 
@@ -345,26 +349,26 @@ The Facilitator never settles a disagreement. Escalations open only while shapin
 
 | Module | Responsibility | Depends on |
 |---|---|---|
-| `cli.py` | Argument parsing, dispatch, output and exit codes | every module below |
-| `state.py` | The package state machine; the approval checks, including validating a production plan and its formats, requiring a matching security read of the plan, and recording the plan's hash; `amend`; the check that the plan is still as approved | `package`, `screening`, `escalation`, `conflicts`, `plan` |
-| `package.py` | The manifest (`package.md`) model, load and save, create, resume, list, the current-package pointer (read through `read_bounded`), spec and document hashes; `is_name`, the one test of a package name | `project`, `canon`, `frontmatter`, `briefs` |
-| `plan.py` | Reading and checking a package's `production-plan.md` (its characters, frontmatter and body) and the shipped format files; the plan's problems as a `Report`; the plan's hash; one card's exact text (`card_text`). No writes | `package`, `project`, `frontmatter`, `yamlsub`, `refs`, `escalation` (roster and shipped index), standard library `unicodedata` |
+| `cli.py` | Argument parsing (`_Parser`, whose `error` prints the usage line and one fixed line), dispatch, output and exit codes. The output gate (`_Gate`): standard output and standard error both go through one writer for the length of a command, which shows each character `refs.hidden` names as `refs.shown_character` gives it. The fixed lines `PARSER_ERROR`, `PARSE_ERROR`, `GIT_ERROR`, `UNEXPECTED` and `MIGRATE_STOPPED`. `UsageError` for a wrong number of words | every module below |
+| `state.py` | The package state machine; the approval checks (`_check_approval`), gathered into one refusal that lists every problem, the production plan's included (`_approval_refusal`), requiring a matching security read of the plan and recording the plan's hash; `amend`; the check that the plan is still as approved; the refusal of a move, whose way on follows what approval recorded (`_refused_move`) | `package`, `screening`, `escalation`, `conflicts`, `plan`, `drafts`, `project` |
+| `package.py` | The manifest (`package.md`) model, read through `read_bounded`, refused as malformed when a field is not in the form `mw` writes (`_check_forms`, `_escalation`), and written through `write_own`; the package states (`STATES`), kinds (`KINDS`) and screening values (`SCREENING_VALUES`); create, resume, list, the current-package pointer (read through `read_bounded`, removed through `remove_own`), spec and document hashes; `is_name`, the one test of a package name | `project`, `canon`, `frontmatter`, `briefs`, `refs` |
+| `plan.py` | Reading and checking a package's `production-plan.md` (its characters, frontmatter and body) and the shipped format files; the plan's problems as a `Report`, every one a refusal; the plan's hash; one card's exact text (`card_text`); the "does not print" rule (`_does_not_print`). No writes | `package`, `project`, `frontmatter`, `yamlsub`, `refs`, `escalation` (roster and shipped index), standard library `unicodedata` |
 | `production.py` | Production state. **Commands:** start, dispatch, pass, fail, the summary of the final approval, answers at a stage that waits for a person, accepting a change the person made, notes, reopening, status. **Records:** the start record, the package record and the whole-change record of the final checks; the closing stages passed over in code; the package folder's fingerprint; checking stage files through `stages`; taking and comparing change records and git's state through `changes`; writing `card.md` and `factory/notes.md`. **Also:** setting a plan aside; what finishing needs of production, the drafts as approved included | `package`, `plan`, `state`, `stages`, `changes`, `drafts`, `project`, `frontmatter`, `yamlsub`, `escalation`, `screening` (decision-log append), and `finish` (`preflight`, imported inside the one function that calls it, because `finish` imports `production`) |
 | `stages.py` | The stage library's file contracts (`CONTRACTS`), keyed by stage id, for the Standard stages and the five closing stages a Role works: header keys, body parts, and the checks every stage file gets (`check`); the screen's word (`screen_of`); whether a file reported untrusted content (`untrusted_noticed`); the project and home paths a stage file, record or note may not hold (`private_paths`, `holds_private_path`) | `plan` (line, fence and heading readers, character check, `Report`), `frontmatter` |
-| `drafts.py` | A package's drafts under `canon/` and `adrs/`: read once through `read_bounded` with a 1 MiB limit (`read`, `take`); refused when one holds the project's or the home folder's full path, a character that does not print, or an email address that is not exempt (`check`, `refusal`, `_addresses`, `_kept`); their hashes for the package record (`hashes`); the name a draft may be called by in output (`shown`). It reads no git | `package`, `plan`, `project`, `stages` |
+| `drafts.py` | A package's drafts under `canon/` and `adrs/`: read once through `read_bounded` with a 1 MiB limit (`read`, `take`); refused when one holds the project's or the home folder's full path, a character that does not print, an email address that is not exempt, or the person's own name as git has it (`check`, `refusal`, `_addresses`, `_usable`, `_holds`, `_kept`); a count of the files under `canon/` whose name is not a project document (`strays`, `stray_problem`), refused by `take` before anything else; their hashes for the package record (`hashes`); the name a draft may be called by in output (`shown`) | `package`, `plan`, `project`, `stages`, `gitops` (`author_name`, called only from `check`) |
 | `changes.py` | Looks at a card's Touches (`look`), at the watched agent-settings paths (`look_at_settings`, `is_watched`), through `git status` (`look_through_git`) and at git's own state (`look_at_git`, `git_differing`, `git_kinds`, `acceptable`); the risky categories (`CATEGORIES`, `categorise`, `risky_said`); the before, change, outside and unrecorded records | `project`, `gitops`, `plan` (character check), `stages` (`private_paths`), standard library `hashlib`, `json`, `os`, `stat` |
 | `screening.py` | Security and privacy screening outcomes; the security read of a production plan (`plan_read`, `plan_read_problem`, `plan_read_line`); `append_log`, the one function that appends to the decision log, reading through `read_bounded` and writing through `write_own` | `package`, `project`, and `plan` and `escalation` (imported inside the plan-read functions) |
 | `escalation.py` | Classifying, opening, settling and resolving disagreements; ownership of references, stage-file patterns included; the Role that works a stage (`stage_owner`); paused Roles; the human-decision check for leaving out a dangerous document | `roster.json`, `canon`, `refs`, `package`, `project`, `screening` (decision-log append) |
-| `canonedit.py` | Document states in the package's drafted index, declared amendments, and document starting points (baselines) | `canon`, `escalation`, `package`, `refs` |
-| `conflicts.py` | Overlapping work across open packages: declared amendments to project documents, and, for an adoption, every project document (`_touches`) | `package`, `refs` |
-| `finish.py` | Finishing (write drafts and decision records, archive) and abandoning; `preflight`, the dangerous-removal, decision-record and baseline checks, which the final checks and the final approval also run | `package`, `state`, `production`, `drafts`, `escalation`, `briefs`, `frontmatter`, `project`, `yamlsub` |
-| `briefs.py` | Feature briefs and exploration records | `frontmatter`, `project` |
-| `canon.py` | Reading and writing the documents index, as UTF-8 | `frontmatter` |
-| `project.py` | Project layout, root discovery, the self-ignoring workfile folder, scaffolding, the symbolic-link refusal; `read_bounded`, the one reader for the plan, stage files, drafts, notes, `mw`'s records, the decision log on append, the current-package pointer and the files the schema check reads; `write_own`, the writer for files `mw` owns under a package, the decision log included | `gitops` |
-| `gitops.py` | The only place git is run, through a read-only allowlist, with optional locks off; output read as UTF-8, with `NotText` for anything else | standard library `os`, `subprocess` |
+| `canonedit.py` | Document states in the package's drafted index (read through `read_bounded` by `_read`, written through `write_own` by `_write`), declared amendments (refusing a reference with a character that does not print), and document starting points (baselines) | `canon`, `escalation`, `package`, `project`, `refs` |
+| `conflicts.py` | Overlapping work across open packages: what each package touches (`_touches`, `_drafted`): for an adoption every project document; otherwise its declared amendments, and, as the whole file, each project document it has drafted and each it recorded a starting point for without declaring an amendment of it | `package`, `project`, `refs` |
+| `finish.py` | Finishing (write drafts and decision records, archive) and abandoning; `preflight`, the dangerous-removal, decision-record and baseline checks, which the final checks and the final approval also run after `drafts.take`; the archive move (`_archive_dest`, `_archive`), which refuses a link | `package`, `state`, `production`, `drafts`, `escalation`, `briefs`, `frontmatter`, `project`, `refs`, `yamlsub` |
+| `briefs.py` | Feature briefs and exploration records, written through the `project` write helpers | `frontmatter`, `project` |
+| `canon.py` | Reading the documents index, as UTF-8, from a file (`load_index`) or from text already read (`parse_index`), and rendering a changed one as text (`render_index`); it writes no file | `frontmatter` |
+| `project.py` | Project layout, root discovery, the self-ignoring workfile folder, scaffolding, the symbolic-link refusal; `read_bounded`, the one reader for the plan, stage files, drafts, notes, `mw`'s records, `package.md`, the drafted index, the decision log on append, the current-package pointer and the files the schema check reads; the write helpers for everything `mw` writes under `.masterwork/`: `write_own` (replace or create), `create_own` (create only), `make_own_dir`, `remove_own`, and `refuse_unwritable`, the one refusal for a write that was not made | `gitops` |
+| `gitops.py` | The only place git is run, through a read-only allowlist with `var` allowed in one fixed form, with optional locks off; output read as UTF-8, with `NotText` for anything else; errors that carry no text from git; `author_name`, the name part of `git var GIT_AUTHOR_IDENT` | standard library `os`, `subprocess` |
 | `hooks.py` | The session-start notice, which names at most 10 packages, and the per-user folder | `gitops`, `migrate`, `package`, `project` |
 | `migrate.py` | Schema-version check, production plans included (`found` for the notice, with the package each problem belongs to; `check` for the command). It reads every file through `read_bounded`, never opens a folder whose name is not a package name, and builds every problem from fixed wording | `frontmatter`, `package`, `project`, `yamlsub` |
-| `refs.py` | Parsing and overlap of `canon:`, `package:`, `brief:` references; `section_id`, the one rule for a heading's section name; `has_unsafe_part` | none |
+| `refs.py` | Parsing and overlap of `canon:`, `package:`, `brief:` references; `section_id`, the one rule for a heading's section name; `has_unsafe_part`; `hidden`, the one rule for a character `mw` does not print as it is; `printable`; `shown_character`, the one form such a character takes in output, `[U+XXXX]`; `one_line`, which shows a line feed or carriage return in a record's text in that form | none |
 | `frontmatter.py`, `yamlsub.py` | Markdown frontmatter and a hand-written YAML subset | none |
 
 ### Formats (`plugin/formats/*.yaml`)
@@ -405,7 +409,7 @@ There are two files:
   - The schema note always ends with one fixed sentence, which tells the model to tell the person in one sentence and that `mw migrate check` lists them all (Code: `hooks.RELAY`).
   - If the check fails, it says so in one fixed sentence and passes on nothing from the error (test `test_session_start_never_passes_on_the_schema_checks_error_text`).
 - **What it reads.** Every file it opens goes through `project.read_bounded`: the configuration, the index, each package's `package.md` and plan, and `.masterwork/current`. It never opens a folder whose name is not a package name (see "Schema versions and migration").
-- **What it never does.** It writes nothing. It returns exit 0 on any input or error (Code: `hooks.run_entry` and the guarded import in `hook_session.py`; tests `tests/test_hooks_json.py::test_the_hook_does_not_fail_closed`, `tests/test_skills.py::test_the_hook_survives_every_file_malformed`).
+- **What it never does.** It writes nothing, and it never reads the person's git name. It returns exit 0 on any input or error (Code: `hooks.run_entry` and the guarded import in `hook_session.py`; tests `tests/test_hooks_json.py::test_the_hook_does_not_fail_closed`, `tests/test_skills.py::test_the_hook_survives_every_file_malformed`).
 
 ### Templates (`plugin/templates/`)
 
@@ -433,21 +437,12 @@ There is no production-plan or stage-file template. The plan's form is in the Pr
 
   It generates the agents, the guide and the roster for every Role not in `HELD`, which is empty. `render_all` and `roster_all` return every Role, for the tests. `--check` reports stale output. (Code: tests `tests/test_build_roles.py::test_an_unknown_tool_is_refused`, `test_the_build_refuses_a_shell_outside_the_factory`, `test_bash_is_written_as_a_bare_tool_name`, `test_a_star_is_allowed_only_as_a_stage_file_artifact`.)
 - **`tools/check_compliance.py`**: the plugin-directory limits (see Constraints).
-- **`tests/`**: the pytest suite, with no model calls. Much of it asserts on the wording of instruction files and public documents.
-  - Production is covered by `tests/test_plan.py`, `tests/test_production.py`, `tests/test_dispatch.py` (dispatch, the fingerprint, git's state, the looks at every check, risky kinds, accepting a change, notes), `tests/test_closing.py` (the final checks, the summary, the approval, withdrawing it, and finishing after a run), `tests/test_stages.py` and `tests/test_changes.py`, with changes in `tests/test_state.py`, `tests/test_screening.py`, `tests/test_package.py`, `tests/test_finish.py` and `tests/test_migrate.py`.
-  - Drafts are covered by `tests/test_drafts.py`.
-  - The Roles are covered in `tests/test_roster_contract.py` and `tests/test_build_roles.py`, and ownership in `tests/test_escalation.py`.
-  - The promises about shipped code are covered in `tests/test_promises.py`, among them that every text read and write in shipped code names its encoding (`test_every_text_read_and_write_names_its_encoding`).
-- **`evals/`**: live runs of the real plugin through the `claude` CLI against fixture projects (`evals/run.py`, `evals/scenarios/`), and the shaping comparison (`evals/comparison/`).
-  - The runner itself initializes git in temporary copies as test setup. That is evaluation tooling, not Masterwork.
-  - Fixtures and change cards under `evals/` are test material, not Masterwork's own data or decisions.
-  - No eval covers production, the Production Planner, the building or closing Roles, or the build command. The blocking scenarios for them, L1 to L17 (L10 being the open question of a hook on shell commands), are listed in the packages that added the command and the final checks, and are not yet written.
 
 ## Stack
 
 - **Runtime:** Python 3.9 or later, standard library only, for everything in `plugin/scripts/`. Every import is the plugin's own package or one of an explicit allowlist of standard-library modules, kept in the test. On Python 3.10 and later, that allowlist is checked against `sys.stdlib_module_names`; that check is skipped on 3.9 (Code: tests `tests/test_promises.py::test_shipped_code_imports_only_allowed_modules`, `test_the_allowed_modules_are_in_the_standard_library`; canon:decisions/0029). Python 3.9 compatibility is checked by CI running the suite on 3.9.
 - **Host:** Claude Code, which loads the plugin through `plugin/.claude-plugin/plugin.json` (name, version 0.1.0, description, license Apache-2.0, an author field and a repository field). It expands `${CLAUDE_PLUGIN_ROOT}` in skills and the hook command.
-- **External program:** `git`, read only, when the project is a repository. `mw` works without git (Code: `project.find_root`; tests `tests/test_finish.py::test_finish_works_outside_a_git_repository`, `tests/test_changes.py::test_works_outside_a_git_repository`).
+- **External program:** `git`, read only, when the project is a repository, and `git var GIT_AUTHOR_IDENT` for the draft checks' name check, inside a repository or not. `mw` works without git; the name check is then skipped (Code: `project.find_root`, `gitops.author_name`; tests `tests/test_finish.py::test_finish_works_outside_a_git_repository`, `tests/test_changes.py::test_works_outside_a_git_repository`). The tests point git's global and system settings away from the real ones, have git use only configured names, and remove git's identity variables, `EMAIL` and `GIT_CONFIG_PARAMETERS`, so they never read the identity of whoever runs them (Code: `tests/conftest.py`; test `tests/test_drafts.py::test_the_suite_never_sees_a_real_git_identity`). The environment variables they use for that need git 2.31 or later (from git's documentation; CI's git version is not checked).
 - **Models:** chosen per Role by tier in `roles/tiers.yaml`, and written into each agent's `model` field at build time. The quick security screen is dispatched with the fast tier's model, which `mw` prints.
 - **Development:** pytest (`requirements-dev.txt`: `pytest>=7,<9`). `pytest.ini` puts `plugin/scripts` and `tools` on the import path. CI (`.github/workflows/ci.yml`) runs the suite, `tools/build_roles.py --check` and `tools/check_compliance.py plugin` on Python 3.9, 3.10, 3.11, 3.12, 3.13 and the current 3.x, with the 3.9 job on Ubuntu 24.04. CI runs no evals.
 - **Network:** the plugin's code imports no network module and makes no network calls. It calls no `eval`, `exec`, `compile` or `__import__`, and imports no dynamic-code or serialisation module. Only `gitops.py` starts a process, always from a list and never through a shell (Code: tests `tests/test_promises.py::test_no_network_module_is_allowed`, `test_no_eval_exec_or_dynamic_import`, `test_only_gitops_starts_a_process`). The `claude` CLI that hosts the plugin is outside this repository.
@@ -472,6 +467,8 @@ Subcommands (Code: `cli._build_parser`):
 
 Most package commands, the `production` commands included, take an optional package name, and otherwise act on the current package named in `.masterwork/current` (Code: `cli._named`, `package.resolve`; tests `tests/test_cli_names.py`, `tests/test_production.py::test_the_package_name_is_optional_for_production_commands`, `test_an_unknown_package_is_refused_by_every_production_command`). The pointer is read through `project.read_bounded` with a 256-byte limit. A pointer that is a link, not a regular file, too long or not UTF-8 means there is no current package (Code: `package.current`; test `tests/test_package.py::test_the_current_pointer_is_read_through_read_bounded`).
 
+`mw package status` with no name and no current package prints exactly what `mw package list` prints: one line per open package, the current one marked, and no folder whose name is not a package name (Code: `cli._package`, `package.listing`; test `tests/test_package.py::test_status_with_no_name_and_no_current_package_prints_what_list_prints`). `mw escalation paused-roles` prints a sentence when no Role is paused, never an empty line.
+
 **The plan's security read** (Code: `screening.py`, `state._check_approval`; tests in `tests/test_screening.py` and `tests/test_state.py`).
 
 `mw screening plan-read [<package>] <clear|flagged|reviewed> <note>`:
@@ -489,10 +486,12 @@ Most package commands, the `production` commands included, take an optional pack
 **The overlap check.** `mw package conflicts [<package>]` prints one line per overlap, `<other package>: <ours> overlaps <theirs>`, or `no conflicts`. Approval refuses on the same list (see Data and state).
 
 - A reference is shown only as a project document's name from the plugin's own list (`package.document_names()`), with a section made of lowercase letters, digits and hyphens where it has one.
+- A feature package touches its declared amendments. It also touches, as the whole file, each project document it has drafted, and each it recorded a starting point for without declaring an amendment of it. `mw canon amend` records a starting point too, so a declared section stays a section. Where a document is touched whole, a section reference to it is dropped (Code: `conflicts._touches`; tests `tests/test_conflicts.py::test_an_undeclared_draft_overlaps_a_declared_amendment`, `test_a_drafted_index_overlaps_another_drafted_index`, `test_a_baselined_document_counts_as_touched`).
+- A drafted document is found only by testing, for each name on that list, whether `canon/<name>` exists in the package, without following a link or opening it. The folder is never listed, so no draft's file name is ever used. When the package's `canon/` folder is itself a link, no drafted document is counted for it, so nothing is looked up through the link; its declared amendments and starting points still count, and approval refuses the link.
 - An adoption's references come from that list, never from a draft's file name.
 - The other package is named only once it has loaded as an open package, so its name matches the package-name pattern.
 
-(Code: `conflicts.find`, `conflicts._touches`; tests `tests/test_conflicts.py::test_an_adoption_touches_documents_never_draft_names`, `test_an_amendment_is_shown_only_as_a_document_and_section`.)
+(Code: `conflicts.find`, `conflicts._touches`; tests `tests/test_conflicts.py::test_an_adoption_touches_documents_never_draft_names`, `test_an_amendment_is_shown_only_as_a_document_and_section`, `test_a_draft_name_outside_the_list_is_never_shown`, `test_a_drafted_document_that_is_a_fifo_or_a_link_counts_and_nothing_is_opened`.)
 
 **Production commands** (Code: `production.py`, `cli._production`; tests `tests/test_production.py`, `tests/test_dispatch.py`, `tests/test_closing.py`):
 
@@ -501,7 +500,7 @@ Most package commands, the `production` commands included, take an optional pack
 - **`production pass <task> <stage> --since <value>`** accepts the current stage's file and moves on. It is refused at a stage that waits for a person. For a plan task's work stage, it also takes the change record (see Change records).
 - **`production fail <task> <stage> --since <value> [--reopen <tasks>]`** is for a check stage whose file reports a failure.
   - It is refused at a work stage and at a stage that waits for a person.
-  - At a closing check (`package-review`, `security-review`, `privacy-review`), `--reopen` is required. Anywhere else it is refused.
+  - At a closing check (`package-review`, `security-review`, `privacy-review`), `--reopen` is required. Anywhere else it is refused, and the refusal says to remove it.
 - **`production summary`** shows what the final approval covers, and is allowed only there (see "The final approval" below).
 - **`production answer <task> <stage> approve|reject --note '<text>' [--reopen <tasks>] [--since <value>]`** records an answer at a stage that waits for a person. It is the only way past one. Rejecting the final approval needs `--reopen`; approving refuses it. Approving the final approval needs `--since`, the value `summary` printed.
 - **`production accept-change <task> <stage> <record-sha256> --since <value> --note '<text>'`** records the person's acceptance of a change they made themselves (see "Accepting a change the person made").
@@ -646,7 +645,7 @@ On approving, the decision-log entry gains `- Covers: package record sha256 <hex
 
   Git's own settings (which include the index flags) and where git is can never be accepted.
 - **Commits.** A commit can be accepted only when what `git status` lists outside Touches did not change with it: an empty commit, a commit of files under Touches, a new branch or tag, or a switch to the same tree. A commit of the person's own other uncommitted work changes that list, and is refused (Observed; the limit of decision record 0037). At the final checks, Touches is every card's Touches together, so a commit of the built files can be accepted, with the value the refusal printed (test `test_accept_change_takes_a_commit_at_the_final_approval`).
-- **What a refusal says to do next.** When an acceptance is refused because the record holds other changes, or because things changed again since the record was written, the refusal tells the session to run the command that was refused again. It names both `mw production pass <n> <t> <s>` and `mw production dispatch <n>`, since the record may have been written by either. At the final approval it names `mw production summary <n>`.
+- **What a refusal says to do next.** When an acceptance is refused because the record holds other changes, or because things changed again since the record was written, the refusal tells the session to run the command that was refused again. It names both `mw production pass <n> <t> <s>` and `mw production dispatch <n>`, since the record may have been written by either. At the final approval it names `mw production summary <n>`. When nothing was refused at this step, it names `mw production status <n>`.
 - Tests: `test_accept_change_is_refused_without_a_refusal_at_this_step`, `test_accept_change_is_refused_with_the_wrong_record_sha256`, `test_accept_change_is_refused_for_a_change_outside_the_settings_paths`, `test_accept_change_is_refused_for_gits_own_settings_or_an_index_flag`, `test_accept_change_is_refused_after_the_settings_changed_again`, `test_accept_change_needs_a_plain_note_and_never_repeats_it`, `test_accept_change_after_a_refused_dispatch_needs_its_since_value`.
 - **What it does.**
   - It writes a new before record under a newly issued step. The Touches part is unchanged, and the task's own step is unchanged. The agent settings part is as it is now, the settings entries in the outside part are as they are now, and the accepted git labels are as they are now. At the final checks, the drafts part is kept as it was.
@@ -701,7 +700,7 @@ Tests: `test_a_note_is_written_only_to_the_notes_file`, `test_a_note_that_is_not
   - slash commands that ship as skills.
 - They never print:
   - a stage file's body or header text;
-  - a draft's text, an email address found in one included;
+  - a draft's text, an email address or the person's name found in one included;
   - the plan's prose, keys, headings, references or paths;
   - a path from a card's Touches, from `git status`, from a watched path as found on disk, from any record, or from git's own folder;
   - a dependency or `--reopen` word that is not a task of the plan or `package`;
@@ -709,7 +708,7 @@ Tests: `test_a_note_is_written_only_to_the_notes_file`, `test_a_note_that_is_not
   - a note.
 - Code: `production.py`, `plan.py`, `stages.py`, `changes.py`, `drafts.py`. Tests:
   - `tests/test_production.py::test_text_from_files_never_reaches_any_output`, `test_names_of_project_files_never_reach_any_output`, `test_one_name_for_each_thing_in_what_mw_prints`. These do not run `dispatch`, `accept-change`, `note` or `summary`. The dispatch is checked for the plan's text in `tests/test_dispatch.py::test_dispatch_names_the_role_that_owns_the_stage_and_prints_the_whole_text`, the summary in `tests/test_closing.py::test_summary_prints_counts_outcomes_drafts_and_a_since_value_and_no_file_text`, and a note is never repeated (tests under Notes);
-  - `test_text_from_a_plans_body_never_reaches_any_output`, which covers `package advance`, `package status`, `production start`, `production status`, `production set-aside` and `migrate check`;
+  - `test_text_from_a_plans_body_never_reaches_any_output`, which covers `package advance` (the one approval refusal included), `package status`, `production start`, `production status`, `production set-aside` and `migrate check`;
   - `test_build_pass_output_names_counts_not_paths`, `test_reopen_refuses_an_unknown_task_without_repeating_the_word`, `test_a_task_or_stage_word_that_is_not_an_id_is_not_repeated`, `tests/test_dispatch.py::test_a_commit_during_a_build_stops_its_pass`;
   - every output in `tests/test_production.py` and `tests/test_dispatch.py`, which goes through a helper that refuses an absolute path, and anything that is not plain ASCII; `tests/test_closing.py::test_no_closing_output_holds_a_symbol_run_a_pipe_or_an_ellipsis`;
   - `tests/test_plan.py::test_each_plan_problem_is_named_without_repeating_the_plan` (the header), `test_no_body_problem_repeats_the_plan`;
@@ -721,30 +720,66 @@ Tests: `test_a_note_is_written_only_to_the_notes_file`, `test_a_note_that_is_not
 
 **Exit codes in production.**
 
-- Rule refusals are `GuardError`, exit 2 (test `test_functions_refuse_with_guard_errors_not_plain_ones`).
+- Rule refusals are `GuardError`, exit 2 (test `test_functions_refuse_with_guard_errors_not_plain_ones`). Every problem with the production plan is one: a plan that is a link, not a regular file, too large or not UTF-8, a header that cannot be parsed (named by line only), and every problem of its characters, frontmatter and body (Code: `plan._read`, `plan.load`; tests `tests/test_plan.py::test_a_plan_that_is_not_utf8_is_refused`, `test_a_header_that_cannot_be_parsed_is_refused_naming_only_the_line`, `test_a_plan_behind_a_link_is_refused_and_never_read`).
 - These are errors (exit 1), not refusals:
   - a damaged shipped format file;
   - a package written by a newer Masterwork;
-  - a plan that is not UTF-8 text, or whose header cannot be parsed;
   - a production record in `package.md` that is not in the form `mw` writes, including one whose task ids do not match the plan's.
-- Code: `plan.load_format`, `package.load`, `plan._read`, `plan.load`, `production._context`, `production._load_run`. Tests: `test_a_record_that_mw_did_not_write_is_an_error`, `tests/test_plan.py::test_a_plan_that_is_not_utf8_is_an_error`, `test_a_header_that_cannot_be_parsed_is_an_error_naming_only_the_line`.
+- Code: `plan.load_format`, `package.load`, `production._context`, `production._load_run`. Test: `test_a_record_that_mw_did_not_write_is_an_error`.
 
-**Changes to existing commands** (Code: `state._hint`, `cli.py`, `production.status_line`, `production.before_finish`; tests `tests/test_production.py`, `tests/test_state.py::test_cli_advance_and_amend`):
+**Every refusal names a next step** (Code: `tests/test_promises.py::test_every_refusal_names_a_next_step`). The test reads every `GuardError` in shipped code. Each must hold one of these:
 
-- **`package advance`**, refused from `approved`, suggests `mw production start` if the package has a plan, or else `mw package finish`. From `in-production`, it suggests `mw package finish` once production is complete. The hint does not check whether the package has a plan.
+- a `mw <command>`;
+- a `/masterwork:<command>`;
+- a path relative to the project, built by `mw`;
+- a `--flag` that supplies what is missing.
+
+A path under `.masterwork/` or `masterwork/`, or the `.masterwork` folder itself, counts. Each exception is listed in the test with its reason:
+
+- the refusals that list the words to choose from, about a value just typed: an unknown package kind, brief status, document state or screening outcome, a plan-read outcome, and a Role that does not screen the package;
+- the refusal of an unsafe package name, which states the rule for one;
+- the git allowlist refusal, which is a fault in the plugin;
+- refusals built from parts, whose parts are checked where they are built: the drafts refusal, a reference `refs.parse` turned away, `finish._refuse_changed`, the plan's refusal and a refused move;
+- refusals whose command is passed in by their caller: `production._git_unchanged`, and the four `production._plain_note` refusals.
+
+The test reads a command or path in the literal text, in a known builder of one, in a local name bound to one, or in a module constant. A stale entry in the list fails the test. A refusal that repeats a word given on the command line that failed its check shows it with `%r`, so a line break or control character in it is escaped (Code: the sites in `briefs.py`, `canonedit.py`, `escalation.py`, `screening.py` and `state.py`; test `tests/test_output.py::test_every_command_prints_plain_lines`).
+
+**Changes to existing commands** (Code: `state._refused_move`, `cli.py`, `production.status_line`, `production.before_finish`; tests `tests/test_production.py`, `tests/test_state.py::test_cli_advance_and_amend`):
+
+- **`package advance`**, refused from `approved`, follows what approval recorded (`approved_plan_sha256`), never whether a plan file exists now. With a plan, it names `/masterwork:build-package` and `mw production start`; without one, `mw package finish`. From `in-production`, it names `/masterwork:build-package`, and `mw package finish` once production is complete (test `tests/test_state.py::test_the_advance_hint_follows_what_approval_recorded`).
 - **`package amend`** from `in-production` prints a second line: production was reset, and the files under the package's `factory/` folder were left where they are. When a plan read had been recorded, it prints a line saying the plan needs a new read. With no read, it says nothing about one (tests `test_amending_an_approved_package_says_its_plan_needs_a_new_read`, `tests/test_state.py::test_amending_a_package_with_no_read_says_nothing_about_one`).
 - **`package status`** adds the `security read of the plan:` line when the package has a plan, and one `production:` line only for a package approved with a plan or in production. At the final approval that line ends "waiting for the person's approval". Any other package's output is unchanged (tests `test_package_status_gains_lines_only_when_there_is_a_plan_or_a_run`, `test_package_status_without_a_plan_prints_what_it_always_printed`).
 - **`package finish`** has two refusals for a package with a plan.
   - Never run: it names `/masterwork:build-package`, and the amend-then-set-aside route for building by hand.
   - Still in production: it says to carry the run to its final approval with `/masterwork:build-package`. It gives the by-hand route only for when the person says so, and says that by hand the review of the whole change and the security check of the built code will not run (test `test_a_package_in_production_cannot_be_finished_until_the_final_approval`).
 
-**Output and exit codes, in general** (Code: `cli.main`; tests `tests/test_state.py::test_cli_refusal_exit_code`, `tests/test_project.py::test_usage_error_exit_1`):
+**Output and exit codes, in general** (Code: `cli.main`; tests in `tests/test_cli.py`, `tests/test_output.py`, `tests/test_state.py::test_cli_refusal_exit_code`, `tests/test_project.py::test_usage_error_exit_1`). The contract is written for the person in `plugin/README.md`, "What `mw` prints".
 
-- Everything prints to stdout, usage errors included.
-- Exit 0 on success.
-- Exit 2 with `refused: <reason>` when a rule refuses (`GuardError`).
-- Exit 1 for other `MasterworkError`s, usage errors, and any unexpected exception, printed as one line with no traceback.
-- `migrate check` exits 1 when it finds problems. A file it cannot read or parse is one listed problem, never an error (see "Schema versions and migration").
+- **Streams.** Everything prints to stdout, usage errors included. For the length of a command, standard error is pointed at the same writer, so nothing goes to stderr. The exceptions are a failure of Python before `cli.main` runs, or an interrupt, whose traceback Python prints after the streams are put back (Observed).
+- **Plain lines.** One writer (`cli._Gate`), set for the length of each command, carries everything `mw` prints. It shows each character `refs.hidden` names as `refs.shown_character` gives it, `[U+XXXX]`, set apart from the text around it. `refs.hidden` covers:
+  - Cc other than the line feed (so tab, carriage return, backspace, ESC, DEL and the C1 range);
+  - Cf, Co, Cs, Zl and Zp;
+  - the variation selectors.
+  
+  Text from a record goes through `refs.one_line`, which shows a line feed or carriage return in that form too. That covers a title, an escalation's question, positions and decision, the `amends` in `package status` and `mw canon amend`'s output, a brief's id and status, and a card's artifacts. So no output holds a control character other than the line feed, and no record adds a line (Code: `cli._Gate`, `refs.hidden`, `refs.shown_character`, `refs.one_line`; tests `tests/test_cli.py::test_a_control_character_is_shown_set_apart`, `test_one_line_shows_a_line_break_as_its_code_point`). `tests/conftest.py` keeps its own copy of the character rule, so the two check each other.
+- **Exit 0** on success, `--help` included. `mw production status` and `mw package conflicts` exit 0 even when they list problems or overlaps.
+- **Exit 2** with `refused: <reason>` when a rule refuses (`GuardError`). The reason names a next step (above).
+- **Exit 1** for everything else. Each message starts `error:` or `usage:`, except `mw migrate check`'s lines:
+  - a wrong number of words prints the command's usage line (`cli.UsageError`; test `tests/test_cli.py::test_a_wrong_word_count_raises_a_usage_error`);
+  - an argument argparse cannot place prints the usage line and `cli.PARSER_ERROR`, never argparse's own message, which can repeat the words given (test `test_argparse_errors_never_repeat_the_words_given`);
+  - a file the YAML subset cannot parse prints its fixed label and line number (`cli.PARSE_ERROR`), never the parser's message. A brief is labelled by its file name only when that name is in `mw`'s form. A parser error with no line prints the unexpected-error line (tests `test_a_parser_error_is_named_by_label_and_line_only`, `test_a_brief_whose_file_name_is_odd_is_not_named_in_a_parser_error`);
+  - a git failure prints `cli.GIT_ERROR`, never git's own text (test `test_a_git_error_prints_a_fixed_line`);
+  - other `MasterworkError`s print `error: ` and their text, which is fixed wording, names `mw` checked, paths it built and integers;
+  - an unexpected exception prints `cli.UNEXPECTED`, with Python's name for its type and nothing of its message (test `test_an_unexpected_error_prints_only_its_type`).
+
+  Test: `tests/test_cli.py::test_every_exit_1_message_starts_with_error_or_usage`. The README's exit codes are checked against what `main` returns (test `test_the_readme_lists_the_exit_codes_main_returns`).
+- **`mw migrate check`** exits 1 when it finds problems, one per line. A file it cannot read or parse is one listed problem, never an error (see "Schema versions and migration"). If it stops on any exception, a refusal included, it prints `cli.MIGRATE_STOPPED`, which holds nothing from the exception, not even its type, and exits 1 (Code: `cli._migrate_check`; test `tests/test_cli.py::test_migrate_check_prints_a_fixed_line_when_it_stops`).
+- **Tests over every command** (`tests/test_output.py`):
+  - `test_every_command_prints_plain_lines` runs every command the parser defines, and every `--help`, over a fixture project with hostile records, folder names and arguments. It checks that no output holds a character the writer replaces, no line after the first begins `refused:`, and no output holds the project's or the home folder's path.
+  - `test_mws_own_words_are_plain_ascii` runs the same over plain ASCII records. It checks for ASCII only, no `==`, and no `|` or `...` outside a `usage:` line.
+  - `test_the_sweep_knows_every_leaf_command` fails when a command is not run.
+  
+  `tests/conftest.py::run_mw` applies the character rule to every output in the suite. The slash form `<task>/<stage>` that some older refusals use is not checked (Observed).
 
 ### The production plan (`.masterwork/packages/<name>/production-plan.md`)
 
@@ -757,7 +792,7 @@ Tests: `test_a_note_is_written_only_to_the_notes_file`, `test_a_note_that_is_not
 3. each task with no card;
 4. the body's problems, in file order.
 
-**How problems are reported.** `mw` refuses with all the problems in one message, one per line: at most 50 (`plan.MAX_LISTED`), then one line, not marked as a list item, saying how many more there are. The first line gives the total. (Code: `plan.load`, `plan.Report`, `plan.examine`, `plan.problems`; tests `tests/test_plan.py::test_every_problem_is_listed_at_once_one_per_line`, `test_at_most_50_problems_are_listed_then_a_count`.)
+**How problems are reported.** `mw` refuses with all the problems in one message, one per line: at most 50 (`plan.MAX_LISTED`), then one line, not marked as a list item, saying how many more there are. The first line gives the total. A plan that cannot be read, or whose header cannot be parsed, is one such problem. `plan.load` is `plan.examine` with a refusal, so `production status` and every refusal list the same problems. At approval, the plan's problems join the approval's one refusal (see Data and state, "Approval"). (Code: `plan.load`, `plan.Report`, `plan.examine`, `plan.problems`; tests `tests/test_plan.py::test_every_problem_is_listed_at_once_one_per_line`, `test_at_most_50_problems_are_listed_then_a_count`.)
 
 **Lines.**
 
@@ -845,7 +880,7 @@ The person's approval, and the Security Engineer's recorded read, are the check 
 **The plan's hash and how it is read.**
 
 - The plan's hash covers the whole file, cards included (test `test_the_plan_hash_follows_the_whole_file`).
-- A plan behind a link, not a regular file, or over 256 KiB is refused (test `test_a_plan_behind_a_link_is_refused_and_never_read`).
+- A plan behind a link, not a regular file, over 256 KiB or not UTF-8 is refused (tests `test_a_plan_behind_a_link_is_refused_and_never_read`, `test_a_plan_that_is_not_utf8_is_refused`).
 - `migrate check`, and so the session-start hook:
   - reads the frontmatter only, never the body and never the character check (test `tests/test_migrate.py::test_migrate_check_never_reads_a_plans_body`);
   - skips a plan that is a link or not a regular file without opening it;
@@ -911,7 +946,15 @@ The checks for header keys, characters, full paths and parts are listed together
 
 Drafts are what finishing copies into `masterwork/`. The owning Workshop Roles write the document drafts, the Facilitator writes the decision-record drafts for work built without a plan, and the Integrator writes them for a run (Instruction).
 
-`drafts.read` reads every `canon/*.md` and `adrs/*.md` once, through `project.read_bounded` with a 1 MiB limit (`drafts.DRAFT_LIMIT`). It refuses a link, something that is not a regular file, a file over the limit, or text that is not UTF-8. `drafts.check` refuses, line by line, a line holding the project's or the home folder's full path, or an email address that is not exempt, and then a character that does not print, under the plan's rule. Every problem is listed at once, at most 50, then a count. A draft is named only by the rule in "What production output contains", with a line number only when it can be named (Code: `drafts.py`; tests in `tests/test_drafts.py`, among them `test_a_draft_holding_the_project_or_home_path_is_refused_by_kind`, `test_a_draft_with_a_character_that_does_not_print_is_refused_by_line_and_code_point`, `test_a_draft_holding_an_email_address_is_refused_by_kind_and_file`, `test_a_draft_larger_than_the_limit_is_refused`, `test_a_draft_behind_a_link_is_refused`, `test_draft_problems_are_listed_at_most_50_then_a_count`, `test_no_finish_refusal_repeats_a_draft`).
+`drafts.read` reads every `canon/*.md` and `adrs/*.md` once, through `project.read_bounded` with a 1 MiB limit (`drafts.DRAFT_LIMIT`). It refuses a link, something that is not a regular file, a file over the limit, or text that is not UTF-8. `drafts.check` refuses, line by line:
+
+- a line holding the project's or the home folder's full path;
+- an email address that is not exempt;
+- the person's own name as git has it (see "The name check" below);
+
+and then a character that does not print, under the plan's rule. Every problem is listed at once, at most 50, then a count. A draft is named only by the rule in "What production output contains", with a line number only when it can be named (Code: `drafts.py`; tests in `tests/test_drafts.py`, among them `test_a_draft_holding_the_project_or_home_path_is_refused_by_kind`, `test_a_draft_with_a_character_that_does_not_print_is_refused_by_line_and_code_point`, `test_a_draft_holding_an_email_address_is_refused_by_kind_and_file`, `test_a_draft_larger_than_the_limit_is_refused`, `test_a_draft_behind_a_link_is_refused`, `test_draft_problems_are_listed_at_most_50_then_a_count`, `test_no_finish_refusal_repeats_a_draft`).
+
+**Drafts that are not project documents.** `drafts.strays` counts the files under `canon/` whose name ends in `.md` and is not a project document from the plugin's own list. It lists that folder only when it is a real folder, and never returns, prints or records a name. A count above zero is one problem, with the folder's built path and the count (`drafts.stray_problem`). It is listed in the approval refusal. It is the first problem of `drafts.take`, so it is refused at the Integrator's dispatch and pass, at `summary`, at the final approval and at every finish. Finishing also checks it before any link refusal, which would name a file it found (Code: `drafts.strays`, `drafts.stray_problem`, `drafts.take`, `state._check_approval`, `finish.finish`; tests `tests/test_state.py::test_approval_refuses_a_draft_that_is_not_a_project_document_without_naming_it`, `tests/test_finish.py::test_finish_refuses_a_draft_added_after_approval_that_is_not_a_project_document`). So finishing never writes such a file into `masterwork/canon/`, and no refusal names one.
 
 **The email check** (Code: `drafts._addresses`, `drafts._kept`, `drafts.check`, `drafts.refusal`; tests in `tests/test_drafts.py`):
 
@@ -920,17 +963,40 @@ Drafts are what finishing copies into `masterwork/`. The owning Workshop Roles w
 - **Three exceptions** (the human's decision, recorded in the decision log of the package that added the check):
   - a domain reserved for documentation: `example.com`, `example.net`, `example.org` and names under them, and any domain whose last label is `example`, `invalid`, `test` or `localhost`;
   - git's repository address form, a local part of exactly `git` (`git@host:owner/repo`);
-  - in a document draft (`canon/<name>` for a project document) only, an address that the current `masterwork/canon/<name>` already holds, compared without regard to case. The current document is read only when the draft holds an address, at most once per draft, through `read_bounded` with the drafts' limit. One that is missing, a link, not a regular file, too large or not UTF-8 gives no exception. A decision-record draft never gets this exception (tests `test_a_redraft_may_keep_an_address_the_current_document_holds`, `test_the_kept_addresses_are_never_read_through_a_link`).
+  - in a document draft (`canon/<name>` for a project document) only, an address that the current `masterwork/canon/<name>` already holds, compared without regard to case. The current document is read only when the draft holds an address or the name, at most once per draft, through `read_bounded` with the drafts' limit. One that is missing, a link, not a regular file, too large or not UTF-8 gives no exception. A decision-record draft never gets this exception (tests `test_a_redraft_may_keep_an_address_the_current_document_holds`, `test_the_kept_addresses_are_never_read_through_a_link`).
 - **The refusal.** One problem per line, `an email address, in <name>, line <n>` (or `in a draft whose name cannot be shown`). It never holds the address, its local part or its domain. When an address was found, the refusal adds, once, just before its last line: `Where a draft holds an email address, say what kind it is and where to find it, instead of copying it. An address at example.com is allowed as a made-up example.` There is no override and no setting.
-- **No identity.** The check runs no git (Code: test `test_the_draft_check_reads_no_git`). As the code reads, it also reads no environment value and looks for no person's name (Observed).
 
-These checks run at the Integrator's dispatch and pass, at `summary`, at the final approval and at every finish, by hand and for an adoption included (tests `test_the_checks_hold_for_an_adoption_too`, `tests/test_closing.py::test_an_email_address_in_a_draft_is_refused_before_the_integrator_works`). At the same four points of a run, `finish.preflight` also runs finishing's own checks on the same bytes:
+**The name check** (Code: `gitops.author_name`, `drafts.check`, `drafts._kept`, `drafts.refusal`; tests in `tests/test_drafts.py`). The human's decision is recorded in the decision log of the package that added it. It supersedes part of canon:decisions/0046.
+
+- **Where the name comes from.** Exactly one git command, `git var GIT_AUTHOR_IDENT`, which `gitops` allows in no other form. The name is the text before the last ` <`, stripped. The address, time and zone git also prints are dropped at once; the email check covers the address. It is the name git would put on the person's next commit, from their settings or from `GIT_AUTHOR_NAME`.
+- **When it is read.** Only inside `drafts.check`, once per call, and only when there is a draft. A caller may give the name instead, and then git is not run (test `test_the_draft_check_runs_git_only_as_var_author_ident_once`). Each command calls the draft checks at most once:
+  - every finish, adoptions included;
+  - the Integrator's dispatch and pass;
+  - `summary`;
+  - the final approval.
+  
+  At the final checks it is read after git's own state was compared, as `git status` is. No other command, and not the session-start hook, reads it (test `tests/test_closing.py::test_the_name_is_read_once_per_command_and_only_by_the_draft_checks`).
+- **When it is skipped**, without a word, with the other checks still run:
+  - there is no git, or git fails. With no name configured, and with `user.useConfigOnly`, git exits 128 and prints nothing on standard output. This was checked by running git 2.50.1 on macOS, not on Linux or on CI's git;
+  - git's output is not UTF-8;
+  - the name is longer than 128 characters;
+  - it has fewer than two words;
+  - it has fewer than five letters in all.
+  
+  Test: `test_the_name_check_is_skipped_without_git_or_a_name`.
+- **What counts as the name.** The whole name exactly as git has it, the same capitals, with runs of whitespace taken as one space, and with no letter or digit just before or after it. A first or last name alone is not looked for. Each line is compared after its own whitespace runs are made one space, in one pass with a `find` loop, so the time grows with the draft's length (Code: `drafts._usable`, `drafts._holds`; tests `test_what_counts_as_your_name`, `test_what_does_not_count_as_your_name`, `test_the_name_check_is_linear_on_a_draft_at_the_limit`).
+- **One exception.** In a document draft only, the name is let through where the current project document of the same name already holds it, read as for addresses, never through a link. A decision-record draft never gets this exception (tests `test_a_redraft_may_keep_your_name_where_the_document_holds_it`, `test_the_kept_name_is_never_read_through_a_link`, `test_a_decision_draft_never_keeps_your_name`).
+- **The refusal** names the kind, the draft where its name may be shown, and the line. A draft whose name cannot be shown is named as such, with no line number, as for an address. It never holds the name, a part of it or its length. It adds one fixed sentence saying to name the person as "the human" or by their Role. There is no override and no setting.
+- **Kept nowhere.** The name is a local value for the one call. It is written to no file, record, log line or output, and is not hashed (test `test_a_draft_holding_your_name_is_refused_by_kind`, which searches every file under the project and every output for a made-up name and its SHA-256).
+- **Tests never read the real identity.** `tests/conftest.py` points git's global and system settings at empty ones, has git use only configured names, and removes git's identity variables, `EMAIL` and `GIT_CONFIG_PARAMETERS` for every test. The tests that need a name set a made-up one through `GIT_AUTHOR_NAME`. The guard test is `test_the_suite_never_sees_a_real_git_identity`.
+
+These checks run at the Integrator's dispatch and pass, at `summary`, at the final approval and at every finish, by hand and for an adoption included (tests `test_the_checks_hold_for_an_adoption_too`, `tests/test_closing.py::test_an_email_address_in_a_draft_is_refused_before_the_integrator_works`). At the final checks, a comparison of the drafts with the package record hashes the bytes `drafts.read` gives. It still refuses a draft `drafts.read` could not read, but it does not run the content checks again, so each command runs them once (Code: `production._drafts_differ`; test `tests/test_closing.py::test_a_draft_that_cannot_be_read_after_the_integration_is_still_refused`). At the same four points of a run, after `drafts.take`, `finish.preflight` also runs finishing's own checks on the same bytes:
 
 - a dangerous document left out without the human's decision;
 - a decision draft finishing cannot render (title, `supersedes`);
 - a document that changed since its draft was started.
 
-Nothing else about a draft's text is checked in code. Names of people, secrets, other personal data and claims are kept out by instruction and by the person's reading.
+Nothing else about a draft's text is checked in code. Other people's names, a first name alone, secrets, other personal data and claims are kept out by instruction and by the person's reading.
 
 ### Change records (`.masterwork/packages/<name>/factory/<task>/*.json`)
 
@@ -946,7 +1012,7 @@ Nothing else about a draft's text is checked in code. Names of people, secrets, 
     - A listed name that may not be written to a record is kept as `name-sha256:<hash of the name>` and still compared (test `test_a_name_git_lists_that_may_not_be_written_is_only_counted`). That covers a name that does not print, holds a backslash, holds the project or home path, or lies outside the project.
     - Under Touches and at the settings paths, a name that holds the project's or the home folder's path is only counted, even when it also fails to print (test `tests/test_changes.py::test_a_name_that_does_not_print_and_holds_a_full_path_is_only_counted`);
   - `git_state`: git's own state, under fixed labels and never paths (see "Git's own state" below). It is taken before the look through git.
-- **`unrecorded-<s>.json`**, only when a name under Touches or at the settings paths could not be recorded. It holds `names`, escaped by JSON so that nothing hidden survives, and `private`, a count of names that hold the project or home path (Code: `changes.unrecorded_record`; tests `tests/test_production.py::test_a_name_that_cannot_be_recorded_stops_the_build_and_is_written_escaped`, `test_a_name_holding_the_project_path_stops_the_build_and_is_only_counted`).
+- **`unrecorded-<s>.json`**, only when a name under Touches or at the settings paths could not be recorded. It holds `names`, escaped by JSON so that nothing hidden survives, and `private`, a count of names that hold the project or home path (Code: `changes.unrecorded_record`). That the names are written escaped is pinned by `tests/test_changes.py::test_a_name_that_is_not_utf8_makes_a_look_incomplete`. That a name which cannot be recorded stops `production start`, and is not repeated in the refusal, is pinned by `tests/test_production.py::test_a_name_that_cannot_be_recorded_stops_the_start_without_repeating_it`. That a name holding the project path stops a build and is only counted is pinned by `test_a_name_holding_the_project_path_stops_the_build_and_is_only_counted`. That a name which does not print stops a build's pass and is written escaped in this record is Observed: no test runs that case through a build.
 
 `card.md` is rewritten from the frozen plan at every stage `mw` begins on a plan task, every dispatch included (test `test_the_card_file_is_rewritten_at_every_stage`; canon:decisions/0027).
 
@@ -1104,13 +1170,48 @@ So a write that fails leaves the previous stage unpassed, and leaves nothing in 
 
 `mw` reads and writes under the project root it finds, plus the per-user marker (see Data and state), with one exception for reading, below.
 
-- **Links.**
-  - It never writes through a symbolic link when finishing, writing a record or appending to the decision log.
-  - It never reads through one any of these: a plan, stage file, draft, note or record; the current project document whose addresses a draft may keep; the decision log when appending to it; the current-package pointer; or the configuration, index, `package.md` and plan the schema check reads.
-  - It refuses to create a package when `.masterwork` is a link.
-  - Code: `project.refuse_symlinks`, `project.read_bounded`, `project.write_own`, `package.create`, `package.current`, `screening.append_log`, `migrate.found`, `drafts._kept`. Tests are in `tests/test_finish.py` (for example `test_finish_refuses_a_symlinked_canon_destination`), the link tests in `tests/test_plan.py`, `tests/test_production.py` and `tests/test_changes.py`, `tests/test_drafts.py::test_a_draft_behind_a_link_is_refused`, `tests/test_screening.py::test_the_decision_log_append_refuses_a_link_and_writes_nothing_outside`, `tests/test_package.py::test_the_current_pointer_is_read_through_read_bounded`, and `tests/test_migrate.py::test_migrate_check_reads_every_file_through_read_bounded`.
-- **Finishing** checks the package folder itself for a link before it reads the plan (Code: `finish.finish`).
-- **The link check and the read are separate steps, not one** (Observed: `project.read_bounded`, `changes.py`).
+- **Writing under `.masterwork/`.** Every file and folder `mw` creates, replaces, appends to, moves or removes there goes through the helpers in `project.py`:
+  - `write_own` replaces or creates a file, writing beside it and moving it into place;
+  - `create_own` creates a file that must not exist yet, and never replaces one;
+  - `make_own_dir` makes each missing folder on a path;
+  - `remove_own` removes a regular file.
+  
+  Each refuses when any part of the path, from the project root down, is a symbolic link, dangling or not, or the path leads outside the project. `write_own` and `remove_own` also refuse a target that is not a regular file. The one exception is the archive move, a checked `os.rename`: it refuses a link on the package folder, on `.masterwork/archive` and on the destination, and a destination that exists. That covers:
+  - the workfile folder and its `.gitignore`;
+  - `.masterwork/current`;
+  - `package.md`;
+  - a new package's files;
+  - the drafted index;
+  - briefs and exploration records;
+  - the decision log, every file under `factory/` and the notes;
+  - the archive move and the archived `package.md`.
+  
+  The refusal names the part of the path that is in the way, relative to the project, never where a link points (`project.refuse_unwritable`) (Code: `project.py`, `package.py`, `canonedit.py`, `briefs.py`, `finish._archive`, `finish.abandon`; tests `tests/test_working_folder.py::test_every_write_refuses_a_link`, one case for each write and each folder on its path, `test_a_fifo_at_the_current_pointer_does_not_stall_finish_or_abandon`, `test_a_dangling_link_at_the_drafted_index_is_refused`). `package.create` also refuses a link at `.masterwork/current` before it makes anything. A test reads the shipped code, `project.py` included, and refuses any of these outside the write helpers:
+  - a write, a move or a replace;
+  - a folder created or removed;
+  - a file removed, truncated or linked;
+  - an `open` whose mode may write or is not written out.
+  
+  The exceptions are listed in the test with their reasons:
+  - finishing's writes into `masterwork/` and `project.scaffold`, behind `refuse_symlinks`;
+  - the set-aside move and the archive move, both checked;
+  - removing a new package's own folder when creating it fails;
+  - the per-user marker.
+  
+  (Code: `tests/test_promises.py::test_only_project_writes_files`.)
+- **Reading.**
+  - It never reads through a symbolic link any of these:
+    - a plan, stage file, draft, note or record;
+    - `package.md` and the drafted index;
+    - the project's index when it starts a drafted one;
+    - the current project document whose addresses or name a draft may keep;
+    - the decision log when appending to it;
+    - the current-package pointer;
+    - the configuration, index, `package.md` and plan the schema check reads.
+  - Code: `project.read_bounded`, `package.load`, `package.current`, `canonedit.set_state`, `screening.append_log`, `migrate.found`, `drafts._kept`. Tests are in `tests/test_finish.py` (for example `test_finish_refuses_a_symlinked_canon_destination`), the link tests in `tests/test_plan.py`, `tests/test_production.py` and `tests/test_changes.py`, `tests/test_drafts.py::test_a_draft_behind_a_link_is_refused`, `tests/test_screening.py::test_the_decision_log_append_refuses_a_link_and_writes_nothing_outside`, `tests/test_package.py::test_the_current_pointer_is_read_through_read_bounded`, and `tests/test_migrate.py::test_migrate_check_reads_every_file_through_read_bounded`.
+  - Briefs, the decision log as read for a card, the spec's hash and a project document's hash are still read with ordinary file reads (Observed).
+- **Finishing and abandoning** check the package folder itself for a link before anything else is read (Code: `finish.finish`, `finish.abandon`).
+- **The link check and the read or write are separate steps, not one** (Observed: `project.read_bounded`, `project.write_own` and the other helpers, `changes.py`).
 - **Reading the spec.** Checking the plan's spec references reads the package's `spec.md` (Code: `plan.py`).
 - **Project files outside `.masterwork/`.** In production, `mw` also reads project files: those under the cards' Touches, the watched settings paths, and files `git status` lists inside the project. It reads them only to hash them. It never copies or prints them, never opens one through a link, and never opens one that is not a regular file (Code: `changes.py`).
 - **The one exception: git's own files.** Where the git folder or its common folder lies outside the project (a worktree or a submodule), `mw` opens the fixed files the git-state look names there, and nothing else.
@@ -1123,22 +1224,23 @@ So a write that fails leaves the previous stage unpassed, and leaves nothing in 
 
 ### `mw` to git
 
-- **The allowlist.** `gitops.run` refuses any git verb outside `rev-parse`, `status`, `diff`, `log` and `ls-files` before starting git. It raises a plain `MasterworkError` (exit 1), not a `GuardError`.
+- **The allowlist.** `gitops.run` refuses any git verb outside `rev-parse`, `status`, `diff`, `log`, `ls-files` and `var`, and `var` in any form but exactly `var GIT_AUTHOR_IDENT` (`gitops.FIXED`). It refuses before starting git, as a `GuardError` (exit 2). `config` is never allowed. No shipped call reaches the refusal (Code: `gitops.READ_ONLY`, `gitops.FIXED`; tests `tests/test_git_rule.py::test_read_only_allowlist_is_exact`, `test_var_is_refused_in_any_other_form`, `test_gitops_refuses_a_changing_command_before_running_it`).
 - **The environment.** It runs git with `GIT_OPTIONAL_LOCKS=0`, so `status` takes no lock and refreshes nothing (test `tests/test_changes.py::test_git_status_runs_without_optional_locks`).
 - **One process starter.** Only `gitops.py` imports `subprocess` among the plugin's scripts (Code: tests `tests/test_git_rule.py::test_gitops_refuses_a_changing_command_before_running_it`, `test_read_only_allowlist_is_exact`, `test_no_script_runs_git_outside_the_allowlist`).
 - **The verbs used:**
   - `rev-parse --show-toplevel`, for root discovery;
   - `rev-parse --absolute-git-dir`, `--git-common-dir`, `--verify -q HEAD`, and `rev-parse` of `--branches --tags` and `--glob=refs/replace/*`, with and without `--symbolic-full-name`, for git's state;
   - `ls-files`, for the session-start notice; `ls-files --stage -z` and `ls-files -v -z`, for git's state;
-  - `status`, for the look outside Touches.
-- **No identity.** As the code reads, `mw` reads no git identity: not from git's settings, not from commit authors, and not from the environment (Observed; the human's decision in the package that added the email check). Two parts of this are enforced in code:
+  - `status`, for the look outside Touches;
+  - `var GIT_AUTHOR_IDENT`, for the draft checks' name check only.
+- **Identity.** The only identity `mw` reads is the author name from `git var GIT_AUTHOR_IDENT`, inside `drafts.check`. It is held for that one call, and written, hashed and printed nowhere (see "The name check" under Drafts; canon:decisions/0046 is superseded in part). As the code reads, `mw` reads no other identity: no commit author, nothing else from git's settings, nothing from the environment beyond what git itself reads (Observed). Enforced in code:
   - `config` is not an allowed verb, so `mw` cannot ask git for its settings (Code: `gitops.READ_ONLY`; test `tests/test_git_rule.py::test_read_only_allowlist_is_exact`);
-  - the draft checks run no git (Code: test `tests/test_drafts.py::test_the_draft_check_reads_no_git`).
+  - `var` is allowed in that one form only, since other forms print every setting.
 
   The rest is not enforced: `log` is an allowed verb and could print commit authors, though no code asks it to. `.git/config` is opened, but only to hash it for git's state.
-- **Order in production.** `status` runs at a pass, and at the final checks' dispatch, summary and approval, only after git's state has been compared and found unchanged. So a repository setting changed during a stage cannot make `mw` start a program (test `test_a_changed_git_setting_stops_the_pass_before_git_status_runs`). That `rev-parse` and `ls-files`, as `mw` runs them, never refresh the index is taken from how git works and has not been checked against git's documentation (Observed).
-- **Errors.** A git error in production is refused with a fixed message, never git's own text, which can quote paths (Code: `gitops.NotText`, `production._incomplete`; tests `tests/test_changes.py::test_a_git_error_is_noted_without_gits_text`, `test_a_name_that_is_not_utf8_from_git_is_noted_without_the_name`, `tests/test_production.py::test_a_look_through_git_that_fails_stops_the_build`).
-- **Git is left unchanged.** A run leaves `git status` unchanged (Code: test `tests/test_production.py::test_a_run_changes_nothing_in_git`).
+- **Order in production.** `status` runs at a pass, and at the final checks' dispatch, summary and approval, only after git's state has been compared and found unchanged. So a repository setting changed during a stage cannot make `mw` start a program (test `test_a_changed_git_setting_stops_the_pass_before_git_status_runs`). The same holds for `var` at the final checks, which runs inside the draft checks, after that comparison. At a finish by hand there is no comparison: `var` reads the repository's settings as they are. That `rev-parse` and `ls-files`, as `mw` runs them, never refresh the index is taken from how git works and has not been checked against git's documentation (Observed). `git var GIT_AUTHOR_IDENT` started no program when run with `core.fsmonitor`, `core.hooksPath`, `gpg.program`, `core.pager` and an `include.path` set. That was checked by running git 2.50.1 on macOS during the build, not on Linux or on CI's git.
+- **Errors.** A `GitError` holds a fixed message naming the verb, never git's own text or the operating system's message, which can quote paths (Code: `gitops.run`; test `tests/test_git_rule.py::test_a_git_error_carries_no_text_from_git`). In production a git failure is refused with a fixed message (Code: `gitops.NotText`, `production._incomplete`; tests `tests/test_changes.py::test_a_git_error_is_noted_without_gits_text`, `test_a_name_that_is_not_utf8_from_git_is_noted_without_the_name`, `tests/test_production.py::test_a_look_through_git_that_fails_stops_the_build`). Anywhere else, the command line prints one fixed line (test `tests/test_cli.py::test_a_git_error_prints_a_fixed_line`).
+- **Git is left unchanged.** A run leaves `git status` unchanged, and so does a finish with the name check (Code: tests `tests/test_production.py::test_a_run_changes_nothing_in_git`, `tests/test_drafts.py::test_a_finish_with_the_name_check_leaves_git_unchanged`).
 - **Instructions.** No instruction file may tell a model to change git (Code: `tests/test_git_rule.py::test_instruction_text_never_changes_git_or_asks_for_a_commit`, a word-pattern check over skills, agents, the guide and templates). The Engineer and the Test Engineer are told to use git only to read. The session running a build runs no git command itself (Instruction).
 
 ### Hook to Claude Code
@@ -1169,19 +1271,20 @@ So a write that fails leaves the previous stage unpassed, and leaves nothing in 
 
 | Location | Written by | Format | In git |
 |---|---|---|---|
-| `.masterwork/.gitignore` | `project.ensure_local` | the single line `*`; created exclusively and never changed if present | ignores its own folder |
-| `.masterwork/current` | `package.set_current`, cleared on finish and abandon; read only through `read_bounded`, at most 256 bytes | one package name | no |
-| `.masterwork/packages/<name>/package.md` | `mw` only | frontmatter manifest, `schema_version: 3` | no |
-| `.masterwork/packages/<name>/spec.md`, `decision-log.md` | Facilitator; `mw` appends screening, plan-read, document-state, amendment, escalation, production, answer and acceptance entries, only through `screening.append_log` | Markdown | no |
+| `.masterwork/.gitignore` | `project.ensure_local`, through `create_own` | the single line `*`; created only when absent and never changed if present | ignores its own folder |
+| `.masterwork/current` | `package.set_current` through `write_own`; removed on finish and abandon through `remove_own`; read only through `read_bounded`, at most 256 bytes | one package name | no |
+| `.masterwork/packages/<name>/package.md` | `mw` only, through `write_own`; read through `read_bounded`, at most 16 MiB | frontmatter manifest, `schema_version: 3` | no |
+| `.masterwork/packages/<name>/spec.md`, `decision-log.md` | created by `package.create` through `create_own`; then the Facilitator; `mw` appends screening, plan-read, document-state, amendment, escalation, production, answer and acceptance entries, only through `screening.append_log` | Markdown | no |
 | `.masterwork/packages/<name>/production-plan.md` | the Production Planner (Instruction); `mw` reads it, and `production set-aside` moves it to `production-planner/set-aside-plan-<n>.md` in the same package | frontmatter Markdown, `schema_version: 1`, one card per task in the body | no |
 | `.masterwork/packages/<name>/factory/<task>/<stage>.md` | the Role of that stage (Instruction); `mw` deletes none | frontmatter Markdown, in the form `stages.py` checks | no |
 | `.masterwork/packages/<name>/factory/<task>/card.md` | `mw`, at each stage it begins on a plan task and at each dispatch | the card's lines from the frozen plan | no |
 | `.masterwork/packages/<name>/factory/<task>/before-<s>.json`, `changes-<b>.json`, `outside-<s>.json`, `unrecorded-<s>.json` | `mw` only | JSON, `schema_version: 1`; relative paths, kinds, fixed labels and hashes, never contents | no |
 | `.masterwork/packages/<name>/factory/package/start-<s>.json`, and the package and whole-change records under the same names as a task's | `mw` only | JSON, `schema_version: 1`; as above, and draft names with hashes | no |
 | `.masterwork/packages/<name>/factory/notes.md` | `mw production note` only | a fixed heading, then one line per note: task, step, note | no |
-| `.masterwork/packages/<name>/canon/*.md`, `adrs/*.md`, `<role-id>/` | the owning Roles, the Facilitator and, for decision-record drafts in a run, the Integrator; a building or closing Role's scratch is `<role-id>/<task>/` | Markdown; decision drafts carry a `title` | no |
-| `.masterwork/briefs/B-<four digits>-<title>.md`, `briefs/explorations/<date>-<n>.md` | `briefs.py` | frontmatter Markdown | no |
-| `.masterwork/archive/<name>[-n]/` | `finish._archive` | the package folder, state set to `finished` or `abandoned`, plan, stage files, notes and records included | no |
+| `.masterwork/packages/<name>/canon/index.md` | an adoption's create (`create_own`) and `mw canon set-state` (`write_own`), started from the project's index read through `read_bounded`; the owning Roles edit it as a draft | the index's frontmatter list | no |
+| `.masterwork/packages/<name>/canon/*.md`, `adrs/*.md`, `<role-id>/` | the owning Roles, the Facilitator and, for decision-record drafts in a run, the Integrator; a building or closing Role's scratch is `<role-id>/<task>/`. Only project documents' names are taken under `canon/` (see Drafts) | Markdown; decision drafts carry a `title` | no |
+| `.masterwork/briefs/B-<four digits>-<title>.md`, `briefs/explorations/<date>-<n>.md` | `briefs.py`, a new file through `create_own` and a status change through `write_own` | frontmatter Markdown | no |
+| `.masterwork/archive/<name>[-n]/` | `finish._archive`, by a checked `os.rename`, then the archived `package.md` through `write_own` | the package folder, state set to `finished` or `abandoned`, plan, stage files, notes and records included | no |
 | `masterwork/config.yaml` | first finish (`project.scaffold`) | YAML subset; holds only `schema_version: 1`, read for nothing else | uncommitted, the person's choice |
 | `masterwork/canon/index.md` | first finish, and packages that draft it | frontmatter list of seven entries: file, owner, state, reason, `user_facing`, `dangerous` | uncommitted |
 | `masterwork/canon/<FILE>.md` | finish, from the package's drafts | Markdown | uncommitted |
@@ -1198,12 +1301,23 @@ Nothing is written under `masterwork/` before a package finishes (Code: test `te
 - `plan_read` is null or `{outcome, sha256}`. A version 3 manifest without it loads with null; one of the wrong kind is a malformed manifest (Code: `package.load`; tests `tests/test_package.py::test_a_version_3_manifest_without_the_plan_read_field_loads`, `test_a_plan_read_field_of_the_wrong_kind_is_a_malformed_manifest`).
 - `last_answer` is the number of the newest answer recorded in the package. It only goes up, an amend keeps it, and a version 3 manifest without it loads with 0 (Code: `package.load`).
 - A new package has an empty production record and `last_step` 0 (Code: test `tests/test_package.py::test_a_new_package_has_an_empty_production_record`). A production field of the wrong kind is a malformed manifest (test `test_a_production_field_of_the_wrong_kind_is_a_malformed_manifest`).
+- **How it is read.** Every command about a package reads `package.md` through `read_bounded` with a 16 MiB limit (`package.MANIFEST_LIMIT`). A manifest that is a link, or under one, is refused before the command writes anything. The refusal names the link itself, relative to the project, never where it points. One that is not a regular file, is missing or is too large is refused too, by its built path. One that is not UTF-8 or not in the form `mw` writes is an error (Code: `package.load`).
+- **The form `mw` writes.** A manifest whose fields are not in that form is an error with fixed wording naming the field. The forms:
+  - `slug`: a package name equal to the folder's name;
+  - `kind`: one of the two kinds;
+  - `state`: one of the package states;
+  - `screening`: Role-id keys with values from a fixed list;
+  - `amends`: entries that parse as `canon:` references, with no character that does not print;
+  - `baselines`: project document names, each mapped to a SHA-256 or null;
+  - each escalation: an `E-<digits>` id, one of the three classes, a fixed status, Role-id Roles and parsing references.
+  
+  So no field `mw` prints from `package.md` can start a line of its own. The title and an escalation's question, positions and resolution are free text, and are printed through `refs.one_line`. Role ids are checked by shape here, and against the roster where they are recorded. `mw canon amend` and `mw escalation open` refuse a reference holding a character that does not print, so `mw` itself never writes a manifest it would turn away (Code: `package._check_forms`, `package._escalation`, `canonedit.declare_amendment`, `escalation._parse_artifacts`; tests `tests/test_package.py::test_a_manifest_field_not_in_mws_form_is_malformed`, `test_every_form_mw_writes_is_read_back`).
 
 **The decision log** (Code: `screening.append_log`; tests in `tests/test_screening.py` and `tests/test_escalation.py::test_escalation_appends_through_the_one_log_function`).
 
 - Every entry `mw` writes goes through one function. It reads the old log through `read_bounded`, with a 16 MiB limit so that a long ordinary log is never refused. It then writes the old text, a blank line and the entry through `write_own`.
 - A log that is a link, is not a regular file, is past the limit, is not UTF-8, or exists but cannot be read, is refused with one fixed message. Nothing is written, and no file outside the project is touched (test `test_the_decision_log_append_refuses_a_link_and_writes_nothing_outside`).
-- In production the log lines come before `package.md` is saved, so a refusal there saves nothing. In a Workshop command the manifest may already be saved. That is why the message says the entry was not written, that the command's other changes may have been saved, and that `mw package status <name>` shows where the package stands. It does not say to run the command again (Observed).
+- In production the log lines come before `package.md` is saved, so a refusal there saves nothing. In a Workshop command the manifest may already be saved. That is why the message says the entry was not written, that the command's other changes may have been saved, and that `mw package status <name>` shows where the package stands. It does not say to run the command again (Observed). Because `package.load` refuses a linked manifest first, that case needs a log made unreadable while the manifest is not.
 
 **Production record.** `production` is empty outside production. In production it holds:
 
@@ -1244,21 +1358,36 @@ Further rules on states:
 - A document starting point can still be recorded in production (Code: `canonedit.record_baseline`; test `test_a_starting_point_can_be_recorded_in_production`).
 - An open dangerous escalation refuses every `advance`, document-state change, plan read and amendment until the human's answer is recorded (Code: `escalation.require_no_dangerous`; test `tests/test_state.py::test_dangerous_open_blocks_every_advance_until_resolved`).
 
-**Approval** refuses, reporting every reason at once (Code: `state._check_approval`; tests `tests/test_state.py`):
+**Approval** refuses with one refusal that lists every problem at once (Code: `state._check_approval`, `state._approval_refusal`; tests in `tests/test_state.py`, among them `test_approval_lists_every_problem_at_once`). The refusal has:
 
-- an open escalation;
+- a first line with the whole count and the command to run again;
+- then one problem to a line, in the plan list's form, each line holding at most one command;
+- at most 50 lines in all, then one count line.
+
+The problems, in this order:
+
+- an open escalation, with the one command that settles it: `settle` for an internal one, `resolve` otherwise;
 - a screening not `clear`, `reviewed` or `n/a`;
-- for an adoption, a document still `undecided`;
-- overlapping work with another open package (`conflicts.py`). A feature package touches the project documents its declared amendments name. An adoption touches every project document, from the plugin's own list, because it records a starting point for each when it is created. This holds both ways: an adoption cannot be approved while another open package declares an amendment, and no package that declares one can be approved while an adoption is open (tests `tests/test_conflicts.py::test_an_adoption_overlaps_every_declared_amendment`, `test_a_package_overlaps_an_open_adoption`, `test_two_adoptions_overlap_on_every_document`, `tests/test_state.py::test_approval_is_refused_while_an_adoption_is_open`). A document a feature package drafts without declaring an amendment, such as the index through `mw canon set-state`, is not seen here, and finishing's starting-point check refuses it later (Observed);
-- SECURITY.md or PRIVACY.md newly marked not applicable without a resolved dangerous escalation on that file;
-- when there is a plan: no plan read recorded, a plan read whose hash is not the plan's current hash, or a plan read still `flagged` (Code: `screening.plan_read_problem`; tests `test_approval_is_refused_without_a_plan_read`, `test_approval_is_refused_after_the_plan_changed_since_its_read`, `test_a_flagged_read_blocks_until_reviewed`, `test_a_new_read_allows_approval`; a package without a plan needs none, `test_a_package_without_a_plan_needs_no_plan_read`).
+- for an adoption, a document still `undecided`, one line for each way it can be marked, each with its command. A dangerous document is offered as present only. This is not looked at while the package's `canon/` is a link;
+- overlapping work with another open package (`conflicts.py`).
+  - What a package touches:
+    - a feature package touches the project documents and sections its declared amendments name. It also touches, as the whole file, each project document it has drafted, and each it recorded a starting point for without declaring an amendment of it, from the plugin's own list. So `index.md` counts once a change of a document's state has drafted it;
+    - an adoption touches every project document, from the plugin's own list, because it records a starting point for each when it is created.
+  - This holds both ways. An adoption cannot be approved while another open package touches a document, and no package that touches one can be approved while an adoption is open.
+  - A drafted but undeclared document is not refused for being undeclared; it only counts here.
+  - Tests: `tests/test_conflicts.py::test_an_adoption_overlaps_every_declared_amendment`, `test_a_package_overlaps_an_open_adoption`, `test_two_adoptions_overlap_on_every_document`, `test_an_undeclared_draft_overlaps_a_declared_amendment`, `test_a_drafted_index_overlaps_another_drafted_index`, `test_a_baselined_document_counts_as_touched`, `tests/test_state.py::test_approval_is_refused_while_an_adoption_is_open`, `test_approval_is_refused_for_an_undeclared_draft_that_overlaps`;
+- a draft under `canon/` whose name is not a project document, as a count with the folder's built path, never a name (see Drafts);
+- the package's `canon/` or `adrs/` folder, or a folder above it, that is a symbolic link, naming the link itself relative to the project, as finishing would refuse it (Code: `state._linked_drafts`; test `test_approval_refuses_a_canon_folder_that_is_a_link`);
+- SECURITY.md or PRIVACY.md newly marked not applicable without a resolved dangerous escalation on that file. This is not looked at while the package's `canon/` is a link, since it would read the drafted index through it;
+- when there is a plan that can be read: no plan read recorded, a plan read whose hash is not the plan's current hash, or a plan read still `flagged`. A plan that cannot be read is listed as the plan's own problem instead (Code: `screening.plan_read_problem`; tests `test_approval_is_refused_without_a_plan_read`, `test_approval_is_refused_after_the_plan_changed_since_its_read`, `test_a_flagged_read_blocks_until_reviewed`, `test_a_new_read_allows_approval`; a package without a plan needs none, `test_a_package_without_a_plan_needs_no_plan_read`);
+- the production plan's problems, from `plan.examine`, each with the plan's built path in front: its file, characters, frontmatter and body (test `test_a_plan_with_problems_blocks_approval`). They are named as "How problems are reported" says, never by the plan's text (test `tests/test_production.py::test_text_from_a_plans_body_never_reaches_any_output`).
 
-Once those pass, approval reads the production plan, if there is one, and refuses a plan with problems in its characters, frontmatter or body (up to 50 plan problems at once, in a refusal of its own), or a damaged format it names (Code: `state.advance`; test `tests/test_state.py::test_a_plan_with_problems_blocks_approval`). On approval, the SHA-256 of `spec.md` is recorded, and so is the plan's hash, or null when there is no plan (tests `test_approval_records_the_plan_hash`, `test_approval_records_that_there_was_no_plan`). That the person's yes covered the plan as well as the spec is an Instruction (the guide's "Approval"). What code fixes is that the plan approved is the plan run.
+Once none of those holds, approval loads the plan and its formats. A damaged shipped format is an error naming it. On approval, the SHA-256 of `spec.md` is recorded, and so is the plan's hash, or null when there is no plan (tests `test_approval_records_the_plan_hash`, `test_approval_records_that_there_was_no_plan`). That the person's yes covered the plan as well as the spec is an Instruction (the guide's "Approval"). What code fixes is that the plan approved is the plan run.
 
 **The plan as approved holds both ways** (Code: `state.assert_plan_frozen`; tests `tests/test_state.py::test_a_plan_edited_after_approval_is_refused`, `test_a_plan_deleted_after_approval_is_refused`, `test_a_plan_added_after_approval_is_refused`, `tests/test_production.py::test_every_stage_command_is_refused_once_the_spec_or_plan_is_not_as_approved`).
 
 - `production start`, every stage command (`dispatch`, `summary`, `accept-change` and `note` included) and finishing refuse whenever the plan on disk differs from what approval recorded: edited, deleted after approving with one, or added after approving without one.
-- Whether a package has a plan is decided from what approval recorded, never from whether the file exists now (tests `test_deleting_the_plan_after_approval_does_not_open_a_way_to_finish`, `test_a_plan_added_after_an_approval_without_one_blocks_finishing`).
+- Whether a package has a plan is decided from what approval recorded, never from whether the file exists now (tests `test_deleting_the_plan_after_approval_does_not_open_a_way_to_finish`, `test_a_plan_added_after_an_approval_without_one_blocks_finishing`). The hint after a refused `package advance` follows the same record.
 - A plan that passed the body checks at approval passes them later, because it cannot change. A plugin update that tightened the checks between approval and a later command would refuse it, and amending is the way out (Observed).
 
 **Production** (Code: `production.py`; tests `tests/test_production.py`).
@@ -1266,7 +1395,7 @@ Once those pass, approval reads the production plan, if there is one, and refuse
 - `production start` refuses unless all of these hold: the package is approved, approval recorded a plan, the spec and plan are as approved, no escalation is open, and the start record is complete (tests `test_start_is_refused_*`, `test_a_plan_added_after_an_approval_without_one_cannot_be_started`, `tests/test_closing.py::test_an_incomplete_start_record_refuses_start`).
 - Every stage command rechecks the spec and the plan.
 - Tasks run one at a time, in plan order.
-- A task begins only when every task it depends on is done, and the final checks only when every plan task is done. The check is made when a task begins and again when a stage passes (Code: `production._require_dependencies`; test `test_a_task_cannot_begin_before_the_tasks_it_depends_on_are_done`).
+- A task begins only when every task it depends on is done, and the final checks only when every plan task is done. The check is made when a task begins and again when a stage passes, and its refusal names `mw production status <n>` (Code: `production._require_dependencies`; test `test_a_task_cannot_begin_before_the_tasks_it_depends_on_are_done`).
 
 Within a task, the stages run in the order its format gives:
 
@@ -1289,7 +1418,7 @@ Within a task, the stages run in the order its format gives:
   2. git's state against the package record, before any `git status`;
   3. every file under all Touches against the whole change's `tree_sha256`;
   4. the agent settings files and, with git, the look outside all Touches, against the package record;
-  5. once the package record holds them, the drafts, by name and hash.
+  5. once the package record holds them, the drafts, by name and hash, as `drafts.read` gives them, without the content checks, which the same command runs once afterwards where it needs them.
 
   A difference refuses. A check can still fail, because `fail` runs none of this (tests `test_a_change_to_built_code_after_the_closing_sequence_began_refuses_the_next_dispatch_and_pass`, `test_a_closing_check_can_still_fail`, `test_a_draft_changed_after_the_integration_refuses_the_summary_and_the_approval`).
 - **The drafts join the record at the Integrator's pass.** Between the Spec Reviewer's pass and the Integrator's dispatch, no stage is being worked. The owning Workshop Roles bring their drafts in line then (Instruction). At the Integrator's pass, after the comparison, the draft checks run and the package record is taken again with the drafts (test `test_a_closing_work_stage_passes_with_the_built_files_unchanged_and_is_refused_when_one_changed`).
@@ -1318,7 +1447,7 @@ Passing a stage, a dispatch, a summary and a note write no log line (Observed: `
 **Answers at a stage that waits for a person** (Code: `production.answer`, `production._plain_note`; tests `tests/test_production.py`, `tests/test_closing.py`):
 
 - **The note.** `production answer` needs a note, squeezed to one line. An empty note, one over 500 characters, one holding a character that does not print, or one holding the project's or the home folder's full path is refused, not cut, and the refusal does not repeat it (tests `test_an_answer_needs_a_note`, `test_a_note_of_500_characters_is_taken_and_501_is_refused_without_repeating_it`, `test_an_answer_note_that_is_not_plain_is_refused_without_repeating_it`, `test_an_answer_note_holding_the_project_or_home_path_is_refused`).
-- **Where it is written.** `mw` writes the note once, in a decision-log entry headed `## G-NNN: <approved|rejected> <task>/<stage>`. The entry holds the task, stage, step, outcome and note; for an approval of the final checks, `- Covers: package record sha256 <hex>`; and the line "Recorded by: the session that ran mw, as the person's answer". `package.md` keeps the identifier, task, stage, step and outcome, never the note (test `test_an_answer_is_written_once_in_the_log_as_a_card_and_nowhere_else`). Nothing of the person's identity is read or recorded (test `test_the_final_approval_records_what_it_covered_and_no_identity`).
+- **Where it is written.** `mw` writes the note once, in a decision-log entry headed `## G-NNN: <approved|rejected> <task>/<stage>`. The entry holds the task, stage, step, outcome and note; for an approval of the final checks, `- Covers: package record sha256 <hex>`; and the line "Recorded by: the session that ran mw, as the person's answer". `package.md` keeps the identifier, task, stage, step and outcome, never the note (test `test_an_answer_is_written_once_in_the_log_as_a_card_and_nowhere_else`). Nothing of the person's identity is read or recorded (test `test_the_final_approval_records_what_it_covered_and_no_identity`); the name check reads the git author name inside the draft checks and records nothing of it.
 - **Identifiers** come from `last_answer`, which an amend keeps, so no identifier repeats in a package's log (test `test_answer_ids_are_not_repeated_after_an_amend`).
 - **Once per stage entry.** An answer belongs to the current stage entry. Once recorded, the stage moves on or back, so it cannot be answered twice. After a loop or reopen, a new answer is needed. The one exception is withdrawing an approval of the final checks before finishing (see Interfaces) (test `test_an_answer_cannot_be_given_twice`).
 - **Approving rechecks files.** Before an approval is recorded, every accepted file, every before and change record and the start record are reread. One that is changed, missing or a link is refused and named (tests `test_the_final_approval_is_refused_when_an_accepted_file_is_not_as_it_was`, `test_recheck_covers_the_change_records`, `test_recheck_covers_a_before_record_written_by_accept`). Approving the final checks also needs the `summary` value and the comparison of the final checks (see Interfaces). A rejection does not need them unchanged (test `test_rejecting_does_not_need_the_files_to_be_as_they_were`).
@@ -1357,22 +1486,25 @@ An approved package whose plan was never run is refused, and so is a package sti
 What finishing does, in order:
 
 1. For a package in production, it rereads every accepted file and every record `mw` wrote, the start record included, and refuses, naming the file, if one is changed, missing or a link (test `test_finishing_is_refused_when_an_accepted_file_is_not_as_it_was`).
-2. It refuses symbolic links on the drafts and their folders.
-3. It rechecks the dangerous-document rule against the project's index.
-4. It reads every draft once through `drafts.take` (1 MiB each, no link, a regular file, UTF-8), and refuses a full path, an email address that is not exempt, or a character that does not print (see Drafts). This holds for every finish.
-5. After a run, it refuses unless the drafts are exactly, by name and hash, those the package record holds, which the final approval covered (tests `test_finishing_after_production_copies_exactly_the_approved_drafts`, `test_finishing_refuses_a_draft_not_as_approved`).
-6. It validates every decision draft (title, supersedes) before writing anything (`finish._plan_adrs`).
-7. It refuses symbolic links on every path it writes.
-8. It refuses to replace a document whose hash differs from the baseline recorded when the draft was started. A draft with no baseline may only create a document (`finish._refuse_changed`).
-9. On the first finish that writes anything, it scaffolds `masterwork/`.
-10. It writes the document drafts from the bytes it checked (test `tests/test_drafts.py::test_finish_writes_the_bytes_it_checked`), and the decision records rendered from them.
-11. It archives the package. If any write or the archive move fails, it restores every file it touched and leaves the package open, naming any file it could not restore.
+2. It refuses a draft under `canon/` whose name is not a project document, by count, never by name, before any link refusal, which would name a file it found (see Drafts).
+3. It refuses symbolic links on the drafts and their folders.
+4. It rechecks the dangerous-document rule against the project's index.
+5. It reads every draft once through `drafts.take` (1 MiB each, no link, a regular file, UTF-8), and refuses a full path, an email address that is not exempt, the person's own name as git has it, or a character that does not print (see Drafts). This holds for every finish.
+6. After a run, it refuses unless the drafts are exactly, by name and hash, those the package record holds, which the final approval covered (tests `test_finishing_after_production_copies_exactly_the_approved_drafts`, `test_finishing_refuses_a_draft_not_as_approved`).
+7. It validates every decision draft (title, supersedes) before writing anything (`finish._plan_adrs`).
+8. It refuses symbolic links on every path it writes.
+9. It refuses to replace a document whose hash differs from the baseline recorded when the draft was started. A draft with no baseline may only create a document (`finish._refuse_changed`).
+10. On the first finish that writes anything, it scaffolds `masterwork/`.
+11. It writes the document drafts from the bytes it checked (test `tests/test_drafts.py::test_finish_writes_the_bytes_it_checked`), and the decision records rendered from them.
+12. It archives the package: a checked move into `.masterwork/archive/`, refused when a link is on the package folder, the archive folder or the destination. If any write or the archive move fails, it restores every file it touched and leaves the package open, naming any file it could not restore by its path in the project, and nothing of the failure's own text.
 
 It copies only the drafted documents and decision records. Nothing from `production-plan.md`, `factory/` (notes included), a Role's folder or a note reaches `masterwork/` (tests `test_finishing_after_production_writes_only_the_drafted_documents`, `test_finishing_after_production_archives_records_and_copies_no_recorded_path`, `tests/test_dispatch.py::test_finishing_by_hand_archives_the_notes_and_copies_nothing_from_them`).
 
-The checks in steps 3, 6 and 8 are `finish.preflight`, which a run also passes at the Integrator's dispatch and pass, at `summary` and at the approval. So after a run, a finish on the person's yes can be refused only for a change made after the yes. Putting the file back, or withdrawing the approval with `--reopen package`, is the way on (Code: `production._finish_checks`, `finish.preflight`). A package approved with a plan is finished only after its run reached the final approval (canon:decisions/0015).
+The checks in steps 4, 7 and 9 are `finish.preflight`. A run also passes them at the Integrator's dispatch and pass, at `summary` and at the approval, each time after `drafts.take`, which holds step 2's check and step 5's. So after a run, a finish on the person's yes can be refused only for a change made after the yes. Putting the file back, or withdrawing the approval with `--reopen package`, is the way on (Code: `production._finish_checks`, `finish.preflight`). A package approved with a plan is finished only after its run reached the final approval (canon:decisions/0015).
 
-For a package finished without a plan, finishing does not check that document drafts are unchanged since approval: approval fixes the spec and the plan only (Code: test `tests/test_finish.py::test_a_draft_changed_after_approval_is_what_finish_writes`).
+For a package finished without a plan, finishing does not check that document drafts are unchanged since approval: approval fixes the spec and the plan only (Code: test `tests/test_finish.py::test_a_draft_changed_after_approval_is_what_finish_writes`). It does check every draft's content and name at the finish itself.
+
+Abandoning refuses a link at the package folder, then archives the package by the same checked move (Code: `finish.abandon`).
 
 **What the code trusts.**
 
@@ -1381,13 +1513,13 @@ For a package finished without a plan, finishing does not check that document dr
   - While a stage is being worked, the fingerprint catches any write in the package folder, the session's own included. Between `summary` and the approval, the `since` value does the same.
   - Between stages, it does not detect a direct edit of `package.md` that keeps that form: a stage marked `done`, a hash replaced, a plan read written in, the recorded plan hash cleared, or `noticed` or `closer` lowered. Against that there is only an Instruction, "never edit package.md", in `roles/_preamble.md` and the package template.
   - Between the Spec Reviewer's pass and the Integrator's dispatch, a write to a draft by any Role is not caught: that is when the owning Roles bring their drafts in line. The drafts are bound from the Integrator's pass.
-- **Content.** It does not judge what a card, a stage file or a draft says, beyond the full-path, email-address and character checks on drafts. For the email check's third exception, it trusts the current project document: an address already there, put there by the person or by an earlier finish, may stay in a redraft of that document.
+- **Content.** It does not judge what a card, a stage file or a draft says, beyond the full-path, email-address, name and character checks on drafts. For the third email exception and the name exception, it trusts the current project document: an address or the name already there, put there by the person or by an earlier finish, may stay in a redraft of that document. For the name check, it trusts git's author identity to be the person's: what `git var` gives is what the person or their environment set.
 - **The session's choices.** The session chooses `pass` or `fail` from the one `outcome:` word in a check file's header. It holds the `since` value between a dispatch and its pass, and between `summary` and the approval. It decides when to accept a change on the person's behalf, and when the person said yes. `mw` refuses a mismatched outcome, a stale value, and an acceptance that is not bound to a refusal. It cannot show that a dispatch happened, that a Role was waited for, or that the person was shown the summary.
 - **Taken from outside the project:**
   - classification and document ownership, from the shipped index template and roster;
   - formats, only from the plugin's `formats/` folder;
   - the watched settings paths and the risky categories, from shipped code;
-  - the list of project documents an adoption touches, from the shipped index template.
+  - the list of project documents an adoption touches, a drafted document is looked for under, and a draft's name is checked against, from the shipped index template.
 
   Approval and finish recheck a dangerous document's state against the project's own index (Code: `escalation.template_index`, `plan.load_format`, `changes.WATCHED`, `changes.CATEGORIES`, `escalation.unapproved_removals`, `package.document_names`).
 - **Where git's state is first recorded.** The comparison that keeps a changed git setting from reaching `git status` starts at `production start`. After an amend and a new start, the first task's before record is taken under whatever repository settings are then in place (Observed). After a refusal for git's own settings, the guide does not start again until the person says they have looked (Instruction).
@@ -1395,7 +1527,7 @@ For a package finished without a plan, finishing does not check that document dr
 
 ### Per user
 
-An empty marker file, `onboarded`, in a `.masterwork/` folder in the user's home folder. `mw onboarding mark-toured` writes it, and the session-start hook reads it (Code: `cli._dispatch`, `hooks.user_state_dir`). The home folder holding `.masterwork/` is not treated as a project (Code: `project._holds_a_project`; test `tests/test_project.py::test_the_per_user_state_folder_does_not_make_home_a_project`).
+An empty marker file, `onboarded`, in a `.masterwork/` folder in the user's home folder. `mw onboarding mark-toured` writes it, and the session-start hook reads it (Code: `cli._dispatch`, `hooks.user_state_dir`). The home folder holding `.masterwork/` is not treated as a project (Code: `project._holds_a_project`; test `tests/test_project.py::test_the_per_user_state_folder_does_not_make_home_a_project`). The marker is written with an ordinary file write, which follows a link in the home folder (Observed).
 
 ### Project root
 
@@ -1421,6 +1553,7 @@ Inside a git repository, the root is the repository's top level. Outside one, it
   The notice adds one more form, which `migrate check` itself never prints: a count of the problems it left out because their package is not among those it names.
 
   A plan that cannot be read is still skipped.
+- **When the check itself stops.** If `mw migrate check` stops on any exception, it prints one fixed line, the same opening the notice uses, holding nothing from the exception, not even its type, and exits 1 (Code: `cli._dispatch`; test `tests/test_cli.py::test_migrate_check_prints_a_fixed_line_when_it_stops`).
 - **Where a problem is.** It is given as `masterwork/config.yaml`, `masterwork/canon/index.md`, or `.masterwork/packages/<name>/package.md` or `production-plan.md`, where `<name>` matches the package-name pattern. Each problem carries the package it belongs to, so the notice can name at most 10 packages (Code: `migrate.Problem`).
 - **How the files are read.** The configuration and the index are read through `read_bounded` with its usual 256 KiB limit. A `package.md` is read with a 16 MiB limit (`package.MANIFEST_LIMIT`), so an ordinary manifest is never refused. A plan is read with 256 KiB. A folder whose name is not a package name is never opened: only whether a `package.md` or a plan exists in it is looked up, and it is counted. When `.masterwork/packages` is itself a link, no package is checked (Code: `migrate.found`; tests `test_migrate_check_reads_every_file_through_read_bounded`, `test_migrate_check_never_opens_or_names_a_folder_outside_the_pattern`).
 - No migrations exist.
@@ -1432,16 +1565,16 @@ Inside a git repository, the root is the repository's top level. Outside one, it
 
 - **Shipped code is Python 3.9, standard library only** (Code: `tests/test_promises.py`).
   - YAML and frontmatter the plugin reads must stay inside the subset `yamlsub.py` parses. That includes the production plan, stage files and format files. The subset is block mappings and sequences, flow sequences of scalars, null, booleans, integers, bare and quoted strings, comments, and two-space indentation. Anything else is an error (Code: `yamlsub.py`; tests `tests/test_yamlsub.py`).
-  - The plan's body, stage files' bodies and drafts are read line by line, with string methods and `unicodedata`, and no Markdown library. The only regular expressions on a draft's lines are the email check's. They make one pass for runs of address characters, then an anchored, capped domain match at each `@` (Code: `drafts._addresses`).
+  - The plan's body, stage files' bodies and drafts are read line by line, with string methods and `unicodedata`, and no Markdown library. The only regular expressions on a draft's lines are the email check's. They make one pass for runs of address characters, then an anchored, capped domain match at each `@` (Code: `drafts._addresses`). The name check uses string methods only.
   - `mw`'s own records are JSON, through the standard library.
   - Every text read and write names UTF-8 (Code: `tests/test_promises.py::test_every_text_read_and_write_names_its_encoding`).
   - Python 3.9 is held by CI. Nothing in shipped code uses `hashlib.file_digest` or `sys.stdlib_module_names`.
 - **Every package state change goes through `mw`, and every rule that must hold goes in code.** The rules listed under Data and state are Code. The same rule stated only in an instruction file is not enforcement.
 - **`mw` runs no project code.**
   - It does not run tests, builds or reviews, and it starts no Role. A stage file is a report produced by a Role (Observed).
-  - It reads project files outside `.masterwork/` only to hash them: under the cards' Touches, at the watched settings paths, and as listed by `git status` inside the project. The one other read is the current project document a draft would replace, which the email check reads for addresses it already holds.
+  - It reads project files outside `.masterwork/` only to hash them: under the cards' Touches, at the watched settings paths, and as listed by `git status` inside the project. The one other read is the current project document a draft would replace, which the email and name checks read for addresses, and the name, it already holds.
   - The only process it starts is git, read only (Code, as under Interfaces).
-- **`mw` opens nothing outside the project, with one exception:** git's own fixed files, where the git folder lies outside the project, hashed only (Code: `changes.look_at_git`).
+- **`mw` opens nothing outside the project, with one exception:** git's own fixed files, where the git folder lies outside the project, hashed only (Code: `changes.look_at_git`). Git itself, run for `var GIT_AUTHOR_IDENT`, reads the person's git settings outside the project; `mw` opens none of them.
 - **Exactly two shipped Roles have a shell: the Engineer and the Test Engineer.**
   - Every other shipped agent has `Read, Glob, Grep, Write, Edit` (Code: `tests/test_roster_contract.py::test_only_the_engineer_and_the_test_engineer_ship_with_a_shell`).
   - No Role that works a closing stage has a shell, so no shell Role is dispatched during the final checks (Code: `tests/test_roster_contract.py::test_no_closing_stage_role_has_a_shell`).
@@ -1454,12 +1587,13 @@ Inside a git repository, the root is the repository's top level. Outside one, it
 - **What finishing copies after a run is what the final checks read and the person approved.** A draft changed after the Integrator's pass refuses every later final check, the approval and finishing (Code).
 - **Formats come only from the plugin.** A production plan names a shipped format; it cannot define or change one. Adding a format means a new file in `plugin/formats/` and tests, in a plugin release. Stage ids `waiting` and `done` are reserved. Stage-file contracts live in `stages.py`, and which closing stages are passed over lives in `production.py`, never in a format.
 - **Plans, stage files, drafts, notes, `mw`'s records and the files below are read only through `project.read_bounded`**, at paths `mw` builds from checked ids or finds in the package's `canon/` and `adrs/`. They are never read through a symbolic link, never opened unless they are regular files, and never read past their limit:
-  - 256 KiB plus one byte for plans, stage files and notes, and for the configuration and the index at the schema check;
-  - 1 MiB for drafts, and for the current project document the email check reads;
-  - 16 MiB for records, for `package.md` at the schema check, and for the decision log when appending to it;
+  - 256 KiB plus one byte for plans, stage files, notes and a package's drafted index, for the project's index when a drafted one is started, and for the configuration and the index at the schema check;
+  - 1 MiB for drafts, and for the current project document the email and name checks read;
+  - 16 MiB for records, for `package.md` (every command and the schema check), and for the decision log when appending to it;
   - 256 bytes for `.masterwork/current`.
 
-  (Code: `project.read_bounded`, `drafts.read`, `drafts._kept`, `migrate.found`, `package.current`, `screening.append_log`; tests `tests/test_plan.py::test_read_bounded_*`, `tests/test_drafts.py`, `tests/test_migrate.py::test_migrate_check_reads_every_file_through_read_bounded`, `tests/test_package.py::test_the_current_pointer_is_read_through_read_bounded`, `tests/test_screening.py::test_the_decision_log_append_refuses_a_link_and_writes_nothing_outside`.) The link check and the read are not one atomic step.
+  (Code: `project.read_bounded`, `drafts.read`, `drafts._kept`, `migrate.found`, `package.load`, `package.current`, `canonedit.set_state`, `screening.append_log`; tests `tests/test_plan.py::test_read_bounded_*`, `tests/test_drafts.py`, `tests/test_migrate.py::test_migrate_check_reads_every_file_through_read_bounded`, `tests/test_package.py::test_the_current_pointer_is_read_through_read_bounded`, `tests/test_screening.py::test_the_decision_log_append_refuses_a_link_and_writes_nothing_outside`, `tests/test_working_folder.py::test_every_write_refuses_a_link`.) The link check and the read are not one atomic step.
+- **Every write under `.masterwork/` goes through `project.py`'s helpers**, which refuse a link on the path and a path that leads outside the project. A test refuses a write anywhere else in shipped code, apart from a named list (Code: `project.write_own`, `create_own`, `make_own_dir`, `remove_own`; tests `tests/test_working_folder.py::test_every_write_refuses_a_link`, `tests/test_promises.py::test_only_project_writes_files`). The link check and the write are not one atomic step.
 - **Production output carries no file content.** Only:
   - validated ids, part labels, numbers, counts and code points;
   - outcomes;
@@ -1469,22 +1603,25 @@ Inside a git repository, the root is the repository's top level. Outside one, it
   - draft names under the rule in Interfaces;
   - shipped slash commands.
 
-  The `since` value is printed only by `dispatch`, `accept-change` and `summary`, and written to no file. This holds in `package advance`, `package status`, `package conflicts`, every `production` command, `screening plan-read` and `migrate check` (Code: `production.py`, `plan.py`, `stages.py`, `changes.py`, `drafts.py`, `conflicts.py`, `migrate.py`; tests as under Interfaces). `migrate check` adds only the fixed file labels and package names that match the package-name pattern.
-- **`mw` deletes no file.** Amending leaves `factory/` files in place. `production set-aside` moves a plan within its package without replacing anything. Records are created under new step-numbered names, an acceptance's before record and the package record taken again at the Integrator's pass included. `card.md` is rewritten from the frozen plan. `notes.md` is only appended to (Code: `production.py`, `changes.py`).
-- **Records hold no contents.** The start, before, change, outside and unrecorded records hold relative paths, fixed labels, kinds and hashes, and the package record also holds draft names with their hashes. No record, stage file, note, answer note or draft holds the absolute project root or the home path, and no draft holds an email address that is not exempt (Code: `changes.py`, `stages.py`, `production.note`, `production._plain_note`, `drafts.check`).
-- **The plan check depends on the Python's Unicode tables** for the character rule, so its result can differ between Python versions for newly assigned characters. The same holds for stage files, drafts and notes (Observed).
+  The `since` value is printed only by `dispatch`, `accept-change` and `summary`, and written to no file. This holds in `package advance` (the one approval refusal included), `package status`, `package conflicts`, every `production` command, `screening plan-read` and `migrate check` (Code: `production.py`, `plan.py`, `stages.py`, `changes.py`, `drafts.py`, `conflicts.py`, `migrate.py`; tests as under Interfaces). `migrate check` adds only the fixed file labels and package names that match the package-name pattern.
+- **All output is plain lines, and no error shows text it did not build.** Every line `mw` prints passes through one writer that shows any character that does not print, other than the line feed, in one delimited `U+XXXX` form. Record fields it prints cannot add a line. No exit-1 message holds an exception's, a parser's or git's own text. No refusal repeats a rejected argument unescaped (Code: `cli.main`, `refs.shown_character`, `refs.one_line`; tests `tests/test_output.py::test_every_command_prints_plain_lines`, the tests in `tests/test_cli.py`, and `tests/conftest.py::run_mw`).
+- **Every refusal names a next step**: a `mw` command, a `/masterwork:` command, a built project-relative path or a flag, with the exceptions listed in its test (Code: `tests/test_promises.py::test_every_refusal_names_a_next_step`).
+- **Exit codes are 0, 1 and 2**, as under Interfaces, "Output and exit codes, in general". Everything the person can fix by following the message, a production plan's problems included, is a refusal (2). A published code is not taken back (a decision record of the package that wrote the contract down).
+- **`mw` deletes no file, apart from `.masterwork/current`.** Finishing and abandoning remove the current-package pointer, through `remove_own`. Amending leaves `factory/` files in place. `production set-aside` moves a plan within its package without replacing anything. Records are created under new step-numbered names, an acceptance's before record and the package record taken again at the Integrator's pass included. `card.md` is rewritten from the frozen plan. `notes.md` is only appended to (Code: `production.py`, `changes.py`, `package.clear_current`).
+- **Records hold no contents.** The start, before, change, outside and unrecorded records hold relative paths, fixed labels, kinds and hashes, and the package record also holds draft names with their hashes. No record, stage file, note, answer note or draft holds the absolute project root or the home path. No draft holds an email address that is not exempt, or the person's own name as git has it outside the one exception (Code: `changes.py`, `stages.py`, `production.note`, `production._plain_note`, `drafts.check`).
+- **The plan check depends on the Python's Unicode tables** for the character rule, so its result can differ between Python versions for newly assigned characters. The same holds for stage files, drafts, notes and the output writer (Observed).
 - **The production plan is frozen with the spec at approval, both ways.** Changing, adding or removing it means amending the package, which returns it to shaping and clears production and the plan read.
 - **A card is found by its task id.** `## <task-id>` is the card's heading, and `package:production-plan.md#<task-id>` its reference (test `tests/test_plan.py::test_a_card_is_the_section_its_task_id_names`). The part labels are `plan.PARTS`, and a test keeps the Production Planner's Output section equal to them (Code).
 - **`production set-aside` builds its target path itself**, from the package folder, a fixed name and a number. No part of it is read from a file or given on the command line (Code: `production.set_aside`).
 - **One task at a time, in plan order, then the final checks.** Production never runs tasks in parallel (Code: `production._context`, `production._begin_next_task`). Within a task and at the final checks, the guide dispatches one Role at a time and waits for its return (Instruction).
 - **Git is read only.**
-  - Only `gitops.py` starts a process, only for the five allowlisted verbs, and with optional locks off (Code, as under Interfaces).
-  - At a pass, and at the final checks' dispatch, summary and approval, `git status` runs only after git's own state has been compared and found unchanged (Code).
+  - Only `gitops.py` starts a process, only for the six allowlisted verbs, `var` in one fixed form, and with optional locks off (Code, as under Interfaces).
+  - At a pass, and at the final checks' dispatch, summary and approval, `git status` runs only after git's own state has been compared and found unchanged. So does the draft checks' `git var` at the final checks (Code).
   - Finishing leaves files uncommitted (Code: tests `tests/test_finish.py::test_finish_writes_uncommitted_files_and_archives_the_package`, `test_abandon_archives_without_touching_git`).
   - Masterwork's code never changes git. Its instructions tell every Role not to change git, and tell the two Roles with a shell to use git only to read. If a Role changes git anyway, the next pass is refused.
-  - No code reads the person's git identity (Observed). Code holds only part of this: `config` is not an allowed verb, and the draft checks run no git (see Interfaces).
+  - The only identity code reads is the git author name, through `git var GIT_AUTHOR_IDENT`, inside the draft checks, kept for that one call and written, hashed and printed nowhere. Code holds part of this: `config` is not an allowed verb, `var` is allowed in that one form only, and the tests never read the identity of whoever runs them. That no other code reads an identity is Observed.
 - **The look outside the cards' Touches is a check, not a barrier.** It relies on what git reports. Without git it covers only the watched settings paths (Observed; see Change records).
-- **One hook, `SessionStart`, read only, never failing.** Exit 0 on any input. It passes on no text from a file, names at most 10 packages, and opens nothing in a folder whose name is not a package name (Code, as under Components).
+- **One hook, `SessionStart`, read only, never failing.** Exit 0 on any input. It passes on no text from a file, names at most 10 packages, opens nothing in a folder whose name is not a package name, and never reads the person's git name (Code, as under Components).
 - **Plugin-directory limits** (Code: `tools/check_compliance.py`, run in CI; tests `tests/test_check_compliance.py`):
   - at most 512 files;
   - no file over 256 KiB;
@@ -1519,3 +1656,4 @@ Inside a git repository, the root is the repository's top level. Outside one, it
     - whether the session records the final approval only on the person's yes.
 
     Release 0.2 does not close until the blocking scenarios L1 to L9, L11 and L12 to L17 pass on the release commit, and the hook question L10 is settled by a live test. The work stays off the main line until then. What Claude Code does with a subagent's shell, and that a subagent runs in the background by default, are taken from its documentation, not measured.
+
