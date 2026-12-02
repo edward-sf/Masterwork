@@ -653,3 +653,23 @@ def test_draft_names_that_cannot_be_shown_are_not_shown(at_gate):
     draft(at_gate, "adrs/Weird %s.md" % MARKER, ADR)
     out = refused(at_gate, "production", "summary", SLUG)
     assert MARKER not in out and drafts.UNSHOWN in out
+
+
+def test_an_email_address_in_a_draft_is_refused_before_the_integrator_works(started):
+    built(started)
+    closing(started, "package-review", "pass")
+    draft(started, "canon/PRODUCT.md", "# Product\nWrite to someone%smail.zz.\n" % "@")
+    assert refused(started, "production", "dispatch", SLUG) == (
+        "1 problem in the drafts of package export-csv, so nothing was recorded.\n"
+        "draft problem: an email address, in PRODUCT.md, line 2\n"
+        "Where a draft holds an email address, say what kind it is and where to find it, instead of copying it. "
+        "An address at example.com is allowed as a made-up example.\n"
+        "Ask the Role that owns each document to redo its draft without these problems, then run mw production "
+        "dispatch export-csv again.")
+
+
+def test_an_email_address_added_after_the_integration_is_refused_at_the_summary(at_gate):
+    summary(at_gate)
+    draft(at_gate, "canon/PRODUCT.md", "# Product\nWrite to someone%smail.zz.\n" % "@")
+    out = refused(at_gate, "production", "summary", SLUG)
+    assert "mail.zz" not in out and "someone" not in out

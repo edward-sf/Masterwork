@@ -158,6 +158,101 @@ def test_session_start_reports_schema_problems(initialized, monkeypatch, tmp_pat
     assert "schema_version 99" in _ctx(_start(initialized))
 
 
+RELAY = "Tell the user in one sentence, and that mw migrate check lists them."
+
+
+def _tree(root):
+    """Every entry under `root`: a regular file's bytes, or the kind of anything else, never opened."""
+    import stat as st
+    found = {}
+    for dirpath, folders, files in os.walk(str(root)):
+        for name in folders + files:
+            path = os.path.join(dirpath, name)
+            mode = os.lstat(path).st_mode
+            found[path] = open(path, "rb").read() if st.S_ISREG(mode) else st.S_IFMT(mode)
+    return found
+
+
+def _bump(root, slug, version=9):
+    f = root / ".masterwork" / "packages" / slug / "package.md"
+    f.write_text(f.read_text(encoding="utf-8").replace("schema_version: 3", "schema_version: %d" % version),
+                 encoding="utf-8")
+
+
+def test_session_start_reports_schema_problems_before_any_configuration(git_repo, monkeypatch, tmp_path):
+    monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
+    (tmp_path / "onboarded").write_text("")
+    assert run_mw(git_repo, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    _bump(git_repo, "x")
+    assert not (git_repo / "masterwork").exists()
+    before = _tree(git_repo)
+    ctx = _ctx(_start(git_repo))
+    assert ("Masterwork schema problems: .masterwork/packages/x/package.md: schema_version 9 is newer than this "
+            "Masterwork supports (3); update the plugin. " + RELAY) in ctx
+    assert _tree(git_repo) == before
+
+
+def test_session_start_never_passes_on_the_schema_checks_error_text(initialized, monkeypatch, tmp_path):
+    from masterwork import migrate
+
+    monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
+    (tmp_path / "onboarded").write_text("")
+    where = str(tmp_path / "zzmarkerzz-folder" / "file")
+    for error in (RuntimeError("zzmarkerzz"), OSError(2, "No such file", where)):
+        def fail(root, error=error):
+            raise error
+        monkeypatch.setattr(migrate, "found", fail)
+        ctx = _ctx(_start(initialized))
+        assert ctx == "Masterwork schema problems: could not check the schema. " + RELAY
+        assert "zzmarkerzz" not in ctx and str(tmp_path) not in ctx
+
+
+def test_the_notice_names_at_most_ten_packages(git_repo, monkeypatch, tmp_path):
+    from masterwork import package
+
+    monkeypatch.setattr(hooks, "user_state_dir", lambda: tmp_path)
+    (tmp_path / "onboarded").write_text("")
+    names = ["pkg-%02d" % n for n in range(30)]
+    for name in names:
+        package.create(git_repo, name, "t", "feature")
+    troubled = names[5:17]  # twelve packages with a schema problem
+    for name in troubled:
+        _bump(git_repo, name)
+    package.set_current(git_repo, "pkg-29")
+    ctx = _ctx(_start(git_repo))
+    shown = [n for n in names if n in ctx]
+    assert len(shown) == 10
+    assert shown == sorted(["pkg-29"] + troubled[:9])
+    assert "in this project: %s and 20 more (the latest is pkg-29). " % ", ".join(shown) in ctx
+    assert ctx.count("schema_version 9 is newer") == 9
+    assert ctx.endswith("; and 3 more problems in packages not named here. " + RELAY)
+
+
+def test_the_hook_survives_every_file_malformed(tmp_path):
+    project = tmp_path / "plain"
+    packages = project / ".masterwork" / "packages"
+    outside = tmp_path / "outside.md"
+    outside.write_text("---\nschema_version: zzmarkerzz\n---\n")
+    (packages / "good").mkdir(parents=True)
+    (packages / "good" / "package.md").write_text("---\n\tzzmarkerzz\n---\n")
+    (packages / "good" / "production-plan.md").symlink_to(outside)
+    (packages / "linked").mkdir()
+    (packages / "linked" / "package.md").symlink_to(outside)
+    (packages / "piped").mkdir()
+    os.mkfifo(str(packages / "piped" / "package.md"))
+    (packages / "Bad zzmarkerzz").mkdir()
+    (packages / "Bad zzmarkerzz" / "package.md").write_text("zzmarkerzz")
+    os.mkfifo(str(project / ".masterwork" / "current"))
+    before = _tree(project)
+    env = dict(os.environ, HOME=str(tmp_path / "home"))
+    p = subprocess.run([sys.executable, str(PLUGIN / "scripts" / "hook_session.py")],
+                       input=json.dumps({"hook_event_name": "SessionStart", "cwd": str(project)}),
+                       capture_output=True, text=True, cwd=str(project), env=env, timeout=60)
+    assert p.returncode == 0 and "zzmarkerzz" not in p.stdout and str(tmp_path) not in p.stdout
+    assert "good" in p.stdout and "could not be read" in p.stdout
+    assert _tree(project) == before
+
+
 def test_session_hook_exits_zero_on_garbage(tmp_path):
     p = subprocess.run([sys.executable, str(PLUGIN / "scripts" / "hook_session.py")], input="not json",
                        capture_output=True, text=True, cwd=str(tmp_path))
@@ -1143,8 +1238,8 @@ def test_guide_shows_what_the_final_approval_covers_and_asks_once(path):
                       "Masterwork changed nothing in git", "and they are left uncommitted",
                       "were already changed in the places the plan lists are counted as part of this change",
                       "**What Masterwork can't see:**",
-                      "A model read the documents. Code checks them only for full paths and characters that do not "
-                      "print.", "they move into its archive when the work is closed off",
+                      "A model read the documents. Code checks them only for full paths, characters that do not "
+                      "print and email addresses. It does not check names, secrets or anything else.", "they move into its archive when the work is closed off",
                       "The changed files, at most 50:", "Is this change right, and shall I write these into your "
                       "project? Say yes to approve it and write them. Anything else writes nothing."])
     assert shown.rstrip().endswith("Anything else writes nothing.")

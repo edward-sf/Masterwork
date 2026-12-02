@@ -435,7 +435,7 @@ Then take the checks in the order `mw` gives them. Each is dispatched as in step
    > - your own global git settings
    > - whether the documents hold anything else that is wrong
    >
-   > A model read the documents. Code checks them only for full paths and characters that do not print.
+   > A model read the documents. Code checks them only for full paths, characters that do not print and email addresses. It does not check names, secrets or anything else.
    >
    > The short reports of each step and of the final checks are in `.masterwork/` on this machine. They stay there, and they move into its archive when the work is closed off.
    >

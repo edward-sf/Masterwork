@@ -1,13 +1,19 @@
 """Screening: dangerous-class Roles look at every package, whatever sections it touches."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import List, Optional
 
-from . import GuardError, MasterworkError, package
+from . import GuardError, MasterworkError, package, project
 
 OUTCOMES = ("clear", "flagged")
 DONE = ("clear", "reviewed", "n/a")
+LOG_LIMIT = 16 * 1024 * 1024
+LOG_REFUSED = ("the decision log of package %s is not an ordinary UTF-8 text file of at most 16 MiB inside the "
+               "project, so this entry was not written to it, though the command's other changes may have been "
+               "saved. Put an ordinary file in its place, then run mw package status %s to see where the package "
+               "stands.")
 
 
 def outstanding(m: package.Manifest) -> List[str]:
@@ -15,11 +21,24 @@ def outstanding(m: package.Manifest) -> List[str]:
 
 
 def append_log(root: Path, slug: str, text: str) -> Path:
+    """Append one entry to a package's decision log: the old text, a blank line, then the entry.
+
+    The one way the decision log is appended. Nothing is read or written through a link, a file that is not
+    an ordinary file is never opened, and a log that exists but cannot be read is never replaced.
+    """
     f = package.dir_for(root, slug) / "decision-log.md"
-    old = f.read_text(encoding="utf-8") if f.is_file() else ""
+    try:
+        old = project.read_bounded(root, f, LOG_LIMIT).decode("utf-8")
+    except project.Unreadable as exc:
+        if exc.reason != "missing" or os.path.lexists(str(f)):
+            raise GuardError(LOG_REFUSED % (slug, slug))
+        old = ""
     if old and not old.endswith("\n"):
         old += "\n"
-    f.write_text(old + "\n" + text.rstrip("\n") + "\n", encoding="utf-8")
+    try:
+        project.write_own(root, f, (old + "\n" + text.rstrip("\n") + "\n").encode("utf-8"))
+    except project.Unwritable:
+        raise GuardError(LOG_REFUSED % (slug, slug))
     return f
 
 

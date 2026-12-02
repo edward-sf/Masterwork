@@ -358,3 +358,30 @@ def test_a_plan_read_field_of_the_wrong_kind_is_a_malformed_manifest(initialized
     f.write_text("\n".join(lines) + "\n")
     code, out = run_mw(initialized, "package", "status", "x")
     assert code == 1 and out.startswith("package.md: ") and "plan_read" in out
+
+
+def test_the_current_pointer_is_read_through_read_bounded(initialized, tmp_path_factory):
+    import os
+
+    from masterwork import project
+
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    pointer = project.paths(initialized).current
+    assert package.current(initialized) == "x"
+    outside = tmp_path_factory.mktemp("outside") / "current"
+    outside.write_text("x\n", encoding="utf-8")
+    pointer.unlink()
+    pointer.symlink_to(outside)
+    assert package.current(initialized) is None
+    pointer.unlink()
+    os.mkfifo(str(pointer))  # opening it to read would block forever
+    assert package.current(initialized) is None
+    pointer.unlink()
+    pointer.write_text("x" + " " * 300 + "\n", encoding="utf-8")
+    assert package.current(initialized) is None
+
+
+def test_one_test_says_what_a_package_name_is():
+    assert package.is_name("add-json") and package.is_name("a" * 49)
+    for name in ("", "Add", "a_b", "-a", "a" * 50, "a\n", ".a", "a b"):
+        assert not package.is_name(name)

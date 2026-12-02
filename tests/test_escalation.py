@@ -440,3 +440,24 @@ def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feat
         "directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, code-reviewer, "
         "engineer, ")
     assert "*" not in said
+
+
+def test_escalation_appends_through_the_one_log_function(feature_pkg, monkeypatch):
+    from masterwork import screening
+
+    seen = []
+    real = screening.append_log
+
+    def spy(root, slug, text):
+        seen.append(text)
+        return real(root, slug, text)
+
+    monkeypatch.setattr(screening, "append_log", spy)
+    assert not hasattr(escalation, "_append_log")
+    run_mw(feature_pkg, "package", "advance", "export-csv", "shaping")
+    e = escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["canon:ARCHITECTURE.md"], "q", ["a: b"])
+    escalation.settle_internal(feature_pkg, "export-csv", e.id, "technical-architect", "keep it")
+    assert seen[0].startswith("## %s: q" % e.id)
+    assert seen[1].startswith("## %s resolved" % e.id)
+    log = (package.dir_for(feature_pkg, "export-csv") / "decision-log.md").read_text(encoding="utf-8")
+    assert "\n\n## %s resolved\n" % e.id in log

@@ -14,6 +14,8 @@ KINDS = ("feature", "adoption")
 SCHEMA_VERSION = 3
 UPGRADED_FROM = 2  # read as the newest version and saved as it; anything older is left as it is
 SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,48}$"
+MANIFEST_LIMIT = 16 * 1024 * 1024  # what the schema check reads of a package.md; an ordinary one is far smaller
+POINTER_LIMIT = 256  # .masterwork/current holds one package name
 TEMPLATES = project.TEMPLATES / "package"
 SCREENERS = ("security-engineer", "privacy-engineer")
 KEY_ORDER = ("schema_version", "slug", "title", "kind", "state", "owner", "brief", "amends", "baselines",
@@ -64,9 +66,14 @@ def dir_for(root: Path, slug: str) -> Path:
     return project.paths(root).packages / slug
 
 
-def _check_slug(slug: str) -> None:
+def is_name(name: str) -> bool:
+    """Whether a name is a package name: the one test of it."""
     # `$` also matches before a trailing newline, so rule that out explicitly.
-    if not re.match(SLUG_RE, slug) or "\n" in slug:
+    return bool(re.match(SLUG_RE, name)) and "\n" not in name
+
+
+def _check_slug(slug: str) -> None:
+    if not is_name(slug):
         raise GuardError("unsafe package name %r: use lowercase letters, digits and hyphens, "
                          "matching %s" % (slug, SLUG_RE))
 
@@ -121,7 +128,7 @@ def _is_plan_read(value: object) -> bool:
 
 
 def _is_open(root: Path, slug: str) -> bool:
-    return bool(re.match(SLUG_RE, slug)) and "\n" not in slug and (dir_for(root, slug) / "package.md").is_file()
+    return is_name(slug) and (dir_for(root, slug) / "package.md").is_file()
 
 
 def open_names(root: Path) -> List[str]:
@@ -137,10 +144,12 @@ def _open_list(root: Path) -> str:
 
 
 def current(root: Path) -> Optional[str]:
-    """The package in progress, or None if the pointer is absent, unreadable or names no open package."""
+    """The package in progress, or None if the pointer is absent, unreadable or names no open package.
+
+    The pointer is read only as an ordinary file inside the project, never through a link."""
     try:
-        slug = project.paths(root).current.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeError):
+        slug = project.read_bounded(root, project.paths(root).current, POINTER_LIMIT).decode("utf-8").strip()
+    except project.Unreadable:
         return None
     return slug if _is_open(root, slug) else None
 

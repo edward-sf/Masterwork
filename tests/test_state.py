@@ -405,3 +405,13 @@ def test_a_package_without_a_plan_needs_no_plan_read(feature_pkg):
     to_approved(feature_pkg)
     m = package.load(feature_pkg, "export-csv")
     assert (m.state, m.plan_read) == ("approved", None)
+
+
+def test_approval_is_refused_while_an_adoption_is_open(feature_pkg):
+    canonedit.declare_amendment(feature_pkg, "export-csv", "canon:DESIGN.md#palette")
+    code, out = run_mw(feature_pkg, "package", "create", "adopt", "--kind", "adoption", "--title", "Adopt")
+    assert code == 0, out
+    ready(feature_pkg)
+    assert "amendment conflicts with open package adopt" in refusal(feature_pkg, "export-csv")
+    ready(feature_pkg, "adopt")
+    assert "amendment conflicts with open package export-csv" in refusal(feature_pkg, "adopt")

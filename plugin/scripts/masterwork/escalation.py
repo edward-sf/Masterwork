@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import List, Optional, Set, Union
 
-from . import GuardError, MasterworkError, canon, package, project, refs
+from . import GuardError, MasterworkError, canon, package, project, refs, screening
 from .package import Escalation
 
 ROSTER_PATH = Path(__file__).resolve().parent / "roster.json"
@@ -203,14 +203,6 @@ def _log_path(root: Path, slug: str) -> Path:
     return package.dir_for(root, slug) / "decision-log.md"
 
 
-def _append_log(root: Path, slug: str, text: str) -> None:
-    f = _log_path(root, slug)
-    old = f.read_text(encoding="utf-8") if f.is_file() else ""
-    if old and not old.endswith("\n"):
-        old += "\n"
-    f.write_text(old + "\n" + text.rstrip("\n") + "\n", encoding="utf-8")
-
-
 def _card(esc: Escalation, positions: List[str], paused: Union[List[str], str]) -> str:
     if paused == "*":
         paused_text = "All Roles (dangerous escalation)."
@@ -245,7 +237,7 @@ def open(root: Path, slug: str, roles: List[str], artifacts: List[str], question
     esc = Escalation(id="E-%03d" % number, klass=klass, roles=roles, artifacts=artifacts,
                      question=question, status="open", resolution=None, positions=clean)
     m.escalations.append(esc)
-    _append_log(root, slug, _card(esc, clean,
+    screening.append_log(root, slug, _card(esc, clean,
                                   _paused(load_roster(), m.escalations)))
     package.save(root, m)
     return esc
@@ -271,7 +263,7 @@ def _close(root: Path, m: package.Manifest, esc: Escalation, decided_by: str, de
     lines = ["## %s resolved" % esc.id, "", "- Decided by: %s" % decided_by,
              "- Decision: %s" % decision, "- Dissent:"]
     lines.extend(["  - %s" % d for d in dissent] or ["  - none recorded"])
-    _append_log(root, m.slug, "\n".join(lines))
+    screening.append_log(root, m.slug, "\n".join(lines))
     esc.status, esc.resolution = "resolved", decision
     package.save(root, m)
     return esc

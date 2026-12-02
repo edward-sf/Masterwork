@@ -99,3 +99,95 @@ def test_migrate_check_never_reads_a_plans_body(initialized, monkeypatch):
     f.write_text(PLAN % 2 + "\n## not-a-task\n<!-- zzmarkerzz -->\n")
     code, out = run_mw(initialized, "migrate", "check")
     assert code == 1 and "schema_version 2 is newer" in out and "zzmarkerzz" not in out and out.count("\n") == 1
+
+
+# --- fixed text only, every file through read_bounded ---
+
+import os  # noqa: E402
+
+from masterwork import package, project  # noqa: E402
+
+MARKER = "zzmarkerzz"
+ODD = ("{n} folders in .masterwork/packages have names Masterwork does not use, so they were not checked; package "
+       "names use lowercase letters, digits and hyphens")
+UNREADABLE = "%s: could not be read as an ordinary UTF-8 text file"
+
+
+def _odd_folders(root):
+    packages = paths(root).packages
+    made = 0
+    for name in ("Capital-%s" % MARKER, "under_score_%s" % MARKER, "line-%s\n" % MARKER):
+        try:
+            os.makedirs(str(packages / name))
+        except OSError:
+            continue
+        (packages / name / "package.md").write_text("---\ntitle: %s\n---\n" % MARKER, encoding="utf-8")
+        (packages / name / "production-plan.md").write_text(PLAN % 9, encoding="utf-8")
+        made += 1
+    return made
+
+
+def test_migrate_check_never_opens_or_names_a_folder_outside_the_pattern(initialized, monkeypatch):
+    made = _odd_folders(initialized)
+    opened = []
+    real = project.read_bounded
+
+    def spy(root, path, limit=project.MAX_READ):
+        opened.append(str(path))
+        return real(root, path, limit)
+
+    monkeypatch.setattr(project, "read_bounded", spy)
+    assert migrate.check(initialized) == [ODD.format(n=made)]
+    assert not any(MARKER in p for p in opened)
+    code, out = run_mw(initialized, "migrate", "check")
+    assert code == 1 and MARKER not in out
+
+
+def test_one_odd_folder_is_named_in_the_singular(initialized):
+    (paths(initialized).packages / ("Capital-%s" % MARKER)).mkdir(parents=True)
+    (paths(initialized).packages / ("Capital-%s" % MARKER) / "package.md").write_text("x", encoding="utf-8")
+    assert migrate.check(initialized) == [
+        "1 folder in .masterwork/packages has a name Masterwork does not use, so it was not checked; package names "
+        "use lowercase letters, digits and hyphens"]
+
+
+def test_migrate_check_reports_a_malformed_file_by_line_number_only(initialized):
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    p = paths(initialized)
+    p.config.write_text("schema_version: [%s\n" % MARKER, encoding="utf-8")
+    p.index.write_text("---\nartifacts: [%s\n---\n" % MARKER, encoding="utf-8")
+    (p.packages / "x" / "package.md").write_text("%s with no header\n" % MARKER, encoding="utf-8")
+    (p.packages / "x" / "production-plan.md").write_text("---\n\t%s\n---\n" % MARKER, encoding="utf-8")
+    found = migrate.check(initialized)
+    assert [line.split(":")[0] for line in found] == [
+        "masterwork/config.yaml", "masterwork/canon/index.md", ".masterwork/packages/x/package.md",
+        ".masterwork/packages/x/production-plan.md"]
+    for line in found:
+        assert line.split(": ", 1)[1].startswith("line ") and line.endswith(" could not be read")
+    assert MARKER not in repr(found)
+
+
+def test_migrate_check_reads_every_file_through_read_bounded(initialized, tmp_path_factory, monkeypatch):
+    assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
+    p = paths(initialized)
+    files = {"masterwork/config.yaml": p.config, "masterwork/canon/index.md": p.index,
+             ".masterwork/packages/x/package.md": p.packages / "x" / "package.md"}
+    outside = tmp_path_factory.mktemp("outside") / "elsewhere"
+    outside.write_text("---\nschema_version: %s\n---\n" % MARKER, encoding="utf-8")
+    for label, f in files.items():
+        original = f.read_bytes()
+        f.unlink()
+        f.symlink_to(outside)
+        assert UNREADABLE % label in migrate.check(initialized)
+        f.unlink()
+        os.mkfifo(str(f))  # opening it to read would block forever
+        assert UNREADABLE % label in migrate.check(initialized)
+        f.unlink()
+        f.write_bytes(b"\xff\xfe")
+        assert UNREADABLE % label in migrate.check(initialized)
+        f.write_bytes(original)
+    assert MARKER not in repr(migrate.check(initialized))
+    monkeypatch.setattr(project, "MAX_READ", 8)
+    monkeypatch.setattr(package, "MANIFEST_LIMIT", 8)
+    found = migrate.check(initialized)
+    assert found == [UNREADABLE % label for label in files]

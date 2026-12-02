@@ -197,3 +197,66 @@ def test_package_status_says_where_the_security_read_stands(with_plan):
     assert line() == "out of date (the plan changed after it was read)"
     f.unlink()
     assert "security read" not in run_mw(with_plan, "package", "status", SLUG)[1]  # no plan, no line
+
+
+# --- the one decision-log append ---
+
+from masterwork import project  # noqa: E402
+
+
+def _decision_log(root):
+    return package.dir_for(root, "export-csv") / "decision-log.md"
+
+
+def test_the_decision_log_append_refuses_a_link_and_writes_nothing_outside(feature_pkg, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside") / "elsewhere.md"
+    outside.write_text("someone else's file\n", encoding="utf-8")
+    log = _decision_log(feature_pkg)
+    log.unlink()
+    log.symlink_to(outside)
+    with pytest.raises(GuardError) as err:
+        screening.record(feature_pkg, "export-csv", "security-engineer", "clear", "a note")
+    assert "the decision log of package export-csv" in str(err.value)
+    assert "mw package status export-csv" in str(err.value)
+    assert outside.read_text(encoding="utf-8") == "someone else's file\n"
+    assert package.load(feature_pkg, "export-csv").screening["security-engineer"] == "pending"
+
+
+def test_the_decision_log_append_refuses_a_fifo(feature_pkg):
+    import os
+    log = _decision_log(feature_pkg)
+    log.unlink()
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes on this platform")
+    os.mkfifo(str(log))
+    with pytest.raises(GuardError):
+        screening.record(feature_pkg, "export-csv", "security-engineer", "clear", "a note")
+
+
+def test_the_decision_log_append_keeps_its_form_and_a_long_log(feature_pkg):
+    log = _decision_log(feature_pkg)
+    old = "# Decision log\n\n" + ("an ordinary line of a long log\n" * 70000)
+    assert len(old.encode("utf-8")) > 2 * 1024 * 1024
+    log.write_text(old.rstrip("\n"), encoding="utf-8")
+    screening.append_log(feature_pkg, "export-csv", "Screening — an entry\n\n")
+    assert log.read_text(encoding="utf-8") == old + "\nScreening — an entry\n"
+
+
+def test_the_decision_log_append_starts_a_missing_log(feature_pkg):
+    log = _decision_log(feature_pkg)
+    log.unlink()
+    screening.append_log(feature_pkg, "export-csv", "an entry")
+    assert log.read_text(encoding="utf-8") == "\nan entry\n"
+
+
+def test_an_unreadable_log_is_not_replaced(feature_pkg, monkeypatch):
+    log = _decision_log(feature_pkg)
+    before = log.read_bytes()
+
+    def unreadable(root, path, limit=0):
+        raise project.Unreadable("missing")
+
+    monkeypatch.setattr(project, "read_bounded", unreadable)
+    with pytest.raises(GuardError):
+        screening.append_log(feature_pkg, "export-csv", "an entry")
+    assert log.read_bytes() == before

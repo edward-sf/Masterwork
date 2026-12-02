@@ -26,7 +26,7 @@ def _source(path: Path) -> str:
 
 
 def load_index(path: Path) -> List[CanonEntry]:
-    meta, _ = frontmatter.split(path.read_text(), _source(path))
+    meta, _ = frontmatter.split(path.read_text(encoding="utf-8"), _source(path))
     items = meta.get("artifacts")
     if not isinstance(items, list):
         raise MasterworkError("%s: 'artifacts' must be a list" % _source(path))
@@ -41,9 +41,9 @@ def load_index(path: Path) -> List[CanonEntry]:
 
 
 def save_index(path: Path, entries: List[CanonEntry]) -> None:
-    meta, body = frontmatter.split(path.read_text(), _source(path))
+    meta, body = frontmatter.split(path.read_text(encoding="utf-8"), _source(path))
     meta["artifacts"] = [{k: getattr(e, k) for k in KEYS} for e in entries]
-    path.write_text(frontmatter.join(meta, body))
+    path.write_text(frontmatter.join(meta, body), encoding="utf-8")
 
 
 def entry(entries: List[CanonEntry], file: str) -> CanonEntry:

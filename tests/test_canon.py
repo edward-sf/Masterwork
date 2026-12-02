@@ -42,3 +42,25 @@ def test_malformed_index_clear_error(initialized):
     idx.write_text(idx.read_text().replace("state: undecided", "state: &x undecided", 1))
     code, out = run_mw(initialized, "migrate", "check")
     assert code == 1 and "index.md:" in out and "Traceback" not in out
+
+
+def test_the_index_round_trips_text_that_is_not_ascii(tmp_path, monkeypatch):
+    """The index is read and written as UTF-8 even where the platform's default encoding is not."""
+    import importlib
+    import locale
+
+    latin = lambda do_setlocale=True: "latin-1"  # noqa: E731
+    monkeypatch.setattr(locale, "getpreferredencoding", latin)
+    try:  # Python 3.9's io takes its default from here
+        monkeypatch.setattr(importlib.import_module("_bootlocale"), "getpreferredencoding", latin)
+    except ImportError:
+        pass
+    p = tmp_path / "index.md"
+    p.write_bytes(TEMPLATE_INDEX.read_bytes())
+    entries = load_index(p)
+    reason = "Kein grafisches Fenster — nur ein Terminal, für 日本語 auch"
+    canon.entry(entries, "DESIGN.md").state = "not-applicable"
+    canon.entry(entries, "DESIGN.md").reason = reason
+    save_index(p, entries)
+    assert reason.encode("utf-8") in p.read_bytes()
+    assert canon.entry(load_index(p), "DESIGN.md").reason == reason
