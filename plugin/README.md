@@ -2,11 +2,11 @@
 
 Masterwork is a Claude Code plugin that works as an Agentic Workshop and Factory. In the Workshop, expert Roles review your work, or shape a change with you before you build it. It writes files and never changes git: keeping and sharing them is yours.
 
-Version 0.1 provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` script that keeps the state of your work, the commands below, and the one hook described below. There is no Factory yet: you build with your own tools.
+This version provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` script that keeps the state of your work, the commands below, and the one hook described below. It also has the first part of the Factory: `/masterwork:build-package` builds a plan you agreed, task by task. That part is new and no live run has measured it (see Known limits). It cannot yet review the whole piece of work or close it off, so you close that work off by hand. You can still build with your own tools.
 
 ## What comes next
 
-Masterwork 1.0 is two things: expert review and proposal, which this version provides, and a Factory that builds what was shaped, which starts in 0.2. The Factory will build in your working tree and, like the rest of Masterwork, change nothing in git. Git support, and adapters for platforms such as GitHub, are planned for a later major release after 1.0. The plan by release is in the README of the plugin's repository.
+Masterwork 1.0 is two things: expert review and proposal, and a Factory that builds what was shaped. This version has the first part of the Factory: it builds an agreed plan task by task in your working tree, and its script changes nothing in git. Not built yet: the review of the whole piece of work, the check of the code that was built, your final approval and closing the work off through Masterwork. Until then, work built from a plan can be finished only after you put the plan aside. Git support, and adapters for platforms such as GitHub, are planned for a later major release after 1.0. The plan by release is in the README of the plugin's repository.
 
 ## Quick start
 
@@ -44,6 +44,7 @@ All commands live under `masterwork:`. None is needed to answer a question or to
 | `/masterwork:explore-ideas [theme]` | Thinks through possible features and keeps the good ones. |
 | `/masterwork:package-status [package-name]` | Shows where your work stands. |
 | `/masterwork:resume-package [package-name]` | Picks up where you left off. |
+| `/masterwork:build-package [package-name]` | Builds a plan you agreed, task by task: a fresh Role for each of build, test and review. It tells you first what it will run, changes files in your project, and leaves them uncommitted. It cannot yet close the work off. |
 | `/masterwork:finish-package [package-name]` | Once it is built, writes what is worth keeping into your project. |
 
 A "package" is one piece of work. The name is optional: without it, a command means the one you last started or picked up.
@@ -57,19 +58,30 @@ Masterwork itself makes no network calls in 0.1. It handles no credentials. The 
 ### What Masterwork writes
 
 - `.masterwork/` at the top of your project, for local workfiles: each package (its spec, decision log, drafts and the Roles' notes), briefs, exploration records, and finished and abandoned packages under `archive/`. It holds a `.gitignore` containing `*`, so the folder ignores itself. The project's top is the top of the git repository; outside git, it is the nearest folder that already holds Masterwork's files, otherwise the folder you are in.
+- A package that is built from a plan also holds `.masterwork/packages/<name>/factory/`: for each task, its card, a short report from each Role, and records of what changed. A notes file written through `mw` is there too. They stay with the package, are archived when it is finished, and Masterwork never deletes them.
 - `masterwork/` when you finish a package, and not before: the project documents the package drafted (a draft replaces the whole document), new decision records, an updated status in any record they supersede and, on the first finish that writes something, `masterwork/config.yaml` and the documents index. These are ordinary uncommitted files. Finishing writes only real files inside the project and refuses symbolic links.
 - `~/.masterwork/onboarded`, the tour marker, outside your project.
 - Python may also save its usual bytecode cache of the plugin's scripts.
 
 Masterwork never changes git. It runs no git command that changes anything, never edits your project's `.gitignore`, and writes no file of its own inside `.git/`. Its script reads git with `rev-parse`, `status`, `diff`, `log` and `ls-files` only, and refuses any other command before git is started. The Facilitator may read git too, and is told never to change it. It also works in a folder that is not a git repository.
 
-Each Role subagent has a fixed list of tools: Read, Glob, Grep, Write and Edit. It has no shell, so it runs no command, `git` included, and it has no web access or connectors. The list does not limit which files it can read or write.
+Claude Code keeps its own history of each session on your machine, for 30 days by default (its setting `cleanupPeriodDays` changes that), and it may include what a Role's commands printed. Claude Code's documentation does not say whether it does, and it was read, not tested.
+
+Each Role subagent has a fixed list of tools. Nine have Read, Glob, Grep, Write and Edit: they have no shell, so they run no command, `git` included. Two, the Engineer and the Test Engineer, also have a shell. They are meant to run only when `/masterwork:build-package` gives them a task, and then they run your project's own build and test commands with your own access to your machine. No Role has web access or connectors. The list of tools does not limit which files a Role can read or write, and Masterwork cannot limit which commands the two with a shell run: only their instructions, your own Claude Code settings and `mw`'s checks afterwards stand in the way (see Known limits).
 
 Roles are told to write secrets, exploit detail and known unfixed weaknesses only under `.masterwork/`, to say where, and to keep them out of anything that finishing copies into your project. They are told never to copy personal data into any file, `.masterwork/` included: they describe it and say where it is.
 
 ### When finishing fails
 
 Finishing either writes every file and archives the package, or puts back what it wrote (old contents restored, new files removed) and leaves the package open, so you can ask again. Folders it made may remain, empty. If a file cannot be put back, the error names it. Nothing is put back if the process is killed outright, so look at `git status` or the files after an interrupted run.
+
+### What `mw` looks at while a build runs
+
+While a plan is built, `mw` takes records so that it can tell afterwards what changed. It stores no file contents: only paths, kinds and hashes, in `.masterwork/packages/<name>/factory/`.
+
+- It hashes the files under each task's listed paths, the agent settings files (`.claude`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`) and, where there is git, the files git lists as changed. It runs `git status`, `git rev-parse` and `git ls-files` to do so, read-only as before.
+- It hashes Masterwork's own working folder for the package, to notice if it changed while a Role ran.
+- It reads git's own settings files (the repository's config, hooks folder, exclude, attributes and sparse-checkout files) and hashes them, to notice if they changed between steps. It never prints them. When git's folder is outside your project, as in a worktree, these are the one place `mw` opens files outside your project, as regular files only, with no link followed.
 
 ### What `mw` checks
 
@@ -80,6 +92,8 @@ The `mw` command-line tool (`scripts/mw.py`) is run by the commands above. These
 3. **The stop on a dangerous objection.** While one is open, `mw` refuses to change a document's state, declare a change or advance the package. SECURITY.md or PRIVACY.md cannot be newly left out without a recorded answer.
 4. **An unchanged spec.** Approval records a SHA-256 of `spec.md`. A spec changed afterwards cannot be finished until it is approved again.
 5. **No silent overwrite.** `mw` records what a project document held when a package declared a change to it (every document, when an adoption starts). If the file differs at finishing, because you or another package changed it, finishing refuses and names it. A draft with no such starting point may only create a document.
+
+6. **Checks around a build.** While a plan is built, `mw` refuses to record a step as passed if Masterwork's own working files changed while a Role ran, if git's commits, branches, staging or its own settings changed, if an agent settings file changed, or, where there is git, if a file outside the task's listed paths changed. These checks run after the fact: they cannot stop a command, and a pass is a record that the step was passed on, not a judgement that the work is right.
 
 Everything else, including when to ask you and what to ask, rests on instructions to the Facilitator and the Roles.
 
@@ -93,7 +107,12 @@ Everything else, including when to ask you and what to ask, rests on instruction
 - After finishing refuses over a changed document, `mw canon baseline` accepts whatever the file holds now. Claude is told to run it only after the draft was redone and you saw it; no code checks that.
 - Workfiles are lost if the folder or its worktree is removed, or with `git clean -x`. They are not shared between worktrees, clones or machines. Keeping and sharing them is up to you.
 - A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. Masterwork does not create a package in, or finish one from, a `.masterwork` that is a symbolic link: it asks for a real folder. Briefs and exploration records are still written through such a link.
-- The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. If you ask Claude to commit, that is your request.
+- The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. A Role with a shell could change git as your own shell could. Its instructions forbid it, and `mw` notices commits, branches, staging and git's own settings changed afterwards; it cannot stop it. If you ask Claude to commit, that is your request.
+- Claude Code can choose any of Masterwork's Roles on its own, in any session, including the Engineer, the Test Engineer and the Code Reviewer. Claude Code's documentation names no way for a plugin to prevent that. These Roles are told to stop and return `blocked` when they are given no card from `/masterwork:build-package`. That is an instruction.
+- The commands of the Engineer and the Test Engineer are limited only by their instructions, by your own Claude Code settings (its permission mode, your deny rules and the sandbox, if you turned it on) and by `mw`'s checks afterwards. A permission mode that skips prompts skips them for these commands too, and in that mode edits to git's own folder and to Claude Code's settings files go ahead without asking. Masterwork can neither set nor see those settings.
+- `mw`'s checks during a build do not see: files that git ignores; with no git, any file outside the task's listed paths other than the agent settings files; anything outside your project other than git's own folder; your global and system git settings; and, in a worktree, the permission rule Claude Code writes in the repository's main folder when you answer "don't ask again".
+- What the build command tells you before it starts, when it asks before running the tests of a change to risky files, and when it stops at text that tried to give a Role instructions, are instructions to Claude. No code checks them.
+- No live run has measured the build command, the three building Roles or the notice. Nothing in this README about them is a measured result.
 - Keeping sensitive material under `.masterwork/`, never copying personal data into a file, and the rules that keep sessions short (continuing a Role instead of starting it again, one round of disagreement, matching rigor to the stakes), are instructions. No code checks them.
 
 ### Hooks

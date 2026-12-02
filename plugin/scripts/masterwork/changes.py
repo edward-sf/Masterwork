@@ -124,8 +124,9 @@ def under(path: str, items: Sequence[str]) -> bool:
 class _Reader:
     """Hashes files for one look, up to its caps."""
 
-    def __init__(self, root: Path, look: Look, max_entries: int, max_bytes: int, skipped: Sequence[str]):
-        self.root, self.look, self.skipped = root, look, tuple(skipped)
+    def __init__(self, root: Path, look: Look, max_entries: int, max_bytes: int, skipped: Sequence[str],
+                 names: Sequence[str] = SKIPPED):
+        self.root, self.look, self.skipped, self.names = root, look, tuple(skipped), tuple(names)
         self.entries_left, self.bytes_left = max_entries, max_bytes
         self.private_roots, self.home = stages.private_paths(root)
 
@@ -200,7 +201,7 @@ class _Reader:
             if not self.look.complete and self.look.problem in ("entries", "bytes"):
                 return
             child = "%s/%s" % (rel, entry.name)
-            if entry.name in SKIPPED or child in self.skipped:
+            if entry.name in self.names or child in self.skipped:
                 continue
             if entry.is_symlink():
                 self.record(child, self.link(entry.path))
@@ -213,11 +214,14 @@ class _Reader:
 
 
 def look(root: Path, touches: Sequence[str], max_entries: Optional[int] = None, max_bytes: Optional[int] = None,
-         skipped: Sequence[str] = ()) -> Look:
-    """What is under a card's Touches now, up to the caps (MAX_ENTRIES and MAX_BYTES unless others are given)."""
+         skipped: Sequence[str] = (), names: Sequence[str] = SKIPPED) -> Look:
+    """What is under a card's Touches now, up to the caps (MAX_ENTRIES and MAX_BYTES unless others are given).
+
+    `skipped` are paths left out; `names` are folder and file names left out wherever they are met.
+    """
     found = Look()
     reader = _Reader(root, found, MAX_ENTRIES if max_entries is None else max_entries,
-                     MAX_BYTES if max_bytes is None else max_bytes, skipped)
+                     MAX_BYTES if max_bytes is None else max_bytes, skipped, names)
     for item in scope(root, touches):
         reader.visit(item)
         if found.problem in ("entries", "bytes"):
@@ -333,9 +337,15 @@ def changed(before: Dict[str, str], now: Dict[str, str]) -> List[dict]:
     return found
 
 
-def before_record(task: str, step: int, files: Look, settings: Look, outside: Look) -> dict:
+def before_record(task: str, step: int, files: Look, settings: Look, outside: Look, git_state: Look) -> dict:
     return {"schema_version": SCHEMA_VERSION, "task": task, "step": step, "files": files.as_record(),
-            "watched": settings.as_record(), "outside": dict(outside.as_record(), git=outside.git)}
+            "watched": settings.as_record(), "outside": dict(outside.as_record(), git=outside.git),
+            "git_state": dict(git_state.as_record(), git=git_state.git)}
+
+
+def is_watched(path: str) -> bool:
+    """Whether a path is one of the agent settings files, or inside one of their folders."""
+    return under(path, [item.rstrip("/") for item in WATCHED]) and not under(path, WATCHED_SKIPPED)
 
 
 def change_record(task: str, step: int, before_step: int, now: Dict[str, str], found: List[dict]) -> dict:
@@ -343,11 +353,18 @@ def change_record(task: str, step: int, before_step: int, now: Dict[str, str], f
             "tree_sha256": tree_sha256(now), "changed": found}
 
 
-def outside_record(task: str, step: int, paths: Sequence[str]) -> dict:
-    """The files a build changed that its card does not list. A name that may not be written is only counted."""
+def outside_record(task: str, step: int, paths: Sequence[str], settings: Optional[Dict[str, str]] = None,
+                   git: Optional[Dict[str, str]] = None) -> dict:
+    """What a refusal found changed that a card does not list. A name that may not be written is only counted.
+
+    `paths` are files outside the card's Touches that are not agent settings files. `settings` are the agent
+    settings files that differ, each with what it holds now. `git` are the labels of git's own state that
+    differ, each with its hash now. Paths, labels and hashes only.
+    """
     named = sorted({path for path in paths if not path.startswith(UNNAMED)})
     return {"schema_version": SCHEMA_VERSION, "task": task, "step": step, "paths": named,
-            "unnamed": len({path for path in paths if path.startswith(UNNAMED)})}
+            "unnamed": len({path for path in paths if path.startswith(UNNAMED)}),
+            "settings": dict(settings or {}), "git": dict(git or {})}
 
 
 def unrecorded_record(task: str, step: int, looks: Sequence[Look]) -> Optional[dict]:
@@ -378,3 +395,201 @@ def read(root: Path, path: Path) -> Tuple[Optional[bytes], Optional[str]]:
         return project.read_bounded(root, path, MAX_RECORD), None
     except project.Unreadable as exc:
         return None, exc.reason
+
+
+# --- git's own state ---
+
+NO_GIT = "none"                 # the value of `where` in a project that has no git
+GIT_MAX_ENTRIES = 1000          # files in git's hooks folder
+GIT_MAX_BYTES = 16 * 1024 * 1024
+# Git's own files that change what git reports or what it runs. Fixed names, read only to be hashed.
+GIT_FILES = ("config", "config.worktree", "commondir", "info/exclude", "info/attributes", "info/sparse-checkout",
+             "info/grafts")
+GIT_LABELS = ("where", "settings", "index-flags", "head", "refs", "staging")  # the order they are reported in
+GIT_KINDS = {"where": "where git is", "settings": "git's own settings", "index-flags": "git's own settings",
+             "head": "commits and branches", "refs": "commits and branches", "staging": "staging"}
+GIT_KIND_ORDER = ("where git is", "git's own settings", "commits and branches", "staging")
+GIT_ACCEPTABLE = ("head", "refs", "staging")  # what a person may say they changed themselves
+
+
+class _Incomplete(Exception):
+    def __init__(self, problem: str) -> None:
+        super().__init__(problem)
+        self.problem = problem
+
+
+def _own_file(folder: str, rel: str, left: List[int]) -> str:
+    """What one of git's own files holds, as a hash; `absent` when it is not there. Never through a link."""
+    path = os.path.join(folder, *rel.split("/"))
+    at = folder
+    for part in rel.split("/"):
+        at = os.path.join(at, part)
+        if os.path.islink(at):
+            raise _Incomplete("git-link")
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        return ABSENT
+    if not stat.S_ISREG(mode):
+        return OTHER
+    sha = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            while True:
+                piece = f.read(CHUNK)
+                if not piece:
+                    break
+                left[0] -= len(piece)
+                if left[0] < 0:
+                    raise _Incomplete("git-size")
+                sha.update(piece)
+    except OSError:
+        return OTHER
+    return sha.hexdigest()
+
+
+def _own_settings(folders: Sequence[str]) -> str:
+    """One hash for git's own files in its folders: the fixed names, and each entry of the hooks folder."""
+    left, held = [GIT_MAX_BYTES], []
+    for number, folder in enumerate(folders):
+        for rel in GIT_FILES:
+            held.append([number, rel, _own_file(folder, rel, left)])
+        hooks = os.path.join(folder, "hooks")
+        if os.path.islink(hooks):
+            raise _Incomplete("git-link")
+        try:
+            names = sorted(os.listdir(hooks))
+        except OSError:
+            names = []
+        if len(names) > GIT_MAX_ENTRIES:
+            raise _Incomplete("git-size")
+        for name in names:  # a name goes into the hash, never into a record
+            held.append([number, "hooks", digest(os.fsencode(name)), _own_file(folder, "hooks/" + name, left)])
+    return digest(json.dumps(held, ensure_ascii=True, separators=(",", ":")).encode("ascii"))
+
+
+def _said(root: Path, *args: str) -> str:
+    return digest(gitops.run(root, *args).encode("utf-8", "surrogateescape"))
+
+
+def look_at_git(root: Path, before: Optional[Dict[str, str]] = None) -> Look:
+    """Git's own state now, under fixed labels, each with a hash. No path and no text from git is kept.
+
+    Given the state when a task began, each part is compared as soon as it is known, and the look stops at
+    the first part that differs: where git is before any file under it is opened, and git's own files
+    before any command that reads the index. So a changed setting is found before git can act on it.
+    """
+    found = Look()
+
+    def moved(label: str) -> bool:
+        return before is not None and before.get(label) != found.entries[label]
+
+    if gitops.toplevel(root) is None:
+        found.entries["where"] = NO_GIT
+        return found
+    found.git = True
+    try:
+        own = gitops.run(root, "rev-parse", "--absolute-git-dir").strip()
+        common = gitops.run(root, "rev-parse", "--git-common-dir").strip()
+        common = os.path.normpath(os.path.join(str(root), common))
+        found.entries["where"] = digest(json.dumps([own, common]).encode("utf-8", "surrogateescape"))
+        if moved("where"):
+            return found
+        found.entries["settings"] = _own_settings([own] if common == os.path.normpath(own) else [own, common])
+        if moved("settings"):
+            return found
+        try:
+            commit = _said(root, "rev-parse", "--verify", "-q", "HEAD")
+        except gitops.NotText:
+            raise
+        except GitError:  # no commit yet: a state, not an error
+            commit = "unborn"
+        found.entries["head"] = digest(json.dumps([_own_file(own, "HEAD", [GIT_MAX_BYTES]), commit]).encode("ascii"))
+        found.entries["refs"] = digest("".join(
+            _said(root, "rev-parse", *args) for args in (
+                ("--symbolic-full-name", "--branches", "--tags"), ("--branches", "--tags"),
+                ("--symbolic-full-name", "--glob=refs/replace/*"), ("--glob=refs/replace/*",))).encode("ascii"))
+        found.entries["staging"] = _said(root, "ls-files", "--stage", "-z")
+        flagged = sorted(entry for entry in gitops.run(root, "ls-files", "-v", "-z").split("\0")
+                         if entry and not entry.startswith(("H ", "M ")))
+        found.entries["index-flags"] = digest("\0".join(flagged).encode("utf-8", "surrogateescape"))
+    except gitops.NotText:
+        found.stop("git-text")
+    except GitError:
+        found.stop("git-error")
+    except _Incomplete as exc:
+        found.stop(exc.problem)
+    return found
+
+
+def git_differing(before: Dict[str, str], now: Dict[str, str]) -> List[str]:
+    """The labels whose state differs, in one fixed order. A look that stopped early holds only what it reached."""
+    return [label for label in GIT_LABELS if label in now and before.get(label) != now[label]]
+
+
+def git_kinds(labels: Sequence[str]) -> List[str]:
+    """The kinds a refusal names for these labels, in one fixed order."""
+    named = {GIT_KINDS[label] for label in labels}
+    return [kind for kind in GIT_KIND_ORDER if kind in named]
+
+
+def acceptable(labels: Sequence[str]) -> bool:
+    """Whether a person may say they made these changes: never where git is, its settings or its file flags."""
+    return bool(labels) and all(label in GIT_ACCEPTABLE for label in labels)
+
+
+# --- risky kinds of change ---
+
+# A fixed list, and it can miss a file. Each kind: its id, the words for it, and its rules. A rule ending in
+# `/` is a folder at the top of the project; `**/name` is a file name anywhere, where `*` stands for any run
+# of characters; anything else is one file at the top of the project.
+CATEGORIES = (
+    ("agent-settings", "agent settings files", WATCHED),
+    ("ci", "CI files", (".github/workflows/", ".gitlab-ci.yml", ".circleci/", ".travis.yml", "azure-pipelines.yml",
+                        "bitbucket-pipelines.yml", ".buildkite/", "Jenkinsfile")),
+    ("hooks", "hook files", (".husky/", ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", ".githooks/")),
+    ("git-files", "git setup files", ("**/.gitattributes", "**/.gitignore", "**/.gitmodules")),
+    ("manifests", "dependency files", tuple("**/" + name for name in (
+        "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+        "requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "Pipfile.lock", "poetry.lock",
+        "uv.lock", "Gemfile", "Gemfile.lock", "*.gemspec", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
+        "composer.json", "composer.lock", "pom.xml", "build.gradle", "build.gradle.kts"))),
+)
+
+
+def _fits(name: str, pattern: str) -> bool:
+    head, star, tail = pattern.partition("*")
+    if not star:
+        return name == pattern
+    return len(name) >= len(head) + len(tail) and name.startswith(head) and name.endswith(tail)
+
+
+def _in_category(path: str, rules: Sequence[str]) -> bool:
+    path = path.casefold()
+    for rule in rules:
+        rule = rule.casefold()
+        if rule.startswith("**/"):
+            if _fits(path.rsplit("/", 1)[-1], rule[3:]):
+                return True
+        elif rule.endswith("/"):
+            if path.startswith(rule) or path == rule[:-1]:
+                return True
+        elif path == rule:
+            return True
+    return False
+
+
+def categorise(paths: Sequence[str]) -> Dict[str, int]:
+    """How many of these paths fall in each risky kind. A path counts once, in the first kind it fits."""
+    counts: Dict[str, int] = {}
+    for path in paths:
+        for kind, _, rules in CATEGORIES:
+            if _in_category(path, rules):
+                counts[kind] = counts.get(kind, 0) + 1
+                break
+    return counts
+
+
+def risky_said(counts: Dict[str, int]) -> str:
+    """The kinds found, in the list's own order, each with its count, joined so each reads as one item."""
+    return "; ".join("%s (%d)" % (label, counts[kind]) for kind, label, _ in CATEGORIES if counts.get(kind))

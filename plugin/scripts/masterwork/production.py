@@ -13,6 +13,12 @@ that changed none cannot pass. Neither can one that changed an agent settings fi
 or, where the project uses git, any other file outside its Touches. A test or review cannot pass once the
 files under Touches differ from what the build left.
 
+What `mw` compares around every stage a Role works: a fingerprint of the package's own working folder, taken
+when the stage is dispatched and required when it is passed or failed, so a write there while a Role worked
+is refused; git's own state against what it was when the task began, git's own files before any git command
+that reads the index; and, at every check as at the build, the agent settings files and what git lists
+outside the card's Touches.
+
 No output and no refusal repeats text read from a stage's file, from the plan, from a note, from a record
 or from git, and none names a file of the project's. They hold only ids `mw` has checked, numbers,
 outcomes, hashes and paths `mw` built itself.
@@ -36,8 +42,22 @@ OUTCOMES = {"approve": "approved", "reject": "rejected"}
 _TASK_KEYS = {"id", "format", "stage", "attempt", "step", "passed", "before", "changes"}
 _GATE_KEYS = {"id", "task", "stage", "step", "outcome"}
 _BEFORE_KEYS = {"step", "sha256"}                                         # the record of the files when a task began
-_CHANGE_KEYS = {"step", "sha256", "added", "changed", "removed", "git"}   # the change record: counts, and one flag
+# the change record: counts, one flag, and how many changed files fall in each risky kind
+_CHANGE_KEYS = {"step", "sha256", "added", "changed", "removed", "git", "flagged"}
 CARD_FILE = "card.md"
+NOTES_FILE = "notes.md"
+NOTES_HEAD = "# Notes\n\n"
+NOTES_LIMIT = 256 * 1024
+PACKAGE_MAX_ENTRIES = 10000  # the package's own working folder, when its fingerprint is taken
+PACKAGE_MAX_BYTES = 256 * 1024 * 1024
+GIT_CAUSES = {  # why git's own state could not be read, and the one thing to do about it
+    "git-error": ("git could not be read", "Check that this folder is a working git repository."),
+    "git-text": ("git printed text that is not valid", "Run git status to see what git reports, then fix what it "
+                                                       "names."),
+    "git-link": ("a file in git's own folder is behind a link", "Replace the link with a real file."),
+    "git-size": ("git's own files are over the size or count Masterwork reads", "Remove files you do not need from "
+                                                                                "git's hooks folder."),
+}
 SETTINGS_FILES = ".claude, .mcp.json, CLAUDE.md, CLAUDE.local.md and AGENTS.md"
 
 
@@ -50,6 +70,7 @@ class _Run:
     retry: str = ""                    # the command to run again, when a file `mw` writes cannot be written
     undone: str = "nothing was changed"
     log: List[str] = field(default_factory=list)  # written only once every file is in place
+    began: Optional[changes.Look] = None          # the look through git taken when the first task began
 
     @property
     def tasks(self) -> List[dict]:
@@ -133,7 +154,11 @@ def _mark_ok(mark: object, wanted: set) -> bool:
         return False
     if "git" in wanted and not isinstance(mark["git"], bool):
         return False
-    return all(_is_int(mark[key]) and mark[key] >= 0 for key in wanted - {"sha256", "git"})
+    if "flagged" in wanted:
+        flagged, kinds = mark["flagged"], {kind for kind, _, _ in changes.CATEGORIES}
+        if not isinstance(flagged, dict) or any(k not in kinds or not _is_int(v) or v < 1 for k, v in flagged.items()):
+            return False
+    return all(_is_int(mark[key]) and mark[key] >= 0 for key in wanted - {"sha256", "git", "flagged"})
 
 
 def _record_ok(m: package.Manifest) -> bool:
@@ -310,10 +335,13 @@ def _take_before(run: _Run, task: dict) -> None:
     never refuses: a look that could not be finished says so, and the build's pass is refused for it.
     """
     task_id, step, touches = task["id"], task["step"], _touches(run, task)
+    git_state = changes.look_at_git(run.root)  # first: git's own state, before any command that reads the index
     files = changes.look(run.root, touches)
     settings = changes.look_at_settings(run.root, touches)
     outside = changes.look_through_git(run.root, touches)
-    written = changes.dumps(changes.before_record(task_id, step, files, settings, outside))
+    if run.began is None:
+        run.began = outside
+    written = changes.dumps(changes.before_record(task_id, step, files, settings, outside, git_state))
     _write(run, record_path(run.root, run.slug, task_id, "before", step), written)
     _write_unrecorded(run, task_id, step, [files, settings])
     task["before"] = {"step": step, "sha256": changes.digest(written)}
@@ -394,12 +422,7 @@ def _record_change(run: _Run, task: dict) -> str:
     root, slug, task_id, step, mark = run.root, run.slug, task["id"], task["step"], task["before"]
     again = "mw production pass %s %s %s" % (slug, task_id, task["stage"])
     amend = "mw package amend %s --reason '<why>'" % slug
-    before = _read_record(run, task_id, "before", mark) if mark is not None else None
-    if before is None or not all(_part_ok(before.get(part)) for part in ("files", "watched", "outside")):
-        shown = plan.rel(root, record_path(root, slug, task_id, "before", mark["step"] if mark else step))
-        raise GuardError("the record of the files when %s began is not the one mw wrote, so what the build changed "
-                         "cannot be told. The record is at %s, and it cannot be put back by hand. To run production "
-                         "again, run %s." % (task_id, shown, amend))
+    before = _before_of(run, task)
     for part, what in (("files", "files"), ("watched", "settings"), ("outside", "git")):
         if before[part]["problem"] is not None:
             raise _incomplete(run, task, before[part]["problem"], what, True, mark["step"])
@@ -415,30 +438,193 @@ def _record_change(run: _Run, task: dict) -> str:
         raise GuardError("nothing under the card's Touches changed since %s began, so there is no change to record. "
                          "Make the change the card asks for, then run %s again. If the card is wrong, run %s and "
                          "correct the plan." % (task_id, again, amend))
-    beyond = changes.differing(before["watched"]["entries"], settings.entries)
     used_git = before["outside"].get("git") is True
-    if used_git:
-        outside = changes.look_through_git(root, touches)
-        if not outside.git or outside.problem is not None:
-            raise _incomplete(run, task, outside.problem or "git-error", "git", False, step)
-        beyond += changes.differing_outside(before["outside"]["entries"], outside.entries)
-    if beyond:
-        count = len(set(beyond))
-        file = record_path(root, slug, task_id, "outside", step)
-        _write(run, file, changes.dumps(changes.outside_record(task_id, step, beyond)))
-        raise GuardError("%d file%s outside the card's Touches changed while %s was being built, and their names "
-                         "are in %s. Undo those changes, then run %s again. If a change is needed, run %s and add the file "
-                         "to the card's Touches." % (count, "" if count == 1 else "s", task_id, plan.rel(root, file),
-                                                     again, amend))
+    _refuse_beyond(run, task, before, settings, False)
     written = changes.dumps(changes.change_record(task_id, step, mark["step"], now.entries, differing))
     _write(run, record_path(root, slug, task_id, "changes", step), written)
     counts = {kind: sum(1 for change in differing if change["kind"] == kind)
               for kind in ("added", "changed", "removed")}
-    task["changes"] = dict(counts, step=step, sha256=changes.digest(written), git=used_git)
+    flagged = changes.categorise([change["path"] for change in differing])  # counts of kinds, never a path
+    task["changes"] = dict(counts, step=step, sha256=changes.digest(written), git=used_git, flagged=flagged)
     return "recorded the change record: %s. %s" % (_counts(task["changes"]), (
         "Looked at with git: no change outside Touches was found, and no agent settings file changed." if used_git
         else "Not looked at: this project has no git, so mw saw only the files the card lists and the agent "
              "settings files."))
+
+
+def _before_of(run: _Run, task: dict) -> dict:
+    """The record taken when a task began, only if it is still the one `mw` wrote, in every part."""
+    task_id, mark = task["id"], task["before"]
+    before = _read_record(run, task_id, "before", mark) if mark is not None else None
+    if before is None or not all(_part_ok(before.get(part)) for part in ("files", "watched", "outside", "git_state")):
+        shown = plan.rel(run.root, record_path(run.root, run.slug, task_id, "before",
+                                               mark["step"] if mark else task["step"]))
+        raise GuardError("the record of the files when %s began is not the one mw wrote, so what the build changed "
+                         "cannot be told. The record is at %s, and it cannot be put back by hand. To run production "
+                         "again, run mw package amend %s --reason '<why>'." % (task_id, shown, run.slug))
+    return before
+
+
+def _refusal_record(run: _Run, task: dict, paths: List[str], settings: Optional[Dict[str, str]] = None,
+                    git: Optional[Dict[str, str]] = None) -> str:
+    """Write what a refusal found, at the current step, and return the two lines that point to it.
+
+    Each line ends in its value, so nothing a person needs follows a path or a hash.
+    """
+    file = record_path(run.root, run.slug, task["id"], "outside", task["step"])
+    written = changes.dumps(changes.outside_record(task["id"], task["step"], paths, settings, git))
+    _write(run, file, written)
+    return "\nrecord at %s\nrecord sha256 %s" % (plan.rel(run.root, file), changes.digest(written))
+
+
+def _refuse_beyond(run: _Run, task: dict, before: dict, settings: changes.Look, checked: bool) -> None:
+    """Refuse a pass when an agent settings file or, where there is git, a file outside the card's Touches is
+    not as the record taken when the task began has it. At a build, and again at every check after it."""
+    root, slug, task_id, stage_id = run.root, run.slug, task["id"], task["stage"]
+    again = "mw production pass %s %s %s" % (slug, task_id, stage_id)
+    amend = "mw package amend %s --reason '<why>'" % slug
+    moved = changes.differing(before["watched"]["entries"], settings.entries)
+    outside: List[str] = []
+    if before["outside"].get("git") is True:
+        found = changes.look_through_git(root, _touches(run, task))
+        if not found.git or found.problem is not None:
+            raise _incomplete(run, task, found.problem or "git-error", "git", False, task["step"])
+        outside = [path for path in changes.differing_outside(before["outside"]["entries"], found.entries)
+                   if not changes.is_watched(path)]
+    if not moved and not outside:
+        return
+    lines = _refusal_record(run, task, outside,
+                            {path: settings.entries.get(path, changes.ABSENT) for path in moved})
+    when = ("since the build of task %s was accepted, so this %s would cover different work" % (task_id, stage_id)
+            if checked else "while task %s was being built" % task_id)
+    if outside:
+        count = len(set(outside)) + len(moved)
+        fix = ("Undo those changes and run %s again; if a change is needed, run %s and add the file to the card's "
+               "Touches." % (again, amend) if checked else
+               "Undo those changes, then run %s again. If a change is needed, run %s and add the file to the card's "
+               "Touches." % (again, amend))
+        raise GuardError("%d file%s outside the card's Touches changed %s. %s%s"
+                         % (count, "" if count == 1 else "s", when, fix, lines))
+    raise GuardError("%d agent settings file%s changed %s. If the person made the change themselves, they must say "
+                     "so in this conversation, and then mw production accept-change %s %s %s records it, using the "
+                     "record sha256 below and the since value from the last dispatch. Otherwise undo it and run %s "
+                     "again.%s" % (len(moved), "" if len(moved) == 1 else "s", when, slug, task_id, stage_id, again,
+                                   lines))
+
+
+def _looks_again(run: _Run, task: dict) -> None:
+    """A check is being passed: the agent settings files and what git lists outside Touches, looked at again."""
+    before = _before_of(run, task)
+    settings = changes.look_at_settings(run.root, _touches(run, task))
+    if settings.problem is not None:
+        _write_unrecorded(run, task["id"], task["step"], [settings])
+        raise _incomplete(run, task, settings.problem, "settings", False, task["step"])
+    _refuse_beyond(run, task, before, settings, True)
+
+
+def _git_unchanged(run: _Run, task: dict, command: str, since: bool = False) -> None:
+    """Refuse when git's own state is not what it was when the task began. Run before any `git status`.
+
+    Where git is and git's own files are compared first, so a changed setting is found before git acts on it.
+    """
+    root, slug, task_id, stage_id = run.root, run.slug, task["id"], task["stage"]
+    was = _before_of(run, task)["git_state"]
+    amend = "mw package amend %s --reason '<why>'" % slug
+    if was["problem"] is not None:
+        cause, fix = GIT_CAUSES.get(was["problem"], GIT_CAUSES["git-error"])
+        raise GuardError("git's own state could not be recorded when %s began (%s), so a change to git cannot be "
+                         "told. %s Then run %s to run production again." % (task_id, cause, fix, amend))
+    now = changes.look_at_git(root, was["entries"])
+    differing = changes.git_differing(was["entries"], now.entries)
+    if not differing and now.problem is not None:
+        cause, fix = GIT_CAUSES.get(now.problem, GIT_CAUSES["git-error"])
+        raise GuardError("git's own state could not be read just now (%s), so a change to git cannot be told. %s "
+                         "Then run %s again." % (cause, fix, command))
+    if not differing:
+        return
+    kinds = changes.git_kinds(differing)
+    paths: List[str] = []
+    moved: Dict[str, str] = {}
+    if changes.acceptable(differing):
+        # git's own settings are as they were, so git status may run: the record then holds everything that
+        # moved, and an acceptance can be judged against all of it
+        before, touches = _before_of(run, task), _touches(run, task)
+        settings = changes.look_at_settings(root, touches)
+        if settings.problem is None:
+            moved = {path: settings.entries.get(path, changes.ABSENT)
+                     for path in changes.differing(before["watched"]["entries"], settings.entries)}
+        if before["outside"].get("git") is True:
+            found = changes.look_through_git(root, touches)
+            if found.git and found.problem is None:
+                paths = [path for path in changes.differing_outside(before["outside"]["entries"], found.entries)
+                         if not changes.is_watched(path)]
+    lines = _refusal_record(run, task, paths, moved, git={label: now.entries[label] for label in differing})
+    head = "git changed in %d way%s while task %s was being worked on: %s. Masterwork made no change to git" % (
+        len(kinds), "" if len(kinds) == 1 else "s", task_id, "; ".join(kinds))
+    if not changes.acceptable(differing):
+        raise GuardError("%s, and cannot accept a change to git's own settings or to where git is. Look at git's "
+                         "settings, then undo the change or run %s; do not run mw production start again until the "
+                         "person has said they have looked.%s" % (head, amend, lines.split("\nrecord sha256")[0]))
+    if since:  # a dispatch that is refused gives the value an acceptance needs
+        lines += "\nsince %s" % _fingerprint(run, task, command)
+    raise GuardError("%s. If the person made it themselves, they must say so in this conversation, and then "
+                     "mw production accept-change %s %s %s records it; otherwise undo it and run %s again.%s"
+                     % (head, slug, task_id, stage_id, command, lines))
+
+
+def _fingerprint(run: _Run, task: dict, command: str) -> str:
+    """One value for the package's whole working folder as it is now, printed and never stored.
+
+    Left out, by exact path: the current stage's own file, the scratch folder of the Role that works it for
+    this task, and the two records `mw` itself writes on a refusal at the current step. Anything else that
+    changes there while a Role works, `package.md` and the decision log included, changes the value.
+    """
+    folder = plan.rel(run.root, package.dir_for(run.root, run.slug))
+    task_id, stage_id, step = task["id"], task["stage"], task["step"]
+    left_out = ["%s/factory/%s/%s.md" % (folder, task_id, stage_id)]
+    left_out += ["%s/factory/%s/%s-%d.json" % (folder, task_id, kind, step) for kind in ("outside", "unrecorded")]
+    owner = escalation.stage_owner(stage_id)
+    if owner is not None:
+        left_out.append("%s/%s/%s" % (folder, owner, task_id))
+    found = changes.look(run.root, [folder], PACKAGE_MAX_ENTRIES, PACKAGE_MAX_BYTES, left_out, names=())
+    if found.problem is not None:
+        held = {"entries": "%s/ holds more than 10,000 entries" % folder,
+                "bytes": "%s/ holds more than 256 MiB" % folder}.get(
+            found.problem, "a file in %s/ has a name that Masterwork cannot record (a character that does not "
+                           "print, a backslash, or text that is not valid UTF-8)" % folder)
+        fix = ("Remove the files you added there yourself" if found.problem in ("entries", "bytes") else "Rename it")
+        raise GuardError("%s, so mw cannot tell whether production changed while a Role ran. %s, then run %s again."
+                         % (held, fix, command))
+    return changes.digest(changes.tree_sha256(found.entries).encode("ascii"))
+
+
+def fingerprint(root: Path, slug: str) -> str:
+    """The value `mw production dispatch` prints for the stage in progress, as the package's folder is now."""
+    run = _load_run(root, slug)
+    task = _current(run)
+    if task is None:
+        raise GuardError("production is complete for package %s. Finish it with mw package finish %s." % (slug, slug))
+    return _fingerprint(run, task, "mw production dispatch %s" % slug)
+
+
+def _require_since(run: _Run, task: dict, stage: plan.Stage, since: Optional[str], required: bool,
+                   command: str, word: str) -> None:
+    """A stage a Role works is passed or failed only against the value its dispatch printed."""
+    if since is None:
+        if required and escalation.stage_owner(stage.id) is not None:
+            raise GuardError("mw production %s needs --since <value>, the value that mw production dispatch %s "
+                             "printed. If you have lost it, run mw production dispatch %s: that begins the step "
+                             "again, so the Role has to be dispatched again too." % (word, run.slug, run.slug))
+        return
+    if _fingerprint(run, task, command) != since:
+        raise GuardError("production changed while this step was being worked on, so nothing was recorded. Stop. "
+                         "Run no other mw command, and tell the person what this says. They decide what happens "
+                         "next: to start over, mw package amend %s --reason '<why>'; to drop the work, "
+                         "mw package abandon %s." % (run.slug, run.slug))
+
+
+def _risky(mark: dict) -> str:
+    return changes.risky_said(mark["flagged"])
 
 
 def _counts(mark: dict) -> str:
@@ -653,15 +839,85 @@ def start(root: Path, slug: str) -> str:
     run = _context(root, m)
     run.found = found
     run.retry, run.undone = "mw production start %s" % slug, "production was not started and nothing was changed"
-    _begin_next_task(run)
+    first = _begin_next_task(run)
     m.state = "in-production"
     run.log.append("Production — started — %s" % _count(len(found.tasks)))
     _save(run)
-    return ("started production for package %s (%s, then the final checks). %s"
+    said = ("started production for package %s (%s, then the final checks). %s"
             % (slug, _count(len(found.tasks)), _position(run)))
+    began = run.began
+    if began is not None and not began.git:
+        said += ("\nThis project has no git, so mw cannot tell which files were already changed when %s began. It "
+                 "looks only at the files the card lists and at the agent settings files." % first["id"])
+    elif began is not None and began.problem is None:
+        count = len(began.entries)
+        said += ("\n%d file%s outside the card's Touches %s already changed and uncommitted when %s began. They are "
+                 "left as they are and are not counted as the build's. Changes already in the files the card lists "
+                 "are the starting point the build is compared with."
+                 % (count, "" if count == 1 else "s", "was" if count == 1 else "were", first["id"]))
+    return said
 
 
-def pass_stage(root: Path, slug: str, task_id: str, stage_id: str) -> str:
+def dispatch(root: Path, slug: str) -> str:
+    """Begin the stage in progress again, under a new step, and print what its Role is to be given.
+
+    Every dispatch issues a new step, so a stage file written before it, by a Role nobody waited for or in an
+    earlier session, can never pass. Nothing is dispatched where no Role of the plugin works the stage.
+    """
+    run = _load_run(root, slug)
+    task = _current(run)
+    if task is None:
+        raise GuardError("production is complete for package %s. Finish it with mw package finish %s." % (slug, slug))
+    stage, task_id = _stage_of(run, task), task["id"]
+    command = "mw production dispatch %s" % slug
+    status = "mw production status %s shows where the run stands." % slug
+    if stage.kind == "gate":
+        raise GuardError("task %s, stage %s waits for a person's answer, not for a Role, so nothing is dispatched. %s"
+                         % (task_id, stage.id, status))
+    role = escalation.stage_owner(stage.id)
+    if role is None:
+        if not _is_plan_task(task):
+            raise GuardError("no Role in this version works on task %s, stage %s, which is the review and approval "
+                             "of the whole package, so nothing is dispatched. Every task has been through its "
+                             "steps, and the run ends here. The package cannot be finished yet. %s"
+                             % (task_id, stage.id, status))
+        raise GuardError("no Role is set up to work on task %s, stage %s, so nothing is dispatched. The Roles come "
+                         "with the Masterwork plugin, so check that it is installed whole, or install it again. %s"
+                         % (task_id, stage.id, status))
+    run.retry, run.undone = command, "nothing was dispatched and nothing was changed"
+    if _is_plan_task(task):
+        _git_unchanged(run, task, command, since=True)  # before anything changes, and with no git status
+    _begin(run, task, stage.id)
+    _save(run)
+    step, folder = task["step"], plan.rel(root, package.dir_for(root, slug))
+    lines = ["dispatch for task %s, stage %s: step %d, attempt %d" % (task_id, stage.id, step, task["attempt"]),
+             "Role: %s" % role, "subagent_type: masterwork:%s" % role]
+    mark = task["changes"]
+    if stage.kind == "check" and mark is not None and mark["flagged"]:
+        runs = " The next step runs the project's commands with these files as they are." if stage.id == "test" else ""
+        lines.append("Risky kinds of file: %s.%s" % (_risky(mark), runs))
+    lines += ["Send exactly the lines between the line that says the dispatch text begins and the line that says "
+              "it ends, and nothing else, as the whole prompt. Never ask for the background or for isolation. Wait "
+              "for the Role's return before you run another mw command.",
+              "dispatch text begins",
+              "Package %s, task %s, stage %s, step %d" % (slug, task_id, stage.id, step),
+              "Its header holds task %s, stage %s and step %d" % (task_id, stage.id, step)]
+    if _is_plan_task(task):
+        lines.append("Your card is at %s" % plan.rel(root, card_path(root, slug, task_id)))
+    lines.append("Write your stage file at %s" % _shown(run, task_id, stage.id))
+    if stage.kind == "check" and mark is not None:
+        record = record_path(root, slug, task_id, "changes", mark["step"])
+        lines += ["The change record is at %s" % plan.rel(root, record),
+                  "Put its SHA-256 in the header as changes: %s" % mark["sha256"]]
+    lines += ["Your scratch folder for this task is %s/%s/%s/" % (folder, role, task_id), "dispatch text ends",
+              "since %s" % _fingerprint(run, task, command)]
+    return "\n".join(lines)
+
+
+def pass_stage(root: Path, slug: str, task_id: str, stage_id: str, since: Optional[str] = None,
+               required: bool = False) -> str:
+    """Accept a stage's file and move on. `since` is the value the stage's dispatch printed; the command line
+    requires it (`required`) for a stage a Role works, and a caller that gives none is not checked."""
     run = _load_run(root, slug)
     task, stage = _locate(run, task_id, stage_id)
     if stage.kind == "gate":
@@ -670,22 +926,33 @@ def pass_stage(root: Path, slug: str, task_id: str, stage_id: str) -> str:
     _require_dependencies(run, task)
     run.retry = "mw production pass %s %s %s" % (slug, task_id, stage_id)
     run.undone = "%s/%s was not passed and nothing was changed" % (task_id, stage_id)
-    task["passed"][stage.id] = _check_artifact(run, task, stage, "pass")
-    noted = ""
+    _require_since(run, task, stage, since, required, run.retry, "pass")  # first: nothing moved while a Role worked
+    task["passed"][stage.id] = _check_artifact(run, task, stage, "pass")  # the stage's file: no git is run
+    if _is_plan_task(task):
+        _git_unchanged(run, task, run.retry)  # then git's own state, before any git status is run
+    noted, risky = "", ""
     if _is_plan_task(task):
         if stage.kind == "work":
             noted = "; " + _record_change(run, task)
+            found = _risky(task["changes"])
+            risky = ("\nRisky kinds of file: %s. This is a fixed list and can miss a file. The next step runs the "
+                     "project's commands with these files as they are." % found if found else
+                     "\nRisky kinds of file: none found. This is a fixed list and can miss a file.")
         elif task["changes"] is not None:
             noted = _still_as_built(run, task, stage)
+            _looks_again(run, task)
     moved = _forward(run, task, stage)
-    if noted.endswith("."):  # a sentence of its own: what follows starts a new one
+    if risky:  # a line of its own, between what was recorded and where the run now stands
+        moved = "%s\n%s" % (risky, moved[2:] if moved.startswith(". ") else moved[2:3].upper() + moved[3:])
+    elif noted.endswith("."):  # a sentence of its own: what follows starts a new one
         moved = " " + (moved[2:] if moved.startswith(". ") else moved[2:3].upper() + moved[3:])
     said = "passed %s/%s%s%s" % (task_id, stage_id, noted, moved)
     _save(run)
     return said
 
 
-def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optional[str] = None) -> str:
+def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optional[str] = None,
+               since: Optional[str] = None, required: bool = False) -> str:
     run = _load_run(root, slug)
     task, stage = _locate(run, task_id, stage_id)
     if stage.kind == "gate":
@@ -707,6 +974,8 @@ def fail_stage(root: Path, slug: str, task_id: str, stage_id: str, reopen: Optio
                          % (task_id, stage_id, stage.on_fail))
     run.retry = "mw production fail %s %s %s" % (slug, task_id, stage_id)
     run.undone = "%s/%s was not failed and nothing was changed" % (task_id, stage_id)
+    _require_since(run, task, stage, since, required, run.retry, "fail")  # git and the looks are not compared:
+    # a check can always fail
     digest = _check_artifact(run, task, stage, "fail")
     run.log.append("Production — %s/%s: failed — step %d, attempt %d, file sha256 %s"
                    % (task_id, stage_id, task["step"], task["attempt"], digest))
@@ -791,6 +1060,160 @@ def answer(root: Path, slug: str, task_id: str, stage_id: str, word: str, note: 
         said += "; back to %s. %s" % (stage.on_fail, _position(run))
     _save(run)
     return said
+
+
+# --- a change the person made themselves ---
+
+def _plain_note(run: _Run, note: Optional[str], again: str) -> str:
+    """One line in the caller's own words, or a refusal that never repeats it."""
+    note = " ".join((note or "").split())
+    if not note:
+        raise GuardError("a note is required. Write one line in your own words, then run %s again." % again)
+    if len(note) > NOTE_LIMIT:
+        raise GuardError("the note is %d characters long, and the limit is %d. Shorten it to one line, then run %s "
+                         "again." % (len(note), NOTE_LIMIT, again))
+    hidden = plan.hidden_characters(note)
+    if hidden:
+        raise GuardError("the note has a character that does not print (U+%04X). Remove it, then run %s again."
+                         % (hidden[0][1], again))
+    private = stages.holds_private_path(note, run.root)
+    if private is not None:
+        raise GuardError("the note holds the full path of %s. Use a path from the project's top folder, or leave "
+                         "the path out, then run %s again."
+                         % ("the project folder" if private == "project" else "your home folder", again))
+    return note
+
+
+def accept_change(root: Path, slug: str, task_id: str, stage_id: str, record_sha: str, since: Optional[str],
+                  note: Optional[str], required: bool = False) -> str:
+    """Record that the person made a change themselves: to agent settings files, or to git's commits, branches
+    or staging. Bound to the record of one refusal at the current step. Nothing proves the person said so.
+
+    Never accepted: a file outside the agent settings files, git's own settings or per-file flags, or where
+    git is. The settings as they are now become what the rest of the task is compared with.
+    """
+    run = _load_run(root, slug)
+    task, stage = _locate(run, task_id, stage_id)
+    if stage.kind == "gate" or not _is_plan_task(task):
+        raise GuardError("task %s, stage %s waits for a person's answer, so there is no change to accept there. "
+                         "Record the answer with %s." % (task_id, stage_id, _answer_command(slug, task_id, stage_id))
+                         if stage.kind == "gate" else
+                         "nothing was refused for task %s, stage %s at this step, so there is no change to accept. "
+                         "Run the command that was refused, then use the record sha256 it prints."
+                         % (task_id, stage_id))
+    command = "mw production accept-change %s %s %s" % (slug, task_id, stage_id)
+    # the refusal came from a pass or from a dispatch, and either can be run again for a new record
+    refused = ("run the command that was refused again (mw production pass %s %s %s, or mw production dispatch %s)"
+               % (slug, task_id, stage_id, slug))
+    run.retry, run.undone = command, "the change was not accepted and nothing was changed"
+    _require_since(run, task, stage, since, required, command, "accept-change")
+    file = record_path(root, slug, task_id, "outside", task["step"])
+    shown = plan.rel(root, file)
+    data, _ = changes.read(root, file)
+    record = changes.loads(data) if data is not None else None
+    if record is None or not isinstance(record.get("settings"), dict) or not isinstance(record.get("git"), dict) \
+            or not (record["settings"] or record["git"] or record.get("paths") or record.get("unnamed")):
+        raise GuardError("nothing was refused for task %s, stage %s at this step, so there is no change to accept. "
+                         "Run the command that was refused, then use the record sha256 it prints."
+                         % (task_id, stage_id))
+    if changes.digest(data) != record_sha:
+        raise GuardError("that record sha256 is not the one for the latest refusal at this step. Use the record "
+                         "sha256 printed with the refusal.\nrecord at %s" % shown)
+    if record.get("paths") or record.get("unnamed"):
+        raise GuardError("the record holds changes other than agent settings files, commits, branches or staging, "
+                         "and only those can be accepted. Undo the other changes, then %s." % refused)
+    labels = sorted(record["git"])
+    if labels and not changes.acceptable(labels):
+        raise GuardError("a change to git's own settings or to where git is cannot be accepted. Look at git's "
+                         "settings first, then undo the change, or run mw package amend %s --reason '<why>'." % slug)
+    note = _plain_note(run, note, "%s <record-sha256> --since <value> --note '<text>'" % command)
+    # The world now must give exactly what the record holds: what the person was shown is what is accepted.
+    before = _before_of(run, task)
+    stale = GuardError("the files are not as they were when the record below was written, so what the person saw is "
+                       "not what is there now. %s%s to get a new record, then accept that one.\nrecord at %s"
+                       % (refused[0].upper(), refused[1:], shown))
+    was = before["git_state"]["entries"]
+    git_now = changes.look_at_git(root, was)
+    differing = changes.git_differing(was, git_now.entries)
+    if git_now.problem is not None or {label: git_now.entries[label] for label in differing} != record["git"]:
+        raise stale
+    touches = _touches(run, task)
+    settings = changes.look_at_settings(root, touches)
+    moved = changes.differing(before["watched"]["entries"], settings.entries)
+    if settings.problem is not None \
+            or {path: settings.entries.get(path, changes.ABSENT) for path in moved} != record["settings"]:
+        raise stale
+    outside = dict(before["outside"]["entries"])
+    if before["outside"].get("git") is True:
+        found = changes.look_through_git(root, touches)
+        if not found.git or found.problem is not None:
+            raise stale
+        if [path for path in changes.differing_outside(outside, found.entries) if not changes.is_watched(path)]:
+            raise stale
+        outside = {path: value for path, value in outside.items() if not changes.is_watched(path)}
+        outside.update({path: value for path, value in found.entries.items() if changes.is_watched(path)})
+    # A new record of how things stood, under a step of its own. What the card lists is as it was: the build's
+    # change is still told from when the task began.
+    run.m.last_step += 1
+    step = run.m.last_step
+    new = dict(before, step=step, watched=settings.as_record(),
+               outside=dict(before["outside"], entries=outside),
+               git_state=dict(before["git_state"], entries=dict(was, **record["git"])))
+    written = changes.dumps(new)
+    _write(run, record_path(root, slug, task_id, "before", step), written)
+    task["before"] = {"step": step, "sha256": changes.digest(written)}
+    kinds = (["agent settings files (%d)" % len(moved)] if moved else []) + changes.git_kinds(labels)
+    run.log.append("\n".join([
+        "## Accepted change: task %s, stage %s" % (task_id, stage_id), "",
+        "- Task: %s" % task_id, "- Stage: %s" % stage_id, "- Step: %d" % task["step"],
+        "- Accepted: %s" % "; ".join(kinds),
+        "- Note: %s" % note,  # the only place the note is written
+        "- Recorded by: the session that ran mw, as the person's answer"]))
+    _save(run)
+    return ("accepted the person's own change for task %s, stage %s: %s. The note is in the decision log. Use the "
+            "since value below for the pass that follows.\nsince %s"
+            % (task_id, stage_id, "; ".join(kinds), _fingerprint(run, task, command)))
+
+
+# --- notes ---
+
+def notes_path(root: Path, slug: str) -> Path:
+    return package.dir_for(root, slug) / "factory" / NOTES_FILE
+
+
+def note(root: Path, slug: str, task_id: str, text: Optional[str]) -> str:
+    """Add one line to the run's notes. Nothing else writes that file, and no command prints it."""
+    run = _load_run(root, slug)
+    task = next((t for t in run.tasks if t["id"] == task_id), None)
+    if task is None:
+        named = "called %s" % task_id if plan.is_id(task_id) else "by that name"
+        raise GuardError("package %s has no task %s. mw production status %s lists its tasks." % (slug, named, slug))
+    again = "mw production note %s %s --note '<text>'" % (slug, task_id)
+    line = _plain_note(run, text, again)
+    file = notes_path(root, slug)
+    shown = plan.rel(root, file)
+    try:
+        held = project.read_bounded(root, file, NOTES_LIMIT)
+    except project.Unreadable as exc:
+        if exc.reason == "link":
+            raise GuardError("%s is a symbolic link, or sits under one. Masterwork writes only real files inside "
+                             "the project. Replace it with a real file, then run %s again." % (shown, again))
+        if exc.reason == "not-regular":
+            raise GuardError("%s is not a regular file. Replace it with a text file, then run %s again."
+                             % (shown, again))
+        if exc.reason != "missing":
+            raise GuardError("%s is full (256 KiB), so no note was added. Remove lines you no longer need from it "
+                             "yourself, then run %s again." % (shown, again))
+        held = NOTES_HEAD.encode("utf-8")
+    step = task["step"] if task["step"] is not None else run.m.last_step
+    held += ("" if held.endswith(b"\n") else "\n").encode("utf-8") + ("- %s, step %d: %s\n" % (task_id, step, line)
+                                                                      ).encode("utf-8")
+    if len(held) > NOTES_LIMIT:
+        raise GuardError("%s is full (256 KiB), so no note was added. Remove lines you no longer need from it "
+                         "yourself, then run %s again." % (shown, again))
+    run.retry, run.undone = again, "no note was added and nothing was changed"
+    _write(run, file, held)
+    return "recorded a note for task %s." % task_id
 
 
 # --- setting a plan aside ---
@@ -905,10 +1328,14 @@ def status(root: Path, slug: str) -> str:
     recorded = [t for t in run.tasks if t["changes"] is not None]
     if recorded:  # counts and paths `mw` built, from the record alone: no change record is opened
         lines.append("change records:")
-        lines += ["  task %s, step %d: %s, at %s; outside Touches: %s; agent settings files: looked at"
-                  % (t["id"], t["changes"]["step"], _counts(t["changes"]),
-                     plan.rel(root, record_path(root, slug, t["id"], "changes", t["changes"]["step"])),
-                     "looked at with git" if t["changes"]["git"] else "not looked at, no git") for t in recorded]
+        for t in recorded:  # the path comes last, so nothing a person needs follows it
+            mark = t["changes"]
+            lines.append("  task %s, step %d: %s; outside Touches: %s; agent settings files: looked at; record at %s"
+                         % (t["id"], mark["step"], _counts(mark),
+                            "looked at with git" if mark["git"] else "not looked at, no git",
+                            plan.rel(root, record_path(root, slug, t["id"], "changes", mark["step"]))))
+            if mark["flagged"]:
+                lines.append("    risky kinds: %s" % _risky(mark))
     lines.append(_position(run) if _current(run) is not None else
                  "Production is complete; finish it with mw package finish %s." % slug)
     return "\n".join(lines)
@@ -938,16 +1365,18 @@ def before_finish(root: Path, m: package.Manifest) -> None:
     slug = m.slug
     if m.state == "approved":
         if m.approved_plan_sha256 is not None:
-            raise GuardError("package %s has a production plan that was never run. Run it with mw production start "
-                             "%s, or amend the package, then run mw production set-aside %s, to build by hand."
-                             % (slug, slug, slug))
+            raise GuardError("package %s has a production plan that was never run. Build it with "
+                             "/masterwork:build-package, or run mw package amend %s --reason '<why>', then "
+                             "mw production set-aside %s, to build it by hand." % (slug, slug, slug))
         return
     run = _context(root, m)
     task = _current(run)
     if task is not None or not is_complete(m):
         at = "task %s is at stage %s" % (task["id"], task["stage"]) if task is not None else "it has tasks not begun"
-        raise GuardError("package %s is still in production: %s. Finish the run (mw production status %s shows "
-                         "what is left), or amend the package to leave production." % (slug, at, slug))
+        raise GuardError("package %s is still in production: %s. The steps that review the whole package and "
+                         "close it off are not in this version, so it cannot be finished while its plan is in it. "
+                         "To finish by hand, run mw package amend %s --reason '<why>', then mw production set-aside "
+                         "%s. mw production status %s shows where the run stands." % (slug, at, slug, slug, slug))
     changed = recheck(root, m)
     if changed is not None:
         fix = ("A record mw wrote cannot be put back by hand. Amend the package to run production again."

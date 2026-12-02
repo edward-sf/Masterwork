@@ -13,6 +13,7 @@ Show the human this list, exactly as written.
 - `/masterwork:explore-ideas [theme]` - think through possible features and keep the good ones.
 - `/masterwork:package-status [package-name]` - see where your work stands.
 - `/masterwork:resume-package [package-name]` - pick up where you left off.
+- `/masterwork:build-package [package-name]` - have Masterwork build an agreed plan, task by task. It changes files in your project and leaves them uncommitted.
 - `/masterwork:finish-package [package-name]` - once it is built, write what is worth keeping into your project.
 
 You can also say what you want in plain words, such as "ask security to review this" or "the spec is right". Masterwork always says what to do next.

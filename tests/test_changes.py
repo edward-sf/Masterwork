@@ -143,7 +143,7 @@ def test_records_hold_paths_kinds_and_hashes_only(tree):
     put(tree, "src/app.py", "the contents are %s\n" % MARKER)
     files = changes.look(tree, ["src/"])
     before = changes.before_record("store", 1, files, changes.look_at_settings(tree, ["src/"]),
-                                   changes.look_through_git(tree, ["src/"]))
+                                   changes.look_through_git(tree, ["src/"]), changes.look_at_git(tree))
     put(tree, "src/app.py", "%s again\n" % MARKER)
     now = changes.look(tree, ["src/"]).entries
     record = changes.change_record("store", 2, 1, now, changes.changed(files.entries, now))
@@ -151,8 +151,10 @@ def test_records_hold_paths_kinds_and_hashes_only(tree):
         text = written.decode("ascii")
         assert MARKER not in text and str(tree) not in text
         assert changes.loads(written) == json.loads(text)
-    assert sorted(before) == ["files", "outside", "schema_version", "step", "task", "watched"]
+    assert sorted(before) == ["files", "git_state", "outside", "schema_version", "step", "task", "watched"]
     assert before["outside"] == {"complete": True, "problem": None, "entries": {}, "git": False}
+    assert before["git_state"] == {"complete": True, "problem": None, "entries": {"where": changes.NO_GIT},
+                                   "git": False}
     assert sorted(record) == ["before_step", "changed", "schema_version", "step", "task", "tree_sha256"]
     assert sorted(record["changed"][0]) == ["after", "before", "kind", "path"]
     assert changes.loads(b"not json") is None and changes.loads(b"[1]") is None
@@ -313,7 +315,8 @@ def test_a_name_git_lists_that_may_not_be_written_is_only_counted(repo, monkeypa
     found = changes.look_through_git(repo, ["src/"])
     assert len(found.entries) == 2 and all(key.startswith(changes.UNNAMED) for key in found.entries)
     record = changes.outside_record("store", 4, list(found.entries) + ["docs/guide.md", "docs/guide.md"])
-    assert record == {"schema_version": 1, "task": "store", "step": 4, "paths": ["docs/guide.md"], "unnamed": 2}
+    assert record == {"schema_version": 1, "task": "store", "step": 4, "paths": ["docs/guide.md"], "unnamed": 2,
+                      "settings": {}, "git": {}}
     assert "\\u200b" not in changes.dumps(record).decode("ascii") and b"someone" not in changes.dumps(record)
 
 
@@ -417,3 +420,206 @@ def test_a_file_that_goes_past_the_cap_between_looks_is_not_a_change(repo, monke
     (repo / "notes" / "b.txt").unlink()
     (repo / "notes" / "b.txt").symlink_to(repo / "notes" / "a.txt")  # a file that became a link is a change
     assert "notes/b.txt" in changes.differing_outside(before.entries, changes.look_through_git(repo, ["src/"]).entries)
+
+
+# --- git's own state ---
+
+LABELS = {"where", "settings", "head", "refs", "staging", "index-flags"}
+
+
+def commit(root, name="a.txt", text="x\n"):
+    put(root, name, text)
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "more")
+
+
+def test_the_git_state_look_records_fixed_labels_and_no_path(git_repo):
+    put(git_repo, "hooked/%s.txt" % MARKER)
+    git(git_repo, "add", "-A")
+    found = changes.look_at_git(git_repo)
+    assert found.git and found.complete and set(found.entries) == LABELS
+    text = json.dumps(found.as_record())
+    assert MARKER not in text and str(git_repo) not in text and ".git" not in text
+    assert all(len(value) == 64 for value in found.entries.values())
+    assert changes.look_at_git(git_repo).entries == found.entries  # looking changes nothing
+
+
+def test_without_git_the_state_is_one_fixed_value(tmp_path):
+    found = changes.look_at_git(tmp_path)
+    assert not found.git and found.complete and found.entries == {"where": changes.NO_GIT}
+
+
+def _differs(root, change):
+    before = changes.look_at_git(root).entries
+    change()
+    return changes.git_differing(before, changes.look_at_git(root).entries)
+
+
+def test_a_commit_changes_the_git_state(git_repo):
+    assert _differs(git_repo, lambda: commit(git_repo)) == ["head", "refs", "staging"]
+
+
+def test_a_branch_switch_changes_the_git_state(git_repo):
+    git(git_repo, "branch", "other")
+    assert _differs(git_repo, lambda: git(git_repo, "checkout", "-q", "other")) == ["head"]
+
+
+def test_a_new_branch_or_tag_changes_the_git_state(git_repo):
+    assert _differs(git_repo, lambda: git(git_repo, "branch", "other")) == ["refs"]
+    assert _differs(git_repo, lambda: git(git_repo, "tag", "v1")) == ["refs"]
+
+
+def test_a_remote_ref_moving_leaves_the_git_state_alone(git_repo):
+    head = git(git_repo, "rev-parse", "HEAD").strip()
+    assert _differs(git_repo, lambda: git(git_repo, "update-ref", "refs/remotes/origin/main", head)) == []
+
+
+def test_a_replace_ref_changes_the_git_state(git_repo):
+    head = git(git_repo, "rev-parse", "HEAD").strip()
+    assert _differs(git_repo, lambda: git(git_repo, "update-ref", "refs/replace/%s" % head, head)) == ["refs"]
+
+
+def test_staging_a_file_changes_the_git_state(git_repo):
+    put(git_repo, "new.txt")
+    assert _differs(git_repo, lambda: git(git_repo, "add", "new.txt")) == ["staging"]
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_an_index_flag_changes_the_git_state(git_repo, flag):
+    assert _differs(git_repo, lambda: git(git_repo, "update-index", flag, "README.md")) == ["index-flags"]
+
+
+def test_a_changed_git_config_changes_the_git_state(git_repo):
+    assert _differs(git_repo, lambda: git(git_repo, "config", "core.quotepath", "false")) == ["settings"]
+
+
+def test_a_changed_exclude_file_changes_the_git_state(git_repo):
+    assert _differs(git_repo, lambda: put(git_repo, ".git/info/exclude", "*.log\n")) == ["settings"]
+
+
+def test_a_grafts_file_changes_the_git_state(git_repo):
+    assert _differs(git_repo, lambda: put(git_repo, ".git/info/grafts", "")) == ["settings"]
+
+
+def test_a_new_hook_changes_the_git_state(git_repo):
+    assert _differs(git_repo, lambda: put(git_repo, ".git/hooks/pre-commit", "#!/bin/sh\n")) == ["settings"]
+
+
+def test_gaining_or_losing_a_repository_changes_the_git_state(tmp_path):
+    none = changes.look_at_git(tmp_path).entries
+    git(tmp_path, "init", "-q")
+    assert changes.git_differing(none, changes.look_at_git(tmp_path, none).entries) == ["where"]  # gained
+    with_git = changes.look_at_git(tmp_path).entries
+    assert changes.git_differing(with_git, none) == ["where"]                                     # lost
+
+
+def test_an_unborn_branch_is_a_state_not_an_error(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    found = changes.look_at_git(tmp_path)
+    assert found.git and found.complete and set(found.entries) == LABELS
+
+
+def _calls(monkeypatch):
+    seen, real = [], gitops.run
+
+    def run(root, *args):
+        seen.append(args)
+        return real(root, *args)
+
+    monkeypatch.setattr(gitops, "run", run)
+    return seen
+
+
+def test_gits_own_files_are_compared_before_any_command_that_reads_the_index(git_repo, monkeypatch):
+    before = changes.look_at_git(git_repo).entries
+    git(git_repo, "config", "core.quotepath", "false")
+    seen = _calls(monkeypatch)
+    found = changes.look_at_git(git_repo, before)
+    assert changes.git_differing(before, found.entries) == ["settings"]
+    assert [args[0] for args in seen if args[0] != "rev-parse"] == []  # no ls-files, and no status
+    assert set(found.entries) == {"where", "settings"}                # it stopped there
+
+
+def test_where_git_is_is_compared_before_any_file_under_it_is_opened(tmp_path, monkeypatch):
+    before = changes.look_at_git(tmp_path).entries  # no git yet
+    git(tmp_path, "init", "-q")
+    opened = []
+    monkeypatch.setattr(changes, "_own_file", lambda *a, **k: opened.append(a) or "x")
+    found = changes.look_at_git(tmp_path, before)
+    assert changes.git_differing(before, found.entries) == ["where"] and opened == []
+    assert set(found.entries) == {"where"}
+
+
+def test_a_git_folder_outside_the_project_is_hashed_without_following_a_link(git_repo, tmp_path_factory):
+    tree = tmp_path_factory.mktemp("wt") / "tree"
+    git(git_repo, "worktree", "add", "-q", str(tree), "-b", "side")
+    found = changes.look_at_git(tree)
+    assert found.git and found.complete and set(found.entries) == LABELS
+    assert changes.git_differing(found.entries, changes.look_at_git(tree).entries) == []
+    put(git_repo, ".git/hooks/pre-commit", "#!/bin/sh\n")  # the shared folder, outside the worktree
+    assert changes.git_differing(found.entries, changes.look_at_git(tree).entries) == ["settings"]
+    assert str(git_repo) not in json.dumps(changes.look_at_git(tree).as_record())
+
+
+def test_a_link_in_gits_own_files_makes_the_look_incomplete(git_repo, tmp_path_factory):
+    outside = put(tmp_path_factory.mktemp("outside"), "exclude", MARKER)
+    (git_repo / ".git" / "info" / "exclude").unlink()
+    (git_repo / ".git" / "info" / "exclude").symlink_to(outside)
+    found = changes.look_at_git(git_repo)
+    assert not found.complete and found.problem == "git-link"
+
+
+def test_the_hooks_folder_cap_makes_the_look_incomplete(git_repo, monkeypatch):
+    monkeypatch.setattr(changes, "GIT_MAX_ENTRIES", 3)
+    found = changes.look_at_git(git_repo)  # a new repository's sample hooks are more than three
+    assert not found.complete and found.problem == "git-size"
+
+
+def test_a_git_error_in_the_state_look_is_noted_without_gits_text(git_repo, monkeypatch):
+    real = gitops.run
+
+    def run(root, *args):
+        if args[0] == "ls-files":
+            raise GitError("fatal: %s" % MARKER)
+        return real(root, *args)
+
+    monkeypatch.setattr(gitops, "run", run)
+    found = changes.look_at_git(git_repo)
+    assert found.problem == "git-error" and MARKER not in json.dumps(found.as_record())
+
+
+def test_git_differing_reports_labels_in_one_fixed_order():
+    before = dict.fromkeys(LABELS, "a")
+    assert changes.git_differing(before, dict.fromkeys(LABELS, "b")) == [
+        "where", "settings", "index-flags", "head", "refs", "staging"]
+    assert changes.git_kinds(["staging", "index-flags", "refs", "head"]) == [
+        "git's own settings", "commits and branches", "staging"]
+    assert changes.acceptable(["head", "refs", "staging"]) and not changes.acceptable(["staging", "index-flags"])
+    assert not changes.acceptable(["where"]) and not changes.acceptable(["settings"])
+
+
+# --- risky kinds of change ---
+
+@pytest.mark.parametrize("path, kind", [
+    (".claude/settings.json", "agent-settings"), ("CLAUDE.md", "agent-settings"), (".mcp.json", "agent-settings"),
+    (".github/workflows/ci.yml", "ci"), (".gitlab-ci.yml", "ci"), (".circleci/config.yml", "ci"),
+    ("Jenkinsfile", "ci"),
+    (".husky/pre-commit", "hooks"), (".pre-commit-config.yaml", "hooks"), ("lefthook.yml", "hooks"),
+    (".gitattributes", "git-files"), ("sub/.gitignore", "git-files"), (".gitmodules", "git-files"),
+    ("package.json", "manifests"), ("requirements-dev.txt", "manifests"), ("pyproject.toml", "manifests"),
+    ("Cargo.lock", "manifests"), ("thing.gemspec", "manifests"), ("go.mod", "manifests"),
+])
+def test_each_kind_of_risky_change_is_named(path, kind):
+    assert changes.categorise([path]) == {kind: 1}
+    assert changes.categorise([path.upper()]) == {kind: 1}  # a file system may not tell the spellings apart
+
+
+def test_a_manifest_is_named_wherever_it_is_in_the_tree():
+    assert changes.categorise(["services/api/package.json", "tools/x/pyproject.toml"]) == {"manifests": 2}
+    assert changes.categorise(["docs/.github/workflows/x.yml", "src/CLAUDE.md"]) == {}  # top of the project only
+
+
+def test_a_path_in_no_category_is_not_counted():
+    assert changes.categorise(["src/app.py", "README.md", "docs/package.json.md"]) == {}
+    assert [kind for kind, _, _ in changes.CATEGORIES] == ["agent-settings", "ci", "hooks", "git-files", "manifests"]
+    assert changes.risky_said({"manifests": 2, "ci": 1}) == "CI files (1); dependency files (2)"

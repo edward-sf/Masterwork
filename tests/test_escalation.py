@@ -340,7 +340,7 @@ def test_a_disagreement_over_the_plan_naming_the_security_engineer_is_dangerous(
 @pytest.mark.parametrize("ref", ["package:spec.md", "package:spec.md#scope", "package:decision-log.md",
                                  "package:adrs/01-a-decision.md", "package:package.md",
                                  "package:canon/SECURITY.md", "package:workshop-facilitator/notes.md",
-                                 "package:factory/store/build.md", "package:production-plan.mdx",
+                                 "package:factory/store/card.md", "package:production-plan.mdx",
                                  "package:production-planner"])
 def test_spec_decision_log_and_adrs_still_have_no_owner(feature_pkg, ref):
     with pytest.raises(GuardError, match="no Role owns it"):
@@ -417,10 +417,13 @@ def test_the_stage_pattern_owns_only_a_task_id_part(with_stage_roles, path):
     assert escalation._package_owner(with_stage_roles, refs.Ref("package", path)) is None, path
 
 
-def test_the_shipped_roster_owns_no_stage_file_yet(roster):
-    for stage in ("build", "test", "review"):
-        assert escalation._package_owner(roster, refs.Ref("package", "factory/store/%s.md" % stage)) is None
-    assert not [item for entry in roster.values() for item in entry["artifacts"] if "*" in item]
+def test_the_shipped_roster_owns_each_standard_stage_file(roster):
+    for rid, stage in STAGE_ROLES.items():
+        assert escalation._package_owner(roster, refs.Ref("package", "factory/store/%s.md" % stage)) == rid
+        assert escalation.stage_owner(stage, roster) == rid
+    assert escalation.stage_owner("package-review", roster) is None
+    assert sorted(item for entry in roster.values() for item in entry["artifacts"] if "*" in item) == [
+        "package:factory/*/build.md", "package:factory/*/review.md", "package:factory/*/test.md"]
 
 
 def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feature_pkg, with_stage_roles):
@@ -433,11 +436,3 @@ def test_the_refusal_names_stage_files_in_one_phrase_and_never_shows_a_star(feat
         "directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, code-reviewer, "
         "engineer, ")
     assert "*" not in said
-
-
-def test_the_refusal_is_unchanged_while_no_stage_role_ships(feature_pkg):
-    with pytest.raises(GuardError) as exc:
-        escalation.open(feature_pkg, "export-csv", ["technical-architect"], ["package:spec.md"], "q", [])
-    assert str(exc.value).startswith(
-        "package:spec.md cannot be settled, because no Role owns it: name package:production-plan.md, or a path "
-        "under a Role directory, package:<role-id>/<path>, where <role-id> is one of accessibility-specialist, ")

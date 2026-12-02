@@ -20,6 +20,36 @@
       ],
       "tier": "balanced"
     },
+    "code-reviewer": {
+      "artifacts": [
+        "package:factory/*/review.md",
+        "package:code-reviewer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Code Review"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Code Reviewer",
+      "reads": [],
+      "tier": "deep"
+    },
+    "engineer": {
+      "artifacts": [
+        "package:factory/*/build.md",
+        "package:engineer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Software Engineering"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Engineer",
+      "reads": [],
+      "tier": "balanced"
+    },
     "experience-designer": {
       "artifacts": [
         "canon:EXPERIENCE.md",
@@ -131,6 +161,21 @@
         "package:spec.md"
       ],
       "tier": "deep"
+    },
+    "test-engineer": {
+      "artifacts": [
+        "package:factory/*/test.md",
+        "package:test-engineer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Software Testing"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Test Engineer",
+      "reads": [],
+      "tier": "balanced"
     },
     "visual-designer": {
       "artifacts": [

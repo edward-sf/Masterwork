@@ -24,4 +24,4 @@ Then:
 6. If the human asks, in their own words, for Masterwork to build the work or for a plan, follow the guide's "The production plan" section. Never raise it yourself.
 7. When the spec is ready, present it and ask "Is this spec right?", or, if there is a plan, "Are this spec and this plan right?" Run `mw package advance '<name>' approved` only after the human says, in this conversation, that it is.
 
-State where a package stands only from what `mw package status '<name>'` prints. Never read or edit `package.md` directly. Without a plan, Masterwork does not build: once the spec is agreed, the human builds with their own tools and tells you when it's done. With a plan, say what the guide says: it waits for a build step that this version does not have.
+State where a package stands only from what `mw package status '<name>'` prints. Never read or edit `package.md` directly. Without a plan, Masterwork does not build: once the spec is agreed, the human builds with their own tools and tells you when it's done. With a plan, say what the guide says: `/masterwork:build-package` builds it task by task, and the steps that close it off are not in this version yet.

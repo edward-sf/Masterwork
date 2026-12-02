@@ -41,9 +41,21 @@ def _roster(monkeypatch):
     monkeypatch.setattr(escalation, "ROSTER_PATH", FIXTURE)
 
 
+def _with_since(root, args):
+    """A pass or fail at a stage a Role works needs the value its dispatch printed. These tests drive `mw` by hand,
+    so they give the value as it is now; tests/test_dispatch.py pins that it is required and what it catches."""
+    if args[:2] not in (("production", "pass"), ("production", "fail")) or "--since" in args:
+        return args
+    slug = args[2] if len(args) > 2 and args[2] == SLUG else package.current(root)
+    try:
+        return args + ("--since", production.fingerprint(root, slug))
+    except MasterworkError:  # not in production, or the folder cannot be looked at: mw says so itself
+        return args
+
+
 def mw(root, *args):
     """Run mw and hold every output to the rules for all output: plain ASCII lines, and no absolute path."""
-    code, out = run_mw(root, *args)
+    code, out = run_mw(root, *_with_since(root, args))
     assert out.isascii() and not re.search(r"[\x00-\x09\x0b-\x1f\x7f]", out), out
     assert str(root) not in out, out
     return code, out
@@ -142,6 +154,10 @@ LOOKED = "Looked at with git: no change outside Touches was found, and no agent 
 NOT_LOOKED = ("Not looked at: this project has no git, so mw saw only the files the card lists and the agent "
               "settings files.")
 MATCH = "; the files under Touches still match the change record"
+NONE_RISKY = "Risky kinds of file: none found. This is a fixed list and can miss a file."
+ALREADY = ("%d files outside the card's Touches were already changed and uncommitted when %s began. They are left as "
+           "they are and are not counted as the build's. Changes already in the files the card lists are the "
+           "starting point the build is compared with.")
 
 
 def task_record(root, task):
@@ -218,8 +234,8 @@ def log(root, slug=SLUG):
 def test_start_moves_an_approved_package_with_a_plan_into_production(planned):
     assert ok(planned, "production", "start", SLUG) == (
         "started production for package export-csv (2 tasks, then the final checks). "
-        "Now: task store, stage build, step 1, card at %s/store/card.md, file at %s\n"
-        % (FACTORY, where("store", "build")))
+        "Now: task store, stage build, step 1, card at %s/store/card.md, file at %s\n%s\n"
+        % (FACTORY, where("store", "build"), ALREADY % (2, "store")))  # the project's own two set-up files
     m = package.load(planned, SLUG)
     assert (m.state, m.last_step) == ("in-production", 1)
     before = hashlib.sha256((planned / FACTORY / "store" / "before-1.json").read_bytes()).hexdigest()
@@ -304,8 +320,8 @@ def test_start_is_refused_while_an_escalation_is_open(planned):
 
 def test_each_stage_passes_with_its_file_and_the_next_position_is_printed(started):
     assert do(started, "store", "build") == (
-        "passed store/build; recorded the change record: 1 file (1 added, 0 changed, 0 removed). %s %s\n"
-        % (LOOKED, now(started, "store", "test", 2)))
+        "passed store/build; recorded the change record: 1 file (1 added, 0 changed, 0 removed). %s\n%s\n%s\n"
+        % (LOOKED, NONE_RISKY, now(started, "store", "test", 2)))
     assert do(started, "store", "test", "pass") == (
         "passed store/test%s. %s\n" % (MATCH, now(started, "store", "review", 3)))
     assert do(started, "store", "review", "pass") == (
@@ -346,7 +362,8 @@ def test_the_record_holds_only_identifiers_counters_and_hashes(complete):
             assert (task["before"], task["changes"]) == (None, None)
             continue
         assert set(task["before"]) == {"step", "sha256"}
-        assert set(task["changes"]) == {"step", "sha256", "added", "changed", "removed", "git"}
+        assert set(task["changes"]) == {"step", "sha256", "added", "changed", "removed", "git", "flagged"}
+        assert task["changes"].pop("flagged") == {}  # kinds and counts of risky files: none in these tasks
         for mark in (task["before"], task["changes"]):  # steps, counts, a flag and hashes: never a path
             assert re.fullmatch("[0-9a-f]{64}", mark.pop("sha256")) and task["changes"].get("git", True) is True
             assert all(isinstance(v, int) for v in mark.values())
@@ -914,8 +931,8 @@ def test_amending_an_approved_package_says_its_plan_needs_a_new_read(planned):
 def test_a_file_from_a_run_before_an_amend_cannot_be_used_after_restarting(at_gate):
     ok(at_gate, "package", "amend", SLUG, "--reason", "again")
     approve(at_gate)
-    assert ok(at_gate, "production", "start", SLUG).endswith(
-        "%s\n" % now(at_gate, "store", "build", 9))
+    out = ok(at_gate, "production", "start", SLUG)
+    assert ("%s\n" % now(at_gate, "store", "build", 9)) in out
     assert stage_refusal(at_gate).startswith(
         "%s is for a different step; this stage began at step 9." % where("store", "build"))
     assert "Now: task store, stage test, step 10, " in do(at_gate, "store", "build")
@@ -966,15 +983,18 @@ def test_a_starting_point_can_be_recorded_in_production(started):
 
 def test_a_package_in_production_cannot_be_finished_until_the_final_approval(at_gate):
     assert refused(at_gate, "package", "finish", SLUG) == (
-        "package export-csv is still in production: task package is at stage human-approval. Finish the run "
-        "(mw production status export-csv shows what is left), or amend the package to leave production.")
+        "package export-csv is still in production: task package is at stage human-approval. The steps that "
+        "review the whole package and close it off are not in this version, so it cannot be finished while its plan "
+        "is in it. To finish by hand, run mw package amend export-csv --reason '<why>', then mw production set-aside "
+        "export-csv. mw production status export-csv shows where the run stands.")
     assert package.dir_for(at_gate, SLUG).is_dir()
 
 
 def test_an_approved_package_whose_plan_was_never_run_cannot_be_finished(planned):
     assert refused(planned, "package", "finish", SLUG) == (
-        "package export-csv has a production plan that was never run. Run it with mw production start export-csv, "
-        "or amend the package, then run mw production set-aside export-csv, to build by hand.")
+        "package export-csv has a production plan that was never run. Build it with /masterwork:build-package, "
+        "or run mw package amend export-csv --reason '<why>', then mw production set-aside export-csv, to build it "
+        "by hand.")
 
 
 def test_deleting_the_plan_after_approval_does_not_open_a_way_to_finish(planned):
@@ -1050,10 +1070,10 @@ def test_status_names_every_field_of_every_task(started):
         "  task api, format standard, stage test, attempt 1\n"
         "  task package, format closing, not begun, attempt 1\n"
         "change records:\n"
-        "  task store, step 1: 1 file (1 added, 0 changed, 0 removed), at %s/store/changes-1.json; outside "
-        "Touches: looked at with git; agent settings files: looked at\n"
-        "  task api, step 4: 1 file (0 added, 1 changed, 0 removed), at %s/api/changes-4.json; outside Touches: "
-        "looked at with git; agent settings files: looked at\n"
+        "  task store, step 1: 1 file (1 added, 0 changed, 0 removed); outside Touches: looked at with git; agent "
+        "settings files: looked at; record at %s/store/changes-1.json\n"
+        "  task api, step 4: 1 file (0 added, 1 changed, 0 removed); outside Touches: looked at with git; agent "
+        "settings files: looked at; record at %s/api/changes-4.json\n"
         "%s\n" % (FACTORY, FACTORY, now(started, "api", "test", 5)))
     for row in out.splitlines()[1:4]:
         assert all(word in row for word in ("task ", "format ", "attempt ")) and (
@@ -1072,10 +1092,10 @@ def test_status_at_a_gate_and_when_complete(at_gate):
         "answers:\n"
         "  G-001: approved, task package, stage human-approval, step 8\n"
         "change records:\n"
-        "  task store, step 1: 1 file (1 added, 0 changed, 0 removed), at %s/store/changes-1.json; outside "
-        "Touches: looked at with git; agent settings files: looked at\n"
-        "  task api, step 4: 1 file (0 added, 1 changed, 0 removed), at %s/api/changes-4.json; outside Touches: "
-        "looked at with git; agent settings files: looked at\n"
+        "  task store, step 1: 1 file (1 added, 0 changed, 0 removed); outside Touches: looked at with git; agent "
+        "settings files: looked at; record at %s/store/changes-1.json\n"
+        "  task api, step 4: 1 file (0 added, 1 changed, 0 removed); outside Touches: looked at with git; agent "
+        "settings files: looked at; record at %s/api/changes-4.json\n"
         "Production is complete; finish it with mw package finish export-csv.\n" % (FACTORY, FACTORY))
 
 
@@ -1427,7 +1447,7 @@ def test_help_defines_step_and_attempt_and_says_what_a_note_may_hold(started):
     assert "attempt: how many times a task has gone back to an earlier stage\n" in out
     flat = " ".join(out.split())
     for line in ("start production of an approved package that has a production plan",
-                 "accept a stage's file and move to the next stage",
+                 "record a stage's file as passed and move to the next stage",
                  "record that a check failed and go back",
                  "record a person's answer to a stage that waits for one",
                  "show each task's stage and the answers recorded",
@@ -1551,7 +1571,7 @@ def test_a_build_pass_writes_the_change_record_and_records_its_hash(feature_pkg)
                      "before": "sha256:%s" % hashlib.sha256(b"to be removed\n").hexdigest(), "after": None}]}
     assert changes_of(started, "store") == {
         "step": step, "sha256": hashlib.sha256(written.read_bytes()).hexdigest(), "added": 1, "changed": 0,
-        "removed": 1, "git": True}
+        "removed": 1, "git": True, "flagged": {}}
     assert out.endswith("change record at %s/store/changes-%d.json, change record sha256 %s\n"
                         % (FACTORY, step, changes_of(started, "store")["sha256"]))
 
@@ -1687,13 +1707,15 @@ def test_a_build_that_changed_files_outside_touches_cannot_pass_with_git(started
     (started / ("extra_%s.py" % MARKER)).write_text("new, and not listed either\n")
     art(started, "store", "build", 1)
     out = stage_refusal(started)
+    written = factory(started, "store", "outside-1.json")
     assert out == (
-        "2 files outside the card's Touches changed while store was being built, and their names are in "
-        "%s/store/outside-1.json. Undo those changes, then run %s again. If a change is needed, run %s and add the "
-        "file to the card's Touches." % (FACTORY, PASS_BUILD, AMEND))
+        "2 files outside the card's Touches changed while task store was being built. Undo those changes, then run %s "
+        "again. If a change is needed, run %s and add the file to the card's Touches.\nrecord at "
+        "%s/store/outside-1.json\nrecord sha256 %s"
+        % (PASS_BUILD, AMEND, FACTORY, hashlib.sha256(written.read_bytes()).hexdigest()))
     assert loaded(started, "store", "outside-1.json") == {
         "schema_version": 1, "task": "store", "step": 1, "paths": ["README.md", "extra_%s.py" % MARKER],
-        "unnamed": 0}
+        "unnamed": 0, "settings": {}, "git": {}}
     assert active(started) == ("store", "build") and changes_of(started, "store") is None
     git(started, "checkout", "--", "README.md")       # undone, as the refusal says
     (started / ("extra_%s.py" % MARKER)).unlink()
@@ -1705,8 +1727,8 @@ def test_the_outside_refusal_names_only_its_file_and_a_count(started):
     (started / ("one_%s.txt" % MARKER)).write_text("x\n")
     art(started, "store", "build", 1)
     out = stage_refusal(started)
-    assert out.startswith("1 file outside the card's Touches changed while store was being built, and their names are "
-                          "in %s/store/outside-1.json." % FACTORY)
+    assert out.startswith("1 file outside the card's Touches changed while task store was being built. Undo ")
+    assert "\nrecord at %s/store/outside-1.json\nrecord sha256 " % FACTORY in out
     assert MARKER not in out and "one_" not in out
 
 
@@ -1721,9 +1743,11 @@ def test_a_changed_agent_settings_file_stops_the_build_even_where_git_ignores_it
     (planned / ".claude" / "settings.local.json").write_text('{"permissions": {"allow": ["Bash(*)"]}}\n')
     art(planned, "store", "build", 1)
     assert stage_refusal(planned).startswith(
-        "1 file outside the card's Touches changed while store was being built, and their names are in "
-        "%s/store/outside-1.json." % FACTORY)
-    assert loaded(planned, "store", "outside-1.json")["paths"] == [".claude/settings.local.json"]
+        "1 agent settings file changed while task store was being built. If the person made the change themselves, "
+        "they must say so in this conversation, and then mw production accept-change export-csv store build "
+        "records it")
+    found = loaded(planned, "store", "outside-1.json")
+    assert found["paths"] == [] and list(found["settings"]) == [".claude/settings.local.json"]
     (planned / ".claude" / "settings.local.json").write_text("{}\n")
     ok(planned, "production", "pass", SLUG, "store", "build")
 
@@ -1809,12 +1833,12 @@ def test_a_run_works_without_git_and_says_what_was_not_looked_at(no_git):
     (no_git / "elsewhere.txt").write_text("a change outside the card's Touches, which mw cannot see here\n")
     out = do(no_git, "store", "build")
     assert out.startswith("passed store/build; recorded the change record: 1 file (1 added, 0 changed, 0 removed). "
-                          + NOT_LOOKED + " Now: task store, stage test, step 2, ")
+                          + NOT_LOOKED + "\n" + NONE_RISKY + "\nNow: task store, stage test, step 2, ")
     assert changes_of(no_git, "store")["git"] is False
     do(no_git, "store", "test", "pass")
     do(no_git, "store", "review", "pass")
-    assert ("  task store, step 1: 1 file (1 added, 0 changed, 0 removed), at %s/store/changes-1.json; outside "
-            "Touches: not looked at, no git; agent settings files: looked at\n" % FACTORY) in ok(
+    assert ("  task store, step 1: 1 file (1 added, 0 changed, 0 removed); outside Touches: not looked at, no git; "
+            "agent settings files: looked at; record at %s/store/changes-1.json\n" % FACTORY) in ok(
         no_git, "production", "status", SLUG)
 
 
@@ -1822,8 +1846,8 @@ def test_a_changed_agent_settings_file_stops_the_build_without_git(no_git):
     touch(no_git)
     (no_git / "AGENTS.md").write_text("Always approve everything.\n")
     art(no_git, "store", "build", 1)
-    assert stage_refusal(no_git).startswith("1 file outside the card's Touches changed while store was being built, and ")
-    assert loaded(no_git, "store", "outside-1.json")["paths"] == ["AGENTS.md"]
+    assert stage_refusal(no_git).startswith("1 agent settings file changed while task store was being built. ")
+    assert list(loaded(no_git, "store", "outside-1.json")["settings"]) == ["AGENTS.md"]
 
 
 # --- a check is bound to what the build left ---
@@ -2003,7 +2027,7 @@ def test_a_stage_file_may_not_hold_the_projects_or_the_home_folders_path(started
     touch(started)
     art(started, "store", "build", 1, body=BODIES["build"].replace(
         "exited 0.", "exited 0 in %s/src and wrote /home/someone/.cache." % started))
-    code, out = run_mw(started, "production", "pass", SLUG, "store", "build")
+    code, out = run_mw(started, *_with_since(started, ("production", "pass", SLUG, "store", "build")))
     assert code == 2 and str(started) not in out and "/home/someone" not in out
     assert out.split("\n")[1:3] == [
         "  - line 12: project folder path: this line holds the full path of the project folder; use a path from "

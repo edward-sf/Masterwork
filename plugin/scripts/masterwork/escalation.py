@@ -104,6 +104,16 @@ def stage_of_pattern(path: str) -> Optional[str]:
     return None
 
 
+def stage_owner(stage_id: str, roster: Optional[dict] = None) -> Optional[str]:
+    """The Role that works a stage: the one whose roster `artifacts` hold factory/*/<stage>.md. None when no
+    Role in the plugin does, as for a stage of the closing sequence.
+
+    Read from the plugin's own roster only. Nothing in a project can name a Role for a stage.
+    """
+    roster = load_roster() if roster is None else roster
+    return next((rid for path, rid in _owned(roster) if stage_of_pattern(path) == stage_id), None)
+
+
 def _package_owner(roster: dict, ref: refs.Ref) -> Optional[str]:
     """The Role whose roster `artifacts` list this package path exactly, or a folder that holds it, or the
     stage file of one task (factory/<task>/<stage>.md) for the Role of that stage; else None.

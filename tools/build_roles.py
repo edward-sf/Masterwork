@@ -34,10 +34,10 @@ SHELL_HALF = "factory"  # a Workshop Role has no shell
 STAGE_FILE = re.compile(r"^package:factory/\*/[a-z0-9][a-z0-9-]{0,48}\.md$")  # the one form a * may take
 
 # Roles that are written, validated and tested here, and not shipped: the build writes no agent file and no
-# roster entry for them. Claude Code gives a plugin no way to keep an agent out of its automatic choice of
-# helper, so the three Roles that build a task stay out of the plugin until a build command exists to direct
-# them. Releasing them is one change: empty this set, rebuild, and bring the tests that pin it up to date.
-HELD = frozenset({"engineer", "test-engineer", "code-reviewer"})
+# roster entry for them. A Role is held while nothing in the plugin directs it, since Claude Code gives a plugin
+# no way to keep an agent out of its automatic choice of helper. None is held now: the three Roles that work a
+# stage shipped with /masterwork:build-package. Holding one again is one change: name it here and rebuild.
+HELD: frozenset = frozenset()
 
 
 class RoleError(MasterworkError):

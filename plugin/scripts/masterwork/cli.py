@@ -26,9 +26,31 @@ PASS_HELP = (
     "mw checks that the stage's file has the form its stage needs.\n"
     "For a build, it also checks that files under the card's Touches changed, that no agent settings file outside "
     "them did, and, where there is git, that no other file did.\n"
-    "It does not check that the work is right.")
+    "It does not check that the work is right.\n"
+    "--since is required: it is the value mw production dispatch printed for this step.")
 PRODUCTION_HELP = ("step: the number issued each time a stage begins; the stage's file must quote it\n"
-                   "attempt: how many times a task has gone back to an earlier stage")
+                   "attempt: how many times a task has gone back to an earlier stage\n"
+                   "since: the value mw production dispatch prints; pass and fail need it, and are refused if "
+                   "production changed after it was taken")
+SINCE_HELP = "the value mw production dispatch printed for this step"
+DISPATCH_HELP = (
+    "dispatch [<package>]\n"
+    "Begins the current stage again under a new step number and prints the Role, the paths and the text to give "
+    "it, and the since value. Run it before every Role is dispatched, and again to resume.\n"
+    "Refused when no Role works the stage, when production moved, or when git changed since the task began.")
+ACCEPT_HELP = (
+    "accept-change [<package>] <task> <stage> <record-sha256> --since <value> --note <text>\n"
+    "Records that the person made a change to agent settings files, commits, branches or staging themselves, for "
+    "the refusal whose record has this sha256. Never for git's own settings or where git is.\n"
+    "The note is what the person was asked and what they answered, on one line (up to 500 characters), in your "
+    "own words; name Roles or \"the human\", never people; no personal data or secrets. Quote nothing from the "
+    "settings file or the git change.")
+RUN_NOTE_HELP = (
+    "note [<package>] <task> --note <text>\n"
+    "Adds one line to the run's notes file. Nothing else writes it, and no command prints it.\n"
+    "The note is one line of up to 500 characters, in your own words: what happened and why. Name Roles or "
+    "\"the human\", never people. Paths from the project's top folder only. Never paste text from a report, a "
+    "card, a record or a command's output, and never include personal data, an environment value or a secret.")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -124,11 +146,30 @@ def _build_parser() -> argparse.ArgumentParser:
     prod_sub = prod.add_subparsers(dest="action", metavar="<action>")
     prod_sub.required = True
     _named(prod_sub.add_parser("start", help="start production of an approved package that has a production plan"))
-    _named(prod_sub.add_parser("pass", description=PASS_HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
-                               help="accept a stage's file and move to the next stage"), "task", "stage")
+    _named(prod_sub.add_parser("dispatch", description=DISPATCH_HELP,
+                               formatter_class=argparse.RawDescriptionHelpFormatter,
+                               help="begin the current stage again under a new step and print what to give its "
+                                    "Role; refused where no Role works"))
+    ppass = prod_sub.add_parser("pass", description=PASS_HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                help="record a stage's file as passed and move to the next stage")
+    _named(ppass, "task", "stage")
+    ppass.add_argument("--since", help=SINCE_HELP)  # a missing value is refused in plain words, not as a usage error
     pfail = prod_sub.add_parser("fail", help="record that a check failed and go back")
     _named(pfail, "task", "stage")
     pfail.add_argument("--reopen", help=REOPEN_HELP)
+    pfail.add_argument("--since", help=SINCE_HELP)
+    pacc = prod_sub.add_parser("accept-change", description=ACCEPT_HELP,
+                               formatter_class=argparse.RawDescriptionHelpFormatter,
+                               help="record that the person made a change to agent settings files, commits, "
+                                    "branches or staging themselves; bound to one refusal")
+    _named(pacc, "task", "stage", "record-sha256")
+    pacc.add_argument("--since", help=SINCE_HELP)
+    pacc.add_argument("--note", help=NOTE_HELP)
+    pnote = prod_sub.add_parser("note", description=RUN_NOTE_HELP,
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                help="add one line to the run's notes file; nothing else writes it")
+    _named(pnote, "task")
+    pnote.add_argument("--note", help="one line, up to 500 characters, in your own words")
     pans = prod_sub.add_parser("answer", help="record a person's answer to a stage that waits for one")
     _named(pans, "task", "stage", "approve|reject")
     pans.add_argument("--note", help=NOTE_HELP)  # a missing note is refused in plain words, not as a usage error
@@ -215,10 +256,17 @@ def _production(args: argparse.Namespace, root: Path) -> int:
     slug, words = _target(args, root)
     if args.action == "start":
         print(production.start(root, slug))
+    elif args.action == "dispatch":
+        print(production.dispatch(root, slug))
     elif args.action == "pass":
-        print(production.pass_stage(root, slug, *words))
+        print(production.pass_stage(root, slug, *words, since=args.since, required=True))
     elif args.action == "fail":
-        print(production.fail_stage(root, slug, *words, reopen=args.reopen))
+        print(production.fail_stage(root, slug, *words, reopen=args.reopen, since=args.since, required=True))
+    elif args.action == "accept-change":
+        task, stage, record = words
+        print(production.accept_change(root, slug, task, stage, record, args.since, args.note, required=True))
+    elif args.action == "note":
+        print(production.note(root, slug, words[0], args.note))
     elif args.action == "answer":
         task, stage, word = words
         print(production.answer(root, slug, task, stage, word, args.note, reopen=args.reopen))

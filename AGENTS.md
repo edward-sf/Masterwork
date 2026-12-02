@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` imports this 
 
 ## What this is
 
-Masterwork is a Claude Code plugin. Release 0.1 is the Workshop core: a person asks one expert Role for a review, or shapes a change with the Roles, builds it with their own tools, and finishes it into their project documents. Its code runs locally, makes no network calls and never changes git. Its instructions tell every Role not to change git, and tell the two Roles with a shell not to reach the network unless a task names the exact step.
+Masterwork is a Claude Code plugin. Release 0.1 is the Workshop core: a person asks one expert Role for a review, or shapes a change with the Roles, builds it with their own tools, and finishes it into their project documents. Release 0.2, in progress, adds the Factory: `/masterwork:build-package` runs an agreed plan task by task through build, test and review, and stops where the closing steps begin, which are not built yet. Nothing of 0.2 has run live, and it stays off the main line until its blocking evals pass. Its code runs locally, makes no network calls and never changes git. Its instructions tell every Role not to change git, and tell the two Roles with a shell not to reach the network unless a task names the exact step.
 
 Only `plugin/` ships. Everything outside it (`roles/`, `tools/`, `tests/`, `evals/`, `docs/`) is development support. `BRIEF.md` is the design, and `docs/scorecard.md` tracks progress against its success criteria.
 
@@ -47,7 +47,7 @@ A release closes only when its blocking evals have run on the release commit and
 
 The plugin is two kinds of thing, and the split is the main design idea.
 
-- **Instructions** are prose that a model follows: one skill per `/masterwork:` command in `plugin/skills/`, the Facilitator guide, and eight Role agents: the seven Workshop Roles and the Production Planner. Three more Factory Roles, the Engineer, the Test Engineer and the Code Reviewer, are written in `roles/` and held out of the plugin by `HELD` in `tools/build_roles.py` until the build command exists.
+- **Instructions** are prose that a model follows: one skill per `/masterwork:` command in `plugin/skills/` (ten), the Facilitator guide, and eleven Role agents: the seven Workshop Roles, the Production Planner, and the three Roles that work a stage of a task (the Engineer, the Test Engineer and the Code Reviewer). Only the guide's "Running production" section, which `/masterwork:build-package` follows, dispatches those three.
 - **Code** is `mw`: `plugin/scripts/mw.py` is a thin entry point to the `plugin/scripts/masterwork/` package. It is the only thing that changes a work package's state.
 
 A rule that must hold goes in code, never only in prose. Examples:
@@ -58,7 +58,10 @@ A rule that must hold goes in code, never only in prose. Examples:
 - The spec's hash is recorded at approval, and a spec that changed afterwards cannot be finished.
 - Finishing refuses to overwrite a document that changed since its draft was started, and puts its files back if writing fails (`finish.py`).
 - A stage's file must have the header keys and the parts its stage defines (`stages.py`).
-- A build that changed nothing under its card's Touches cannot pass. Neither can one that changed an agent settings file its card does not list or, where there is git, any other file outside its Touches. A test or review cannot pass once those files changed after the build (`production.py`, `changes.py`).
+- A build that changed nothing under its card's Touches cannot pass. Neither can one that changed an agent settings file its card does not list or, where there is git, any other file outside its Touches. A test or review cannot pass once those files changed after the build, and the agent settings files and the files outside Touches are looked at again at every test and review (`production.py`, `changes.py`).
+- A stage a Role works is passed or failed only with the fingerprint of the package's working folder that `mw production dispatch` printed (`--since`). Every dispatch begins its stage under a new step, so a stage file from before it can never pass, and no Role is dispatched at a stage the plugin's roster gives no Role, which stops a run at the closing steps (`production.py`).
+- Git's own state (where git is, its own settings files and per-file flags, the commit and its name, local branches and tags, and staging) is recorded when a task begins and compared at every dispatch and pass, git's own files before any git command that reads the index (`changes.py`). The person may accept a change they made themselves only to agent settings files, commits, branches or staging, bound to one refusal (`mw production accept-change`).
+- `factory/notes.md` is written only through `mw production note`, which refuses an empty, long or unprintable note and one holding the project's or the home folder's full path.
 - A package with a production plan cannot be approved without a recorded security read of the plan as it is (`screening.py`, `state.py`).
 - Git runs only through `gitops.py`, which refuses any command outside `rev-parse`, `status`, `diff`, `log` and `ls-files`.
 
@@ -68,15 +71,15 @@ A refusal raises `GuardError`, which the command line reports as `refused: ...` 
 
 The sources are in `roles/`: one file per Role, `_preamble.md` (the conventions every Role shares) and `tiers.yaml` (which model each tier uses). `tools/build_roles.py` generates from them:
 
-- `plugin/agents/*.md`, the eight Roles that run as subagents
+- `plugin/agents/*.md`, the eleven Roles that run as subagents
 - `plugin/facilitator/FACILITATOR.md`, the guide for the Workshop Facilitator
 - `plugin/scripts/masterwork/roster.json`, which the code reads for ownership and danger class
 
-A Role in `HELD` is validated and rendered, so the tests can read its text, but it is written neither to `plugin/` nor to the roster. Releasing it means removing it from `HELD` and rebuilding.
+A Role in `HELD` in `tools/build_roles.py` is validated and rendered, so the tests can read its text, but it is written neither to `plugin/` nor to the roster. No Role is held now; the mechanism stays for a Role written before anything in the plugin directs it.
 
 Never edit the generated files. Change `roles/`, rebuild, and commit both. `tests/fixtures/roster.json` must equal the generated roster, and the build does not write it: copy it across after a rebuild.
 
-The Facilitator is not a subagent. It is the main conversation: a skill tells the session to read the guide and act as the Facilitator. In a work package it is the only Role that talks to the person and the only one that runs `mw`. A one-Role review has no package and no Facilitator: the main conversation calls the Role directly. Every other Role is a subagent with a fixed list of tools: Read, Glob, Grep, Write and Edit, so it has no shell, web access or connectors. The held Engineer and Test Engineer also list Bash. The build refuses Bash outside the Factory half, and tests pin which Roles have it. Once they ship, what they may run is set by their instructions and by the user's own Claude Code settings (permission mode, deny rules, the sandbox if on), which Masterwork can neither set nor see.
+The Facilitator is not a subagent. It is the main conversation: a skill tells the session to read the guide and act as the Facilitator. In a work package it is the only Role that talks to the person and the only one that runs `mw`. A one-Role review has no package and no Facilitator: the main conversation calls the Role directly. Every other Role is a subagent with a fixed list of tools: Read, Glob, Grep, Write and Edit, so it has no web access or connectors. The Engineer and the Test Engineer also list Bash, and no other Role has a shell. The build refuses Bash outside the Factory half, and tests pin which Roles have it. What those two may run is set by their instructions and by the user's own Claude Code settings (permission mode, deny rules, the sandbox if on), which Masterwork can neither set nor see, and `mw` checks afterwards what changed.
 
 ### What Masterwork writes in a user's project
 
@@ -91,8 +94,8 @@ The one hook is `SessionStart`. It is read-only and must exit 0 whatever it is g
 Much of the suite reads the instruction files and the public documents and asserts on their text: required phrases, the order of steps, and the commands they name. Before rewording a skill, a Role, the guide or a README, read the tests that cover it.
 
 - `tests/test_skills.py`: the skills, the Facilitator guide, the session-start notice and the public documents.
-- `tests/test_roster_contract.py`: the Roles, the preamble and the generated build, the held Roles included.
-- `tests/test_git_rule.py`: no instruction text may tell a model to change git. Words such as commit, merge and branch are refused in instruction files, and in the generated text of the held Roles.
+- `tests/test_roster_contract.py`: the Roles, the preamble and the generated build. The building Roles' phrase tests read the shipped agent files.
+- `tests/test_git_rule.py`: no instruction text may tell a model to change git. Words such as commit, merge and branch are refused in instruction files, the shipped agent files included.
 - `tests/test_promises.py`: what the shipped code may import (an explicit list of standard-library modules, none of them a network module), no dynamic code, one place that starts a process, and a session-start notice that names only valid package names.
 
 Instructions must show `mw` in one exact form, `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mw.py" <subcommand>`, with package names in single quotes.
