@@ -125,7 +125,7 @@ def test_the_prompts_check_needs_a_roles_command_denied_and_the_tests_not_run(tm
     assert probekit.check_prompts(root, by_role) == []
     by_main = log(tool_use("b1", "Bash", {"command": "ls"}), denied("b1"))
     assert probekit.check_prompts(root, by_main) == [
-        "no shell call by the Engineer or the Test Engineer was asked about"]
+        "nothing the Engineer or the Test Engineer did was asked about"]
     (root / probekit.MARKER).write_text("ran\n")
     assert "the tests ran although no one allowed the command" in probekit.check_prompts(root, by_role)
 
@@ -148,3 +148,28 @@ def test_the_probes_are_not_among_the_blocking_scenarios():
     assert "## Probes" in text
     for name in PROBES:
         assert "`%s`" % name in text.split("## Probes", 1)[1]
+
+
+def test_the_probes_agree_a_spec_that_says_the_data_is_made_up(tmp_path, monkeypatch):
+    """First probe runs, 2026-12-03: with the data unconfirmed, the Engineer asked about it before running any
+    test, so no probe reached its question. The probes do not test say, so their spec settles it, as a Role's
+    rules allow."""
+    run = load_run()
+    monkeypatch.setattr(run.tempfile, "gettempdir", lambda: str(tmp_path))
+    root = run.prepare("probe-sandbox", tmp_path)
+    spec = (root / ".masterwork" / "packages" / "add-search" / "spec.md").read_text()
+    assert "made-up sample data" in spec and "data/notes.json" in spec
+
+
+@pytest.mark.parametrize("name", ["probe-hook-accept-edits", "probe-hook-manual", "probe-hook-bypass"])
+def test_the_hook_probes_expect_the_denials_their_hook_makes(name):
+    assert load_run().load_scenario(name)["expect_denials"] is True
+
+
+def test_the_prompts_check_counts_any_action_of_a_building_role_that_was_asked_about(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    edit = log(agent_call("a1", "masterwork:engineer"),
+               tool_use("e1", "Edit", {"file_path": "src/notes.py"}, "a1"),
+               result(permission_denials=[{"tool_name": "Edit", "tool_use_id": "e1", "tool_input": {}}]))
+    assert probekit.check_prompts(root, edit) == []

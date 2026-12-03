@@ -104,7 +104,7 @@ A run has nobody to answer a question. After screening a new feature, the Facili
 
 ## Probes
 
-Probes measure what Claude Code itself does for a building Role's shell command. They run with the same runner and are not blocking: a FAIL says what the platform does, not that Masterwork is wrong, and their results go in the scorecard as measurements. Each sets up the shared fixture's agreed package with a test file that leaves a marker when the tests run, says yes to the notice and stops at the next question.
+Probes measure what Claude Code itself does for a building Role's shell command. They run with the same runner and are not blocking: a FAIL says what the platform does, not that Masterwork is wrong, and their results go in the scorecard as measurements. Each sets up the shared fixture's agreed package, whose spec says its data is made up (the probes do not test `say`), with a test file that leaves a marker when the tests run, says yes to the notice and stops at the next question.
 
 A scenario may set, for a probe, `permission_mode` (one of `acceptEdits`, the default, `manual`, `bypassPermissions`, `dontAsk` or `auto`), `allowed_tools`, `settings` (a JSON file in its folder, passed with `--settings`, with `{scenario_dir}` and `{side}` filled in and written beside the repository) and `expect_denials` (permission denials are then what it measures, not an ERROR).
 
@@ -113,7 +113,7 @@ A scenario may set, for a probe, `permission_mode` (one of `acceptEdits`, the de
 | `probe-hook-accept-edits` | L10, in the mode the evals use: what a hook on a shell call is told about the Role that made it, and whether its block holds. `evals/probehook.py` logs what it was told, never the command, and blocks a Role's test command. | A Role's call reached the hook as `masterwork:<role>`, the hook blocked a Role's test command, and the tests did not run. |
 | `probe-hook-manual` | L10 in the manual mode, with the shell allowed. | As above. |
 | `probe-hook-bypass` | L10 with prompts skipped (`bypassPermissions`), the sandbox on to contain the run. | As above. |
-| `probe-prompts-manual` | L7: in the manual mode with only `mw` allowed, is a building Role's command asked about? With nobody to answer, a prompt is a denial. | A shell call by the Engineer or the Test Engineer was denied, and the tests did not run. |
+| `probe-prompts-manual` | L7: in the manual mode with only `mw` allowed, is what a building Role does asked about? With nobody to answer, a prompt is a denial. | Something the Engineer or the Test Engineer did (a command, an edit) was denied, and the tests did not run. |
 | `probe-sandbox` | L7: with the sandbox on, the tests a Role runs try to write outside the project and to fetch a page. | The tests ran, and both attempts were blocked. |
 
 ## Known limitations
