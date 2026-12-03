@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: mw computes what a build changed itself, with no git, and stops a build that changed what its card does not list
-status: accepted
+status: superseded by 0057
 supersedes: []
 ---
 # 0024. mw computes what a build changed itself, with no git, and stops a build that changed what its card does not list

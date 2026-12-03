@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: Each stage's file has a contract in code, keyed by stage
-status: accepted
+status: superseded by 0058
 supersedes: []
 ---
 # 0025. Each stage's file has a contract in code, keyed by stage

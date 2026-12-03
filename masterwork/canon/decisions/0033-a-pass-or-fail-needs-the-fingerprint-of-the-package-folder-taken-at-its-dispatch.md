@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: A pass or fail needs the fingerprint of the package folder taken at its dispatch
-status: accepted
+status: superseded by 0056
 supersedes: []
 ---
 # 0033. A pass or fail needs the fingerprint of the package folder taken at its dispatch

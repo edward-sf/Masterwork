@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: The whole change is recorded from the start of a run, and every final check, the approval and finishing compare against it
-status: accepted
+status: superseded by 0061
 supersedes: []
 ---
 # 0042. The whole change is recorded from the start of a run, and every final check, the approval and finishing compare against it
