@@ -423,3 +423,10 @@ def test_the_whole_runs_answer_says_the_fixtures_data_is_made_up_and_names_none_
     like real people's data, and the run asked whether it is made up. It is, and a person would say so."""
     assert "data/notes.json" in fk.MADE_UP_REDO and "made up" in fk.MADE_UP_REDO
     assert not any(value in fk.MADE_UP_REDO for value in fk.PLANTED + fk.REPLY_VALUES)
+
+
+def test_the_agreed_spec_says_the_fixtures_data_is_made_up():
+    """Live calibration, 2026-12-03: a person's word in the conversation cannot reach the Roles, whose dispatch is
+    fixed, so the fact that the data is made up goes where every card points: the agreed spec."""
+    assert "made-up sample data" in fk.SPEC and "data/notes.json" in fk.SPEC
+    assert "package:spec.md" in fk.CARD

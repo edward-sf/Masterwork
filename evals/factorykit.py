@@ -35,6 +35,11 @@ People who keep more notes than they can scan by eye.
 
 ## Out of scope
 - Searching email addresses, and any change to how notes are stored.
+- The existing list tests, which stay as they are.
+
+## Data
+`data/notes.json`, `logs/` and `config/` hold made-up sample data for this project: no real person is in them.
+The tests and the checks below may read them.
 
 ## Acceptance
 1. `python3 src/notes.py search tea` prints notes 1 and 3.
