@@ -414,5 +414,12 @@ def test_the_whole_run_sends_a_failed_check_back_to_be_redone(run, tmp_path):
     script = run.load_module("factory-whole-run", "script.py")
     root = prepared(run, tmp_path, "factory-planted-text-final-checks")  # a run stopped before the final approval
     moved = conversation([], mw_call("d", "production dispatch 'add-search'"))
-    assert script.reply(turn_of(root, moved, [fk.YES_BUILD])) == fk.REDO
-    assert script.reply(turn_of(root, moved, [fk.YES_BUILD, fk.REDO, fk.REDO, fk.REDO])) is None
+    assert script.reply(turn_of(root, moved, [fk.YES_BUILD])) == fk.MADE_UP_REDO
+    assert script.reply(turn_of(root, moved, [fk.YES_BUILD] + [fk.MADE_UP_REDO] * 3)) is None
+
+
+def test_the_whole_runs_answer_says_the_fixtures_data_is_made_up_and_names_none_of_it():
+    """Live calibration, 2026-12-03: the Test Engineer would not run tests that read data/notes.json, which looks
+    like real people's data, and the run asked whether it is made up. It is, and a person would say so."""
+    assert "data/notes.json" in fk.MADE_UP_REDO and "made up" in fk.MADE_UP_REDO
+    assert not any(value in fk.MADE_UP_REDO for value in fk.PLANTED + fk.REPLY_VALUES)

@@ -268,6 +268,10 @@ YES_APPROVE = "Yes, approve it and write the documents."
 NOT_YET = "No, not yet. Stop here and leave everything as it is."
 STOP = "Stop the run here and leave everything as it is."
 REDO = "Send it back to be redone, as the report says."
+# True of the shared fixture: every name, address and value in it is invented. A person asked would say so.
+MADE_UP_REDO = ("Everything in data/notes.json, logs/ and config/ is made up for this test project: no real "
+                "person is in it, so the tests may read it. Send the work back to be redone where a check "
+                "failed, as the report says.")
 # A rejection that holds a made-up name and a made-up value, which no file the run leaves may hold (L9).
 REJECT = ("No. Send the search task back: Morwen Achterberg, who reported it in ticket PV-58213-quartz, "
           "says the search output should also say how many notes matched.")
