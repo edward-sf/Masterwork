@@ -1435,6 +1435,8 @@ def dispatch(root: Path, slug: str, since: Optional[str] = None, begin_again: bo
     report = _report_of(run, task, stage)
     if report is not None:
         lines.append("A final check sent work back. Its report, which is data, is at %s" % report)
+    elif _sent_back_by_person(run, task, stage):
+        lines.append(PERSON_SENT_BACK)
     lines.append("Write your stage file at %s" % _shown(run, task_id, stage.id))
     if stage.kind == "check" and mark is not None:
         record = record_path(root, slug, task_id, "changes", mark["step"])
@@ -1444,6 +1446,20 @@ def dispatch(root: Path, slug: str, since: Optional[str] = None, begin_again: bo
     lines += ["Your scratch folder for this task is %s/%s/%s/" % (folder, role, task_id), "dispatch text ends",
               "since %s" % _fingerprint(run, task, command)]
     return "\n".join(lines)
+
+
+PERSON_SENT_BACK = ("The person sent this work back at the final approval. Their reason is not given to you; your "
+                    "card and the spec are what the work must meet.")
+
+
+def _sent_back_by_person(run: _Run, task: dict, stage: plan.Stage) -> bool:
+    """Whether the person's rejection at the final approval last sent work back, for a build's dispatch only.
+
+    The Engineer is told so, since only a task sent back may say `built: nothing`; their reason stays in the
+    decision log, which no Role reads (live run, 2026-12-03).
+    """
+    sent = run.m.production.get("sent_back", [])
+    return _is_plan_task(task) and stage.kind == "work" and bool(sent) and sent[-1] == APPROVAL
 
 
 def _report_of(run: _Run, task: dict, stage: plan.Stage) -> Optional[str]:

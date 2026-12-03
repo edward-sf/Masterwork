@@ -1247,3 +1247,25 @@ def test_a_draft_that_cannot_be_read_after_the_integration_is_still_refused(at_g
         "draft problem: PRODUCT.md is a symbolic link or not a regular file\n"
         "Ask the Role that owns each document to redo its draft without these problems, then run mw production "
         "summary export-csv again.")
+
+
+PERSON_SENT = ("The person sent this work back at the final approval. Their reason is not given to you; your card and "
+               "the spec are what the work must meet.")
+
+
+def test_a_build_sent_back_by_the_person_is_told_so_and_given_no_report(at_gate):
+    """Full live set, 2026-12-03: after the person's rejection the Engineer was not told its task had been sent back,
+    so it would not say built: nothing. The dispatch says who sent it back; the person's reason stays in the
+    decision log, which no Role reads."""
+    reject(at_gate, "store")
+    out, _ = dispatch(at_gate)
+    text = dispatch_text(out)
+    assert PERSON_SENT in text and "A final check sent work back" not in text
+    assert text.index("Your card is at ") < text.index(PERSON_SENT)
+
+
+def test_only_a_build_is_told_who_sent_the_work_back(at_gate):
+    reject(at_gate, "store")
+    nothing_build(at_gate, "store")
+    test_out, review_out = checked(at_gate, "store")
+    assert PERSON_SENT not in dispatch_text(test_out) and PERSON_SENT not in dispatch_text(review_out)
