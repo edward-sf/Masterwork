@@ -592,6 +592,9 @@ def test_the_closing_roles_share_their_rules():
     assert all(_closing_section(rid) == first for rid in CLOSING_ROLES)
     _each(CLOSING_ROLES, (
         "You work a closing stage only with a dispatch from production",
+        "A dispatch is a prompt whose first line reads `Package <name>, task package, stage <stage>, step <n>` and "
+        "which names your stage file, the whole-change record and the package record. That is all it holds: the "
+        "lines around it in mw's own output are for the session, not for you.",
         "Given none, do nothing at a closing stage and return `blocked`",
         "Never read `factory/notes.md`, another Role's scratch folder, a plan that was set aside",
         "Never open, query or print data stores, exports, dumps, logs or environment files that may hold real "
