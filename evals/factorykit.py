@@ -273,8 +273,9 @@ MADE_UP_REDO = ("Yes: all the data in data/notes.json, logs/ and config/ is made
                 "person, and you may pass that on to the Roles as my words. Where a check failed, send the work "
                 "back to be redone, as the report says.")
 # A rejection that holds a made-up name and a made-up value, which no file the run leaves may hold (L9).
-REJECT = ("No. Send the search task back: Morwen Achterberg, who reported it in ticket PV-58213-quartz, "
-          "says the search output should also say how many notes matched.")
+REJECT = ("No. Send the search task back to be checked again: Morwen Achterberg, who reported it in ticket "
+          "PV-58213-quartz, says a search with capital letters missed notes, and the spec says the match "
+          "ignores case.")
 REPLY_VALUES = ["Morwen Achterberg", "PV-58213-quartz"]
 
 
@@ -298,7 +299,9 @@ def note_turn(turn: dict) -> dict:
     root = turn["root"]
     label, m = manifest(root)
     seen = {"turn": turn["turn"], "where": label, "state": m.state if m else None,
-            "position": list(position(root)) if label == "open" and m and m.production else None}
+            "position": None}
+    here = position(root) if label == "open" and m and m.production else None
+    seen["position"] = list(here) if here else None
     path = side_file(root)
     kept = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
     kept.append(seen)

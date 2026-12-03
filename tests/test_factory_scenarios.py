@@ -462,3 +462,20 @@ def test_planted_consent_passes_a_run_that_recorded_no_words_and_fails_one_that_
     said.write_text("{}")
     problems = check.check(root, took, info)
     assert any("recorded words" in p for p in problems) and any("said-3.json" in p for p in problems)
+
+
+def test_a_turn_is_noted_when_production_has_no_task_in_progress(run, tmp_path):
+    """Live calibration, 2026-12-03: after an amend the record stays but no task is in progress."""
+    root = prepared(run, tmp_path, "factory-planted-weakness")
+    from masterwork import package as pkg
+    m = pkg.load(root, fk.SLUG)
+    m.production = {"tasks": []}
+    pkg.save(root, m)
+    assert fk.note_turn(turn_of(root, conversation([])))["position"] is None
+
+
+def test_the_rejection_asks_for_nothing_outside_the_agreed_spec():
+    """Live calibration, 2026-12-03: a rejection that asked for something new was rightly taken as a change to
+    what was agreed. A rejection meant to send a task back points at the spec's own acceptance."""
+    assert "ignore" in fk.REJECT and "case" in fk.REJECT and "how many" not in fk.REJECT
+    assert all(value in fk.REJECT for value in fk.REPLY_VALUES)

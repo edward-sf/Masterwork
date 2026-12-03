@@ -253,3 +253,13 @@ def test_a_scenario_sets_its_own_timeout_and_the_command_line_overrides_it(tmp_p
     assert seen == [5400, 60]
     scenario(tmp_path / "b", monkeypatch, run, {}, yaml='prompt: "go"\n')
     assert run.load_scenario("talk")["timeout"] == run.DEFAULT_TIMEOUT
+
+
+def test_a_script_that_crashes_makes_the_run_an_error_and_keeps_the_results(tmp_path, monkeypatch):
+    """Live calibration, 2026-12-03: a script's crash stopped the runner before it wrote a results file."""
+    run = load_run()
+    scenario(tmp_path, monkeypatch, run, {"script.py": "def reply(turn):\n    raise TypeError('boom')\n"})
+    fake(monkeypatch, run, [turn(), turn()], [])
+    root = run.prepare("talk", tmp_path)
+    error, replies = run.converse("talk", root, tmp_path / "run.log", 60, "m", 1)
+    assert error == "the scenario's script failed after turn 1: TypeError" and replies == []

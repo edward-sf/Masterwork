@@ -253,8 +253,12 @@ def converse(name: str, root: Path, log: Path, timeout: int, model: str, index: 
             session = evalkit.session_id(text)
             if session is None:
                 return "the first turn named no session id, so the conversation cannot go on", replies
-        message = script.reply({"run": index, "turn": n, "root": root, "text": evalkit.final_text(text),
-                                "log": log.read_text(encoding="utf-8", errors="replace"), "replies": list(replies)})
+        try:
+            message = script.reply({"run": index, "turn": n, "root": root, "text": evalkit.final_text(text),
+                                    "log": log.read_text(encoding="utf-8", errors="replace"),
+                                    "replies": list(replies)})
+        except Exception as exc:  # the harness broke, not the plugin: an ERROR, and the results are still written
+            return "the scenario's script failed after turn %d: %s" % (n, type(exc).__name__), replies
         if message is None:
             return None, replies
         replies.append(message)
