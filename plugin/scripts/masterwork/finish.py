@@ -148,10 +148,12 @@ def _archive_dest(root: Path, slug: str) -> Path:
 
 
 def _archive(root: Path, slug: str, final_state: str) -> Path:
-    """Move the package folder to .masterwork/archive/ and set the archived copy's state.
+    """Move the package folder to .masterwork/archive/, set the archived copy's state and remove the key for line
+    hashes from it, whatever state the package was in, so the archived line hashes can no longer be checked
+    against a guess at a line. The whole-file hashes have no key, and still can.
 
     Nothing is moved through a link, and nothing already in the archive is replaced. On any failure the package
-    folder is put back where it was.
+    folder is put back where it was, its `package.md` as it was.
     """
     source, dest = package.dir_for(root, slug), _archive_dest(root, slug)
     project.ensure_local(root)
@@ -170,6 +172,8 @@ def _archive(root: Path, slug: str, final_state: str) -> Path:
         original = project.read_bounded(root, f, package.MANIFEST_LIMIT)
         meta, body = frontmatter.split(original.decode("utf-8"), "package.md")
         meta["state"] = final_state
+        if isinstance(meta.get("production"), dict):
+            meta["production"].pop("salt", None)
         project.write_own(root, f, frontmatter.join(meta, body).encode("utf-8"))
     except BaseException as exc:
         try:

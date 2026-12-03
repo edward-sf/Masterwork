@@ -80,10 +80,12 @@ PRODUCTION_HELP = ("step: the number issued each time a stage begins; the stage'
                    "production changed after it was taken")
 SINCE_HELP = "the value mw production dispatch printed for this step"
 DISPATCH_HELP = (
-    "dispatch [<package>]\n"
+    "dispatch [<package>] [--since <value>] [--begin-again]\n"
     "Begins the current stage again under a new step number and prints the Role, the paths and the text to give "
     "it, and the since value. Run it before every Role is dispatched, and again to resume. At the final checks it "
     "names the closing Roles.\n"
+    "When a Role was already given the current step, --since is required: the value that step's dispatch printed. "
+    "--begin-again begins it without that value; that is written to the decision log and counted in the summary.\n"
     "Refused when no Role works the stage, when production moved, or when git changed since the task began.")
 ACCEPT_HELP = (
     "accept-change [<package>] <task> <stage> <record-sha256> --since <value> --note <text>\n"
@@ -100,6 +102,17 @@ SUMMARY_HELP = (
     "Refused except at the final approval, and refused when a file changed after the final checks read it.")
 ANSWER_HELP = ("record a person's answer to a stage that waits for one. To approve the final approval, --since is "
                "required: it is the value mw production summary printed with what the person was shown.")
+SAY_HELP = (
+    "say [<package>] [--path <path>] [--since <value>], with the person's words on standard input\n"
+    "say [<package>] --withdraw [--since <value>]\n"
+    "Records one line of the person's own words, at most 500 characters, read from standard input in the quoted "
+    "here-document the guide shows, never from the command line. mw keeps them in one record, and no command prints "
+    "them. The dispatch at the build, the test, the review, the review of the whole change and the privacy read "
+    "names that record.\n"
+    "--path names a file or folder the words say holds made-up data: at most 20 ordinary files, and no environment, "
+    "key, credential, git or agent settings file. That entry is dropped once the data there changes.\n"
+    "--withdraw takes back every entry. When a Role was already given the current step, --since is required: the "
+    "value that step's dispatch printed. The new since value is then printed last.")
 RUN_NOTE_HELP = (
     "note [<package>] <task> --note <text>\n"
     "Adds one line to the run's notes file. Nothing else writes it, and no command prints it.\n"
@@ -201,10 +214,15 @@ def _build_parser() -> argparse.ArgumentParser:
     prod_sub = prod.add_subparsers(dest="action", metavar="<action>")
     prod_sub.required = True
     _named(prod_sub.add_parser("start", help="start production of an approved package that has a production plan"))
-    _named(prod_sub.add_parser("dispatch", description=DISPATCH_HELP,
-                               formatter_class=argparse.RawDescriptionHelpFormatter,
-                               help="begin the current stage again under a new step and print what to give its "
-                                    "Role; refused where no Role works"))
+    pdisp = prod_sub.add_parser("dispatch", description=DISPATCH_HELP,
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                help="begin the current stage again under a new step and print what to give its "
+                                     "Role; refused where no Role works")
+    _named(pdisp)
+    pdisp.add_argument("--since", help="the value the last dispatch of this step printed; needed when a Role was "
+                                       "already given the step")
+    pdisp.add_argument("--begin-again", action="store_true",
+                       help="begin a step a Role was already given without its since value; logged and counted")
     ppass = prod_sub.add_parser("pass", description=PASS_HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
                                 help="record a stage's file as passed and move to the next stage")
     _named(ppass, "task", "stage")
@@ -220,6 +238,15 @@ def _build_parser() -> argparse.ArgumentParser:
     _named(pacc, "task", "stage", "record-sha256")
     pacc.add_argument("--since", help=SINCE_HELP)
     pacc.add_argument("--note", help=NOTE_HELP)
+    psay = prod_sub.add_parser("say", description=SAY_HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
+                               help="record one line of the person's own words, read from standard input, for the "
+                                    "Roles; or take them back")
+    _named(psay)
+    psay.add_argument("--path", help="a file or folder the words say holds made-up data, from the project's top "
+                                     "folder")
+    psay.add_argument("--since", help="the value the last dispatch of this step printed; needed when a Role was "
+                                      "already given the step")
+    psay.add_argument("--withdraw", action="store_true", help="take back every entry; nothing is read")
     pnote = prod_sub.add_parser("note", description=RUN_NOTE_HELP,
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 help="add one line to the run's notes file; nothing else writes it")
@@ -334,7 +361,7 @@ def _production(args: argparse.Namespace, root: Path) -> int:
     if args.action == "start":
         print(production.start(root, slug))
     elif args.action == "dispatch":
-        print(production.dispatch(root, slug))
+        print(production.dispatch(root, slug, since=args.since, begin_again=args.begin_again))
     elif args.action == "pass":
         print(production.pass_stage(root, slug, *words, since=args.since, required=True))
     elif args.action == "fail":
@@ -344,6 +371,8 @@ def _production(args: argparse.Namespace, root: Path) -> int:
         print(production.accept_change(root, slug, task, stage, record, args.since, args.note, required=True))
     elif args.action == "note":
         print(production.note(root, slug, words[0], args.note))
+    elif args.action == "say":  # the words come on standard input only, never as an argument
+        print(production.say(root, slug, sys.stdin, path=args.path, since=args.since, withdraw=args.withdraw))
     elif args.action == "answer":
         task, stage, word = words
         print(production.answer(root, slug, task, stage, word, args.note, reopen=args.reopen, since=args.since))
@@ -487,7 +516,8 @@ def _package(args: argparse.Namespace, root: Path) -> int:
             print("the security read of the plan no longer counts, because the package went back to shaping. The "
                   "plan needs a new read.")
         if was_running:
-            print("production was reset; the files in %s/factory/ were left where they are."
+            print("production was reset, except where the run began and the reasons for a closer security review; "
+                  "the files in %s/factory/ were left where they are."
                   % package.dir_for(root, slug).relative_to(root).as_posix())
     elif args.action == "conflicts":
         found = conflicts.find(root, slug)

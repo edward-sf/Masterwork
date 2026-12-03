@@ -12,12 +12,13 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 from . import frontmatter, plan
 
 COMMON = ("task", "stage", "step")
 CLOSING_PART = "Untrusted content noticed"
+NOTES = "Notes"  # the one optional part any stage file may hold, once, anywhere among the others
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,8 @@ class Contract:
 
 
 CONTRACTS: Dict[str, Contract] = {
-    "build": Contract((), ("Built", "Checked", "Left open", CLOSING_PART), command_part="Checked"),
+    # a build may say `built: nothing`, and `mw` decides when that claim is allowed (`production._record_change`)
+    "build": Contract(("built",), ("Built", "Checked", "Left open", CLOSING_PART), command_part="Checked"),
     "test": Contract(("outcome", "changes"), ("Ran", "Results", CLOSING_PART), command_part="Ran",
                      fail_part="Results"),
     "review": Contract(("outcome", "changes"), ("Looked at", "Findings", CLOSING_PART), fail_part="Findings"),
@@ -47,6 +49,7 @@ CONTRACTS: Dict[str, Contract] = {
                                fail_part="Findings"),
 }
 SCREENS = ("clear", "flagged")  # what the quick security screen may say
+BUILT = ("nothing",)  # what a build's `built` key may say: the one claim, that the work was already right
 
 UNKNOWN_KEY = "line %d: unknown header key: the header of a %s file may hold only %s; remove this line"
 WORK_OUTCOME = "line %d: outcome at a work stage: a build has no outcome; remove this line"
@@ -59,7 +62,9 @@ PROJECT_PATH = ("line %d: project folder path: this line holds the full path of 
 HOME_PATH = ("line %d: home folder path: this line holds the path of your home folder; describe the output in "
              "words instead of pasting it")
 NO_PART = 'the %s file has no "%s" part; add a "## %s" heading'
-PART_ORDER = "the parts of a %s file must be %s, each once and in that order; the problem is at line %d"
+PART_ORDER = ('line %d: this heading is not one a %s file may hold there; the parts are %s, each once and in that '
+              'order, and anything else goes in one "Notes" part')
+SECOND_NOTES = 'line %d: a second "Notes" part; a %s file may hold one, so put it all in the first'
 EARLY_TEXT = 'line %d: only blank lines may come between the header and the first part; start the body with "## %s"'
 EMPTY_PART = 'the "%s" part is empty; write what belongs there, or "- None." if nothing does'
 NO_COMMAND = ('the %s part names no command; add an item that starts with "- " and puts the command that was run '
@@ -70,6 +75,7 @@ NO_FLAG = ('the file says screen: flagged, so the %s part needs at least one ite
            'starting with "- "')
 SCREEN_WORD = "line %d: screen: must be clear or flagged; write one of those two words"
 NO_SCREEN = "the header has no screen line; add screen: clear or screen: flagged"
+BUILT_WORD = "line %d: built: the one word it may hold is nothing; write built: nothing, or remove this line"
 
 
 def keys(stage_id: str, kind: str) -> Tuple[str, ...]:
@@ -142,6 +148,8 @@ def _header(lines: List[str], stage_id: str, kind: str, changes: Optional[str], 
                 screen = value
             else:
                 report.add(SCREEN_WORD % number)
+        elif key == "built" and line.partition(":")[2].strip(" \t\r") not in BUILT:
+            report.add(BUILT_WORD % number)
         if key is not None:
             seen.add(key)
         if "#" in line:
@@ -202,6 +210,7 @@ class _Body:
     part: Optional[_Part] = None
     began: bool = False      # a ## heading has come, in its place or not
     early: bool = False      # text before the first part was already reported
+    notes: bool = False      # the Notes part has come
 
     def close(self) -> None:
         part, self.part = self.part, None
@@ -219,10 +228,17 @@ class _Body:
     def heading(self, number: int, text: str) -> None:
         self.close()
         self.began = True
+        if text == NOTES:  # once, anywhere, and not counted for the order of the others
+            if self.notes:
+                self.report.add(SECOND_NOTES % (number, self.stage_id))
+            else:
+                self.notes = True
+                self.part = _Part(NOTES)
+            return
         parts = self.contract.parts
         late = text in parts and bool(self.kept) and parts.index(text) < parts.index(self.kept[-1])
         if text not in parts or text in self.named or late:
-            self.report.add(PART_ORDER % (self.stage_id, _listed(parts, quote=True), number))
+            self.report.add(PART_ORDER % (number, self.stage_id, _listed(parts, quote=True)))
         else:
             self.kept.append(text)
             self.part = _Part(text)
@@ -246,7 +262,27 @@ class _Body:
                 self.report.add(NO_PART % (self.stage_id, label, label))
 
 
-def _parts(lines: List[str], first: int, body: _Body) -> None:
+class _Closing:
+    """What the "Untrusted content noticed" part holds, read by the same pass as the form check."""
+
+    def __init__(self) -> None:
+        self.inside = False
+        self.seen = False
+        self.held: List[str] = []
+
+    def heading(self, number: int, text: str) -> None:
+        self.inside = text == CLOSING_PART
+        self.seen = self.seen or self.inside
+
+    def content(self, number: int, line: str, fenced: bool) -> None:
+        if self.inside:
+            self.held.append(line.strip(" \t"))
+
+    def end(self) -> None:
+        pass
+
+
+def _parts(lines: List[str], first: int, body: Union["_Body", "_Closing"]) -> None:
     """One pass over the body, reading headings and fences as a Markdown reader sees them."""
     fence = None
     for number, line in enumerate(lines, first):
@@ -292,31 +328,45 @@ def check(text: str, stage_id: str, kind: str, outcome: Optional[str], changes: 
     return report
 
 
+def _body_start(text: str) -> int:
+    """The number of the body's first line: the one after the header's closing ---, or 1 with no header."""
+    raw = text.split("\n")
+    if raw[0].rstrip("\r") != frontmatter.DELIM:
+        return 1
+    close = next((n for n, line in enumerate(raw[1:], 1) if line.rstrip("\r") == frontmatter.DELIM), len(raw))
+    return len(plan._lines("\n".join(raw[:close + 1]))) + 1
+
+
 def untrusted_noticed(text: str) -> bool:
     """Whether a stage file's "Untrusted content noticed" part holds anything but exactly "- None.".
 
-    A file with no such part counts as having noticed something: `mw` cannot tell that it did not.
+    Headings and fences are read as the form check reads them, so a heading inside a fenced block neither
+    begins nor ends the part. A file with no such part counts as having noticed something: `mw` cannot tell
+    that it did not. So does a file with two.
     """
-    lines = plan._lines(text)
-    inside, held = False, []
-    for line in lines:
-        heading = plan._heading(line)
-        if heading is not None and heading[0] == 2:
-            if inside:
-                break
-            inside = heading[1] == CLOSING_PART
-            continue
-        if inside and line.strip(" \t"):
-            held.append(line.strip(" \t"))
-    return not inside and not held or held != ["- None."]
+    start = _body_start(text)
+    found = _Closing()
+    _parts(plan._lines(text)[start - 1:], start, found)
+    return not found.seen or found.held != ["- None."]
 
 
-def screen_of(text: str) -> Optional[str]:
-    """The word a screen's header holds, `clear` or `flagged`, or None. Read from a file `mw` already checked."""
+def _header_word(text: str, name: str, words: Tuple[str, ...]) -> Optional[str]:
+    """The word a header key holds, when it is one of `words`, or None. Read from the header only, as written."""
     for line in text.split("\n")[1:]:
         if line.rstrip("\r") == frontmatter.DELIM:
             break
         key, _, value = line.partition(":")
-        if key.strip(" \t") == "screen" and value.strip(" \t\r") in SCREENS:
+        if key.strip(" \t") == name and value.strip(" \t\r") in words:
             return value.strip(" \t\r")
     return None
+
+
+def screen_of(text: str) -> Optional[str]:
+    """The word a screen's header holds, `clear` or `flagged`, or None. Read from a file `mw` already checked."""
+    return _header_word(text, "screen", SCREENS)
+
+
+def built_nothing(text: str) -> bool:
+    """Whether a build's file claims it changed nothing (`built: nothing`). Only a build's file can: any other
+    stage's file that holds the key is refused by the form check, and is never read as the claim."""
+    return _header_word(text, "stage", ("build",)) is not None and _header_word(text, "built", BUILT) is not None

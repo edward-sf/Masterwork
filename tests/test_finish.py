@@ -698,6 +698,60 @@ def test_abandon_archives_without_touching_git(initialized):
     assert (briefs.get(root, b.id).status, briefs.get(root, b.id).package) == ("proposed", None)
 
 
+def _held_key(root, folder):
+    """The production record's key for line hashes in a package.md, or None, and whether the word is there at all."""
+    text = (folder / "package.md").read_text(encoding="utf-8")
+    meta, _ = frontmatter.split(text, "package.md")
+    return (meta.get("production") or {}).get("salt"), "salt" in text
+
+
+def test_the_key_is_gone_after_finish_abandon_and_a_finish_by_hand(tmp_path, reuse_state, monkeypatch):
+    import test_production as tp
+    # finished after a run to its final approval
+    root = reuse_state("finish-at-gate", tp.build_at_gate)
+    key = _held_key(root, package.dir_for(root, SLUG))[0]
+    assert key is not None and len(key) == 64
+    tp.ok(root, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Asked; yes.")
+    finish.finish(root, SLUG)
+    assert _held_key(root, paths(root).archive / SLUG) == (None, False)
+    assert not [f for f in root.rglob("*") if f.is_file() and ".git/" not in f.as_posix()
+                and key.encode("ascii") in f.read_bytes()]
+    # abandoned in production
+    other = tmp_path / "abandoned"
+    other.mkdir()
+    tp.build_started(other)
+    assert _held_key(other, package.dir_for(other, SLUG))[0] is not None
+    finish.abandon(other, SLUG)
+    assert _held_key(other, paths(other).archive / SLUG) == (None, False)
+    # finished by hand after an amend and the plan set aside: an amend keeps the key (B-0021)
+    by_hand = tmp_path / "by-hand"
+    by_hand.mkdir()
+    tp.build_started(by_hand)
+    kept = package.load(by_hand, SLUG).production["salt"]
+    state.amend(by_hand, SLUG, "change what was agreed")
+    assert package.load(by_hand, SLUG).production["salt"] == kept
+    tp.ok(by_hand, "production", "set-aside", SLUG)
+    tp.approve(by_hand)
+    manifest = (package.dir_for(by_hand, SLUG) / "package.md").read_bytes()
+    # a failed archive puts everything back, the key included
+    archived_manifest, real, calls = paths(by_hand).archive / SLUG / "package.md", project.write_own, []
+
+    def write_own(root_, path, data):
+        calls.append(path)
+        if path == archived_manifest and len(calls) == 1:  # the archived copy's change; putting it back works
+            raise project.Unwritable("failed", path)
+        return real(root_, path, data)
+    monkeypatch.setattr(project, "write_own", write_own)
+    with pytest.raises(GuardError):
+        finish.finish(by_hand, SLUG)
+    assert (package.dir_for(by_hand, SLUG) / "package.md").read_bytes() == manifest
+    assert _held_key(by_hand, package.dir_for(by_hand, SLUG))[0] == kept
+    monkeypatch.setattr(project, "write_own", real)
+    finish.finish(by_hand, SLUG)
+    assert _held_key(by_hand, paths(by_hand).archive / SLUG) == (None, False)
+    assert archived(by_hand).state == "finished"
+
+
 def test_cli_abandon(feature_pkg):
     assert run_mw(feature_pkg, "package", "abandon", SLUG) == (0, "abandoned package export-csv\n")
     code, out = run_mw(feature_pkg, "package", "abandon", "nope")

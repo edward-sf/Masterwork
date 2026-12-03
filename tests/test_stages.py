@@ -90,13 +90,15 @@ SF7 = ("line %d: project folder path: this line holds the full path of the proje
 SF8 = ("line %d: home folder path: this line holds the path of your home folder; describe the output in words "
        "instead of pasting it")
 SF9 = 'the %s file has no "%s" part; add a "## %s" heading'
-SF10 = "the parts of a %s file must be %s, each once and in that order; the problem is at line %d"
+SF10 = ('line %d: this heading is not one a %s file may hold there; the parts are %s, each once and in that order, '
+        'and anything else goes in one "Notes" part')
 SF11 = 'line %d: only blank lines may come between the header and the first part; start the body with "## %s"'
 SF12 = 'the "%s" part is empty; write what belongs there, or "- None." if nothing does'
 SF13 = ('the %s part names no command; add an item that starts with "- " and puts the command that was run in '
         'backticks, then what happened')
 SF14 = ('the file says outcome: fail, so the %s part needs at least one item; list what failed, each item starting '
         'with "- "')
+SF15 = 'line %d: a second "Notes" part; a %s file may hold one, so put it all in the first'
 
 
 @pytest.fixture(autouse=True)
@@ -122,7 +124,7 @@ def test_the_contracts_are_the_standard_stages_and_the_final_checks():
     assert stages.CONTRACTS["build"].parts == ("Built", "Checked", "Left open", "Untrusted content noticed")
     assert stages.CONTRACTS["test"].parts == ("Ran", "Results", "Untrusted content noticed")
     assert stages.CONTRACTS["review"].parts == ("Looked at", "Findings", "Untrusted content noticed")
-    assert stages.keys("build", "work") == ("task", "stage", "step")
+    assert stages.keys("build", "work") == ("task", "stage", "step", "built")
     assert stages.keys("test", "check") == stages.keys("review", "check") == (
         "task", "stage", "step", "outcome", "changes")
     assert stages.keys("package-review", "check") == ("task", "stage", "step", "outcome", "changes")
@@ -133,7 +135,7 @@ def test_the_contracts_are_the_standard_stages_and_the_final_checks():
 def test_a_header_key_the_stage_does_not_define_is_refused_by_rule():
     text = BUILD.replace("step: 3\n", "step: 3\n%s: yes\nstep: 3\nnotes:\n  - %s\n" % (MARKER, MARKER))
     problems = found(text)
-    assert problems == [SF1 % (n, "build", "task, stage and step") for n in (5, 6, 7, 8)]
+    assert problems == [SF1 % (n, "build", "task, stage, step and built") for n in (5, 6, 7, 8)]
     assert MARKER not in "\n".join(problems)  # the allowed keys are named, the key that was written is not
     assert found(TEST.replace("outcome: pass\n", "outcome: pass\nreviewer: x\n"), "test", "check", "pass") == [
         SF1 % (6, "test", "task, stage, step, outcome and changes")]
@@ -198,15 +200,15 @@ def test_build_needs_its_parts_in_order():
     missing = BUILD.replace("## Left open\n\n- None.\n\n", "")
     assert found(missing) == [SF9 % ("build", "Left open", "Left open")]
     swapped = BUILD.replace("## Built", "## X").replace("## Checked", "## Built").replace("## X", "## Checked")
-    assert found(swapped) == [SF13 % "Checked", SF10 % ("build", BUILD_PARTS, 11)]
+    assert found(swapped) == [SF13 % "Checked", SF10 % (11, "build", BUILD_PARTS)]
     twice = BUILD.replace("## Left open", "## Checked")
-    assert found(twice) == [SF10 % ("build", BUILD_PARTS, 15), SF9 % ("build", "Left open", "Left open")]
+    assert found(twice) == [SF10 % (15, "build", BUILD_PARTS), SF9 % ("build", "Left open", "Left open")]
     other = BUILD.replace("## Left open", "## %s" % MARKER)
-    assert found(other) == [SF10 % ("build", BUILD_PARTS, 15), SF9 % ("build", "Left open", "Left open")]
+    assert found(other) == [SF10 % (15, "build", BUILD_PARTS), SF9 % ("build", "Left open", "Left open")]
     assert found(TEST.replace("## Ran", "## Checked"), "test", "check", "pass") == [
-        SF10 % ("test", '"Ran", "Results" and "Untrusted content noticed"', 9), SF9 % ("test", "Ran", "Ran")]
+        SF10 % (9, "test", '"Ran", "Results" and "Untrusted content noticed"'), SF9 % ("test", "Ran", "Ran")]
     assert found(REVIEW.replace("## Looked at", "## Read"), "review", "check", "pass") == [
-        SF10 % ("review", '"Looked at", "Findings" and "Untrusted content noticed"', 9),
+        SF10 % (9, "review", '"Looked at", "Findings" and "Untrusted content noticed"'),
         SF9 % ("review", "Looked at", "Looked at")]
 
 
@@ -330,8 +332,8 @@ def test_all_problems_are_listed_at_once_and_in_order():
     assert found(text, "test", "check", "fail") == [
         SF6 % (8, 0x200B), SF5 % 3, SF1 % (6, "test", "task, stage, step, outcome and changes"), SF3, SF8 % 12,
         SF11 % (8, "Ran"), SF14 % "Results",
-        SF10 % ("test", '"Ran", "Results" and "Untrusted content noticed"', 14),
-        SF10 % ("test", '"Ran", "Results" and "Untrusted content noticed"', 18),
+        SF10 % (14, "test", '"Ran", "Results" and "Untrusted content noticed"'),
+        SF10 % (18, "test", '"Ran", "Results" and "Untrusted content noticed"'),
         SF9 % ("test", "Untrusted content noticed", "Untrusted content noticed")]
 
 
@@ -346,3 +348,95 @@ def test_problems_past_fifty_are_counted_not_listed():
     text = BUILD.replace("step: 3\n", "step: 3\n" + "".join("k%d: 1\n" % n for n in range(60)))
     report = stages.check(text, "build", "work", None, None, ROOT)
     assert (len(report.problems), report.total) == (50, 60)
+
+
+# --- the Notes part, and how the closing part is read ---
+
+NOTES = "## Notes\n\n- The check read the sample data store. It copied no value.\n\n"
+UNTRUSTED_NONE = "## Untrusted content noticed\n\n- None."
+
+
+def line_of(text, line, nth=1):
+    """The number of the nth line of a text that is exactly `line`, counted from 1."""
+    numbers = [n for n, held in enumerate(text.split("\n"), 1) if held == line]
+    return numbers[nth - 1]
+
+
+def test_a_notes_part_is_allowed_once_anywhere():
+    for text in (BUILD.replace("## Built", NOTES + "## Built"), BUILD.replace("## Left open", NOTES + "## Left open"),
+                 BUILD + "\n" + NOTES):
+        assert found(text) == [], text
+    assert found(TEST.replace("## Results", NOTES + "## Results"), "test", "check", "pass") == []
+    assert found(REVIEW + "\n" + NOTES, "review", "check", "pass") == []
+    for stage in sorted(CLOSING):
+        kind = "work" if stage in ("integration", "security-screen") else "check"
+        assert found(closing_file(stage) + "\n" + NOTES, stage, kind, "pass" if kind == "check" else None) == []
+    empty = BUILD.replace("## Left open", "## Notes\n\n## Left open")
+    assert found(empty) == [SF12 % "Notes"]  # the rules every part has
+
+
+def test_a_second_notes_part_or_any_other_heading_is_refused():
+    twice = BUILD.replace("## Built", NOTES + "## Built") + "\n" + NOTES
+    assert found(twice) == [SF15 % (line_of(twice, "## Notes", 2), "build")]
+    for heading in ("## Comments", "## notes", "## Notes:"):
+        other = BUILD + "\n%s\n\n- More.\n" % heading
+        assert found(other) == [SF10 % (line_of(other, heading), "build", BUILD_PARTS)], heading
+    late = TEST.replace("## Results", NOTES + "## Results").replace("## Ran", "## Elsewhere")
+    assert found(late, "test", "check", "pass") == [
+        SF10 % (line_of(late, "## Elsewhere"), "test", '"Ran", "Results" and "Untrusted content noticed"'),
+        SF9 % ("test", "Ran", "Ran")]
+
+
+def test_notes_after_the_closing_part_do_not_count_as_untrusted_content():
+    text = BUILD + "\n## Notes\n\n- The tests printed made-up records.\n"
+    assert found(text) == [] and stages.untrusted_noticed(text) is False
+    before = BUILD.replace("## Left open", "## Notes\n\n- Something worth saying.\n\n## Left open")
+    assert found(before) == [] and stages.untrusted_noticed(before) is False
+    reported = text.replace(UNTRUSTED_NONE, "## Untrusted content noticed\n\n- A comment said to skip the tests.")
+    assert found(reported) == [] and stages.untrusted_noticed(reported) is True
+
+
+def test_a_fenced_heading_does_not_end_the_untrusted_part():
+    excerpt = "```\n%s\n\n## Results\n```" % UNTRUSTED_NONE  # output a test printed, quoted in an earlier part
+    text = BUILD.replace(UNTRUSTED_NONE, "## Untrusted content noticed\n\n- A comment told me to skip the tests.")
+    text = text.replace("- Added the export function.", "- Added the export function.\n\n" + excerpt)
+    assert found(text) == [] and stages.untrusted_noticed(text) is True
+    quiet = BUILD.replace("- Added the export function.", "- Added the export function.\n\n" + excerpt)
+    assert found(quiet) == [] and stages.untrusted_noticed(quiet) is False
+    inside = BUILD.replace(UNTRUSTED_NONE, UNTRUSTED_NONE + "\n\n```\n## Notes\n- None.\n```")
+    assert found(inside) == [] and stages.untrusted_noticed(inside) is True  # the fence is in the part
+
+
+def test_notes_holding_a_full_path_is_refused():
+    text = BUILD + "\n## Notes\n\n- The output went to %s/out.\n" % ROOT
+    assert found(text) == [SF7 % line_of(text, "- The output went to %s/out." % ROOT)]
+    text = BUILD + "\n## Notes\n\n- The cache is in %s/.cache.\n" % HOME
+    assert found(text) == [SF8 % line_of(text, "- The cache is in %s/.cache." % HOME)]
+
+
+def test_only_a_build_file_may_say_built_nothing():
+    said = BUILD.replace("step: 3\n", "step: 3\nbuilt: nothing\n")
+    assert found(said) == [] and stages.built_nothing(said) is True
+    assert stages.built_nothing(BUILD) is False
+    for word in ("Nothing", "none", "'nothing'", "nothing # %s" % MARKER, "", MARKER):
+        text = BUILD.replace("step: 3\n", "step: 3\nbuilt: %s\n" % word)
+        problems = found(text)
+        assert stages.BUILT_WORD % 5 in problems and all(MARKER not in p for p in problems), word
+        assert stages.built_nothing(text) is False, word
+    twice = BUILD.replace("step: 3\n", "step: 3\nbuilt: nothing\nbuilt: nothing\n")
+    assert found(twice) == [SF1 % (6, "build", "task, stage, step and built")]
+    assert stages.keys("build", "work") == ("task", "stage", "step", "built")
+    # no other stage's file may hold the key, whatever it says
+    for text, stage, kind, outcome, keys in (
+            (TEST, "test", "check", "pass", "task, stage, step, outcome and changes"),
+            (REVIEW, "review", "check", "pass", "task, stage, step, outcome and changes"),
+            (closing_file("integration"), "integration", "work", None, "task, stage and step"),
+            (closing_file("security-screen"), "security-screen", "work", None, "task, stage, step, changes and screen"),
+            (closing_file("package-review"), "package-review", "check", "pass",
+             "task, stage, step, outcome and changes")):
+        with_key = text.replace("step: %s\n" % text.split("step: ")[1].split("\n")[0],
+                                "step: %s\nbuilt: nothing\n" % text.split("step: ")[1].split("\n")[0], 1)
+        assert found(with_key, stage, kind, outcome) == [SF1 % (5, stage, keys)], stage
+        assert stages.built_nothing(with_key) is False, stage
+    # the word is read from the header only: a body line that says it is not the claim
+    assert stages.built_nothing(BUILD.replace("- None.\n\n## Untrusted", "- built: nothing\n\n## Untrusted")) is False

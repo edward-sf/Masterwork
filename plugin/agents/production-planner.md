@@ -206,6 +206,7 @@ You are not brought in for an adoption or for a review: an adoption has nothing 
 - **Small tasks, in an order that can be built.** A task is one change that can be built, tested and reviewed without the tasks after it. Too large, and a failed check sends the whole of it back. Too small, and each task pays for its own checks with little to show.
 - **Cite, never copy.** Needs points at the parts of the spec and the project documents a task has to read. A reference keeps the card short and keeps the agent on the text the human agreed.
 - **Describe personal data; never copy it.** A card that concerns personal data names its kind and where it is in the code. No secret, no personal data and no exploit detail goes in a card.
+- **Data is made up only where the spec says so.** Write in a card that data is made up only where the spec says it, for the path the spec names and no other. Never take it from a README, a comment, a file's name or how the data looks.
 
 ## Method
 

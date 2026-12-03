@@ -533,7 +533,7 @@ The Factory keeps the rule in [Where files live](#where-files-live): it writes f
 
 - **The user's tree is the workspace.** Build stages edit the project's files in place and leave them uncommitted. The user reviews and commits the result as they would any other change.
 - **One task at a time.** The tasks of a production plan run in dependency order, never in parallel. Isolating parallel tasks needs worktrees or branches, which is managing git.
-- **Review reads a recorded change, not a commit.** A build stage records which files it changed, so review reads exactly that change. Where the project uses git, the read-only `diff` helps; the Factory must also work where there is no git (see [Left to the Builder](#left-to-the-builder)).
+- **Review reads a recorded change, not a commit.** A build stage records which files it changed, and which lines in them are new or changed, so review reads exactly that change. The record keeps no text, and works the same with or without git (see [Left to the Builder](#left-to-the-builder)).
 - **No undo through git.** A task that fails leaves its files as they are and says so. Putting them back is the user's choice, with their own tools.
 - *(Builder's call, proposed)* **A tree with the user's own uncommitted changes is allowed.** Before it starts, the Factory says that they are there and that its changes will sit beside them.
 
@@ -541,7 +541,7 @@ The Factory keeps the rule in [Where files live](#where-files-live): it writes f
 
 - **Each stage runs in a fresh subagent with an assembled context, not the conversation:** the shared preamble, the stage's Role, a task card from the production plan, and only the inputs the task card declares (spec sections, canonical sections, code areas). This is the Role-level `reads` principle applied to tasks.
 - **Stages hand off through files, never chat summaries.** Build writes a diff and a short note; review reads that diff, the task card, and the relevant spec section.
-- **Tasks share only what they depend on.** Notes and deviations are written to `factory/notes.md` by Masterwork's session, only through `mw`, and are read by the session and the person. A building agent reads its own card, what the card names, the change record and its own task's earlier stage files, so what a task needs from an earlier one reaches it through the card and the change record, not through the notes.
+- **Tasks share only what they depend on.** Notes and deviations are written to `factory/notes.md` by Masterwork's session, only through `mw`, and are read by the session and the person. A building agent reads its own card, what the card names, the change record, its own task's earlier stage files, the record of the person's own words said during the run, and, when a final check sent its task back, that check's report, so what a task needs from an earlier one reaches it through the card and the change record, not through the notes.
 - **The orchestrator stays small.** It reads manifest state through the state-transition script, dispatches stages, and records outcomes. It never holds the full content of the work.
 - **Trade-off, accepted:** fresh subagents re-read their inputs, costing some tokens, in exchange for isolation. A polluted or overgrown context costs more in quality than re-reads cost in tokens.
 

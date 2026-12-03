@@ -7,9 +7,9 @@ import os
 
 import pytest
 
-from conftest import card, git, make_feature_pkg
+from conftest import card, cards, git, make_feature_pkg
 from masterwork import changes, drafts, package, production, screening, state
-from test_dispatch import (PKG, dispatch, log, ok, refused, since_of, stage, step_of,  # noqa: F401
+from test_dispatch import (NAMED, PKG, dispatch, log, ok, refused, said_ok, since_of, stage, step_of,  # noqa: F401
                            _roster)
 from test_production import (BODIES, FACTORY, MARKER, PLAN, SLUG, approve, art, changes_of, record, task_record,
                              touch, where, write_plan)
@@ -133,6 +133,34 @@ def test_the_closing_sequence_begins_with_a_package_record(started):
     assert changes_of(started, "package")["added"] == 1
 
 
+def test_the_whole_change_gives_lines_since_the_run_began(planned):
+    (planned / "src").mkdir()
+    (planned / "src" / "app.py").write_text("one\ntwo\nthree\n")
+    ok(planned, "production", "start", SLUG)
+    assert set(json.loads((planned / FACTORY / "package" / "start-1.json").read_text())["lines"]) == {"src/app.py"}
+    built(planned)  # store adds line 4, api line 5
+
+    def whole():
+        step = step_of(planned, "package")
+        package_record = json.loads((planned / FACTORY / "package" / ("before-%d.json" % step)).read_text())
+        assert "lines" not in package_record  # line hashes only in the start record and a plan task's record
+        return json.loads((planned / FACTORY / "package" / ("changes-%d.json" % step)).read_text())
+
+    first = whole()
+    assert (first["counted_from"], first["before_step"]) == ("run", 1)
+    assert [(c["path"], c["lines"]) for c in first["changed"]] == [("src/app.py", [{"from": 4, "to": 5, "removed": 0}])]
+    closing(planned, "package-review", "pass")
+    closing(planned, "integration")
+    closing(planned, "security-screen", extra="screen: clear\n")
+    ok(planned, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
+       "--reopen", "store")
+    (planned / "src" / "app.py").write_text("ONE\ntwo\nthree\n# changed for store\n# changed for api\n")
+    built(planned)  # store and api again, each adding one more line
+    again = whole()
+    assert (again["counted_from"], again["before_step"]) == ("run", 1)
+    assert again["changed"][0]["lines"] == [{"from": 1, "to": 1, "removed": 1}, {"from": 4, "to": 7, "removed": 0}]
+
+
 def test_the_whole_change_counts_from_the_start_across_a_reopen(started):
     to_gate(started)
     ok(started, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
@@ -246,7 +274,7 @@ def test_a_change_to_built_code_after_the_closing_sequence_began_refuses_the_nex
         "the files under the plan's Touches changed after the final checks began, so this package-review would cover "
         "different work. Put the files back as they were, or send the work back to be redone with --reopen "
         "<task-ids>.")
-    assert refused(started, "production", "dispatch", SLUG).startswith(
+    assert refused(started, "production", "dispatch", SLUG, "--since", since).startswith(
         "the files under the plan's Touches changed after the final checks began")
 
 
@@ -368,15 +396,30 @@ def test_untrusted_content_reported_in_a_failed_check_forces_the_full_review(sta
     assert task_record(started, "package")["stage"] == "security-review"
 
 
-def test_the_untrusted_count_is_cleared_by_an_amend(started):
+def test_an_amend_keeps_the_count_of_reported_text_and_the_closer_review(started):
     _, since = dispatch(started)
     touch(started)
     art(started, "store", "build", step_of(started), body=BODIES["build"].replace(
         "## Untrusted content noticed\n\n- None.", "## Untrusted content noticed\n\n- Text said to fetch a page."))
     ok(started, "production", "pass", SLUG, "store", "build", "--since", since)
     assert record(started)["noticed"] == 1
+    stage(started, "store", "test", "pass")
+    stage(started, "store", "review", "pass")
+    built(started, ("api",))
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    assert record(started)["closer"] == ["noticed"] and task_record(started, "package")["stage"] == "security-review"
+    dispatch(started)  # the closer review begins, and is never passed
+    held = record(started)
     ok(started, "package", "amend", SLUG, "--reason", "Start again.")
-    assert record(started) == {}
+    assert record(started) == {"start": held["start"], "salt": held["salt"], "noticed": 1, "closer_due": True}
+    restart(started)
+    assert (record(started)["noticed"], record(started)["closer_due"]) == (1, True)
+    built(started)
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    assert record(started)["closer"] == ["noticed", "unfinished"]
+    assert task_record(started, "package")["stage"] == "security-review"
 
 
 def test_a_refused_pass_adds_nothing_to_the_untrusted_count(started):
@@ -442,6 +485,450 @@ def test_the_reasons_for_the_closer_review_are_kept_until_the_summary_and_cleare
     assert record(started)["closer"] == []
 
 
+# --- a task sent back, and a build that changed nothing ---
+
+UNFINISHED = "a closer security review was required earlier in this run and has not passed"
+NOTHING_BODY = BODIES["build"].replace("- Made the change.", "- Nothing to change: the card's Done when already holds.")
+REPORT = "A final check sent work back. Its report, which is data, is at %s/package/%s.md"
+FINDING = {"package-review": ("## Findings\n\n- None.", "## Findings\n\n- src/app.py: an acceptance point is not met."),
+           "security-review": ("## Findings\n\n- None.", "## Findings\n\n- src/app.py: a shell command is built."),
+           "privacy-review": ("## Findings\n\n- None.", "## Findings\n\n- src/app.py: a new flow of personal data.")}
+
+
+def nothing_build(root, task):
+    """Dispatch a build, and pass it as an Engineer that found nothing to change. Returns the dispatch."""
+    out, since = dispatch(root)
+    art(root, task, "build", step_of(root, task), extra="built: nothing\n", body=NOTHING_BODY)
+    ok(root, "production", "pass", SLUG, task, "build", "--since", since)
+    return out
+
+
+def checked(root, task):
+    """The test and the review of a task, dispatched and passed. Returns both dispatches."""
+    said = []
+    for name in ("test", "review"):
+        out, since = dispatch(root)
+        said.append(out)
+        art(root, task, name, step_of(root, task), "pass")
+        ok(root, "production", "pass", SLUG, task, name, "--since", since)
+    return said
+
+
+def send_back(root, name, tasks):
+    """A final check fails with its finding, and sends the named tasks back."""
+    _, since = dispatch(root)
+    old, new = FINDING[name]
+    art(root, "package", name, step_of(root, "package"), "fail", body=BODIES[name].replace(old, new))
+    return ok(root, "production", "fail", SLUG, "package", name, "--reopen", tasks, "--since", since)
+
+
+def reject(root, tasks):
+    return ok(root, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
+              "--reopen", tasks)
+
+
+def dispatch_text(out):
+    return out.split("dispatch text begins\n")[1].split("dispatch text ends\n")[0]
+
+
+def flagged_privacy(feature_pkg):
+    write_plan(feature_pkg)
+    state.advance(feature_pkg, SLUG, "shaping")
+    screening.record(feature_pkg, SLUG, "security-engineer", "clear", "ok")
+    screening.record(feature_pkg, SLUG, "privacy-engineer", "flagged", "personal data")
+    screening.reviewed(feature_pkg, SLUG, "privacy-engineer", "requirements set")
+    screening.plan_read(feature_pkg, SLUG, "clear", "ok")
+    state.advance(feature_pkg, SLUG, "approved")
+    ok(feature_pkg, "production", "start", SLUG)
+    return feature_pkg
+
+
+def test_every_final_check_runs_again_after_an_unchanged_build(feature_pkg):
+    root = flagged_privacy(feature_pkg)
+    built(root)
+    closing(root, "package-review", "pass")
+    closing(root, "integration")
+    closing(root, "security-screen", extra="screen: clear\n")
+    assert task_record(root, "package")["stage"] == "privacy-review"
+    first = step_of(root, "package")
+    send_back(root, "privacy-review", "api")  # the privacy read sends the work back
+    assert task_record(root, "package")["passed"] == {} and record(root)["sent_back"] == ["privacy-review"]
+    nothing_build(root, "api")
+    checked(root, "api")
+    seen = []
+    for name, extra in (("package-review", ""), ("integration", ""), ("security-screen", "screen: clear\n"),
+                        ("privacy-review", "")):
+        assert task_record(root, "package")["stage"] == name  # from the first, and none passed over
+        assert name not in task_record(root, "package")["passed"]
+        out, _ = closing(root, name, "pass" if name.endswith("review") else None, extra=extra)
+        assert step_of(root, "package") > first or task_record(root, "package")["stage"] == "human-approval"
+        seen.append(out)
+    assert task_record(root, "package")["stage"] == "human-approval"
+    for out in seen:  # no final check is given the build's file, so the claim reaches none of them
+        assert "/api/build.md" not in out and "sent work back" not in out
+    assert sorted(task_record(root, "package")["passed"]) == ["integration", "package-review", "privacy-review",
+                                                              "security-screen"]
+    assert "stage privacy-review: passed over" not in log(root)
+    out, _ = summary(root)
+    assert "checks that sent work back: privacy-review\nbuilds that changed nothing after a check sent them back, or after a change to what was agreed: 1\n" \
+        in out
+
+
+def test_a_closer_review_begun_and_not_passed_stays_required(started):
+    built(started)
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    closing(started, "security-screen", extra="screen: flagged\n",
+            body=BODIES["security-screen"].replace("## Findings\n\n- None.", "## Findings\n\n- src/app.py: a look."))
+    assert record(started).get("closer_due", False) is False
+    _, since = dispatch(started)
+    assert record(started)["closer_due"] is True  # set when the closer review is dispatched
+    out = ok(started, "production", "dispatch", SLUG, "--since", since)  # begun again: still required
+    assert record(started)["closer_due"] is True
+    art(started, "package", "security-review", step_of(started, "package"), "fail",
+        body=BODIES["security-review"].replace(*FINDING["security-review"]))
+    ok(started, "production", "fail", SLUG, "package", "security-review", "--reopen", "api", "--since", since_of(out))
+    held = record(started)
+    assert (held["closer"], held["closer_due"], held["sent_back"]) == ([], True, ["security-review"])
+    stage(started, "api", "build")
+    checked(started, "api")
+    closing(started, "package-review", "pass")
+    closing(started, "integration")  # no quick screen this time, whatever it would say
+    assert record(started)["closer"] == ["unfinished"] and task_record(started, "package")["stage"] == "security-review"
+    assert ("Production — task package, stage security-screen: passed over — a closer review is required: %s"
+            % UNFINISHED) in log(started)
+    out, since = dispatch(started)
+    assert "This is the full review\nReason for the full review: %s\n" % UNFINISHED in out
+    art(started, "package", "security-review", step_of(started, "package"), "pass")
+    ok(started, "production", "pass", SLUG, "package", "security-review", "--since", since)
+    assert record(started)["closer_due"] is False  # cleared only when a closer review passes
+    out, _ = summary(started)
+    assert "closer security review: recorded, because %s\n" % UNFINISHED in out
+    reject(started, "package")
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    assert record(started)["closer"] == [] and task_record(started, "package")["stage"] == "security-screen"
+    # begun once more, and the package amended before it passed: still required in the next run
+    closing(started, "security-screen", extra="screen: flagged\n",
+            body=BODIES["security-screen"].replace("## Findings\n\n- None.", "## Findings\n\n- src/app.py: a look."))
+    dispatch(started)
+    assert record(started)["closer_due"] is True
+    ok(started, "package", "amend", SLUG, "--reason", "Change what was agreed.")
+    assert record(started)["closer_due"] is True
+    restart(started)
+    built(started)
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    assert record(started)["closer"] == ["unfinished"] and task_record(started, "package")["stage"] == "security-review"
+
+
+def test_a_flagged_screen_begun_again_and_then_clear_still_requires_the_closer_review(started):
+    built(started)
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    _, since = dispatch(started)
+    art(started, "package", "security-screen", step_of(started, "package"), extra="screen: flagged\n",
+        body=BODIES["security-screen"].replace("## Findings\n\n- None.", "## Findings\n\n- src/app.py: a look."))
+    out = ok(started, "production", "dispatch", SLUG, "--since", since)  # its flag, not recorded
+    art(started, "package", "security-screen", step_of(started, "package"), extra="screen: clear\n")
+    ok(started, "production", "pass", SLUG, "package", "security-screen", "--since", since_of(out))
+    assert record(started)["closer"] == ["unfinished"]
+    assert task_record(started, "package")["stage"] == "security-review"
+
+
+def test_the_unfinished_reason_says_only_what_is_known(started):
+    assert production.REASONS[-1] == ("unfinished", UNFINISHED)
+    for word in ("found", "problem", "fail", "finding", "unsafe"):
+        assert word not in UNFINISHED
+    # required here only because the change drafts SECURITY.md: it began, and did not pass
+    built(started)
+    closing(started, "package-review", "pass")
+    draft(started, "canon/SECURITY.md", "# Security\n")
+    closing(started, "integration")
+    assert record(started)["closer"] == ["drafts"]
+    send_back(started, "security-review", "package")
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    assert record(started)["closer"] == ["drafts", "unfinished"]
+    out, since = dispatch(started)
+    assert ("Reason for the full review: the change drafts SECURITY.md or PRIVACY.md\n"
+            "Reason for the full review: %s\n" % UNFINISHED) in out
+
+
+def test_summary_counts_unchanged_builds_checks_redone_and_steps_begun_again(started):
+    built(started)
+    _, since = dispatch(started)
+    art(started, "package", "package-review", step_of(started, "package"), "fail",
+        body=BODIES["package-review"].replace(*FINDING["package-review"]))
+    ok(started, "production", "dispatch", SLUG, "--since", since)  # its fail, not recorded
+    out = ok(started, "production", "dispatch", SLUG, "--begin-again")
+    art(started, "package", "package-review", step_of(started, "package"), "fail",
+        body=BODIES["package-review"].replace(*FINDING["package-review"]))
+    ok(started, "production", "fail", SLUG, "package", "package-review", "--reopen", "api", "--since",
+       since_of(out))
+    nothing_build(started, "api")
+    checked(started, "api")
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    closing(started, "security-screen", extra="screen: clear\n")
+    out, _ = summary(started)
+    assert ("privacy read: not needed\n"
+            "checks that sent work back: package-review\n"
+            "builds that changed nothing after a check sent them back, or after a change to what was agreed: 1\n"
+            "checks begun again without recording their result: 1\n"
+            "steps begun again without checking Masterwork's working files: 1\n"
+            "documents drafted: 0\n") in out
+    reject(started, "api")
+    nothing_build(started, "api")
+    checked(started, "api")
+    to_gate_again(started)
+    out, _ = summary(started)
+    assert ("checks that sent work back: package-review; human-approval\n"
+            "builds that changed nothing after a check sent them back, or after a change to what was agreed: 2\n") in out
+
+
+def test_a_dispatched_builds_refusals_name_the_dispatch_with_its_value(started):
+    built(started)
+    send_back(started, "package-review", "api")
+    _, since = dispatch(started)
+    art(started, "api", "build", step_of(started, "api"))
+    assert refused(started, "production", "pass", SLUG, "api", "build", "--since", since).endswith(
+        "This task was sent back by a final check. If its work is already right, a fresh Engineer can say so in its "
+        "build file with the header key built: nothing. Run mw production dispatch export-csv --since <value> to have "
+        "it look again. If the card is wrong, run mw package amend export-csv --reason '<why>' and correct the plan.")
+    touch(started, "api")
+    art(started, "api", "build", step_of(started, "api"), extra="built: nothing\n", body=NOTHING_BODY)
+    assert refused(started, "production", "pass", SLUG, "api", "build", "--since", since) == (
+        "the build's file says built: nothing, but 1 file under the card's Touches changed since api began, so that "
+        "claim is not true. Run mw production dispatch export-csv --since <value> so a fresh Engineer reports what "
+        "is there.")
+
+
+def to_gate_again(root):
+    closing(root, "package-review", "pass")
+    closing(root, "integration")
+    closing(root, "security-screen", extra="screen: clear\n")
+    assert task_record(root, "package")["stage"] == "human-approval"
+
+
+def test_only_a_build_is_given_the_report(started):
+    built(started)
+    send_back(started, "package-review", "api")
+    out = nothing_build(started, "api")
+    assert REPORT % (FACTORY, "package-review") + "\n" in dispatch_text(out)  # inside the dispatch text
+    assert dispatch_text(out).index("Your card is at ") < dispatch_text(out).index("A final check sent work back")
+    for out in checked(started, "api"):  # never at a test or a review
+        assert "sent work back" not in out and "package-review.md" not in out
+    for name, extra in (("package-review", ""), ("integration", ""), ("security-screen", "screen: clear\n")):
+        out, _ = closing(started, name, "pass" if name == "package-review" else None, extra=extra)
+        assert "sent work back" not in out  # nor at any final check
+    reject(started, "api")  # the person's rejection has no report, so none is named
+    assert record(started)["sent_back"] == ["package-review", "human-approval"]
+    out = nothing_build(started, "api")
+    assert "sent work back" not in out and "/package/" not in out
+    checked(started, "api")
+    send_back(started, "package-review", "store")  # each once, the latest last
+    assert record(started)["sent_back"] == ["human-approval", "package-review"]
+    for task in ("store", "api"):  # every build that runs, the task that depends on it included
+        out = nothing_build(started, task)
+        assert REPORT % (FACTORY, "package-review") + "\n" in dispatch_text(out)
+        checked(started, task)
+    closing(started, "package-review", "pass")
+    closing(started, "integration")
+    closing(started, "security-screen", extra="screen: flagged\n",
+            body=BODIES["security-screen"].replace("## Findings\n\n- None.", "## Findings\n\n- src/app.py: a look."))
+    send_back(started, "security-review", "api")
+    out = nothing_build(started, "api")
+    assert REPORT % (FACTORY, "security-review") + "\n" in dispatch_text(out)
+    assert "security-reviewer/" not in out  # its own folder, where the detail is, is never named
+    assert record(started)["sent_back"] == ["human-approval", "package-review", "security-review"]
+
+
+# --- after an amend: where the first run began, and what was learned about the code (B-0021) ---
+
+CARRY_LOST = ("the record of where the earlier run began is not the one mw wrote, so files built before the change "
+              "are not in this run's final checks.")
+CARRIED_NOTHING = ("nothing under the card's Touches changed since %s began, so there is no change to record. This "
+                   "run began again after a change to what was agreed, so its work may have been built before that. "
+                   "If its work is already right, a fresh Engineer can say so in its build file with the header key "
+                   "built: nothing. Run mw production dispatch export-csv --since <value> to have it look again. If "
+                   "the card is wrong, run mw package amend export-csv --reason '<why>' and correct the plan.")
+NOTHING_SINCE_THE_RUN = ("the build's file says built: nothing, but nothing under the card's Touches changed since the "
+                         "run began, so the checks would have no work to read. Make the change the card asks for, then "
+                         "run mw production pass export-csv %s build. If the card is wrong, run mw package amend "
+                         "export-csv --reason '<why>' and correct the plan.")
+
+
+def restart(root, text=None, before=None):
+    """Amend the package if it is still agreed, agree it again with `text` as its plan, and start production."""
+    if package.load(root, SLUG).state in ("approved", "in-production"):
+        ok(root, "package", "amend", SLUG, "--reason", "Change what was agreed.")
+    if text is not None:
+        write_plan(root, text)
+    if before is not None:
+        before(root)
+    approve(root)
+    return ok(root, "production", "start", SLUG)
+
+
+def start_record(root):
+    mark = record(root)["start"]
+    return json.loads((root / FACTORY / "package" / ("start-%d.json" % mark["step"])).read_text())
+
+
+def whole_change(root):
+    return json.loads((root / FACTORY / "package" / ("changes-%d.json" % step_of(root, "package"))).read_text())
+
+
+WIDER = PLAN.replace(cards("store", "api"), card("store", touches=("`src/app.py`", "`docs/guide.md`")) + "\n"
+                     + card("api"))
+WITH_DOCS = (PLAN.replace("---\n# Production", "  - id: docs\n    format: standard\n    depends_on: [api]\n---\n"
+                          "# Production") + "\n" + card("docs", touches=("`docs/guide.md`",)))
+
+
+def test_an_amend_keeps_where_the_first_run_began(started):
+    built(started)
+    held = record(started)
+    first = start_record(started)
+    assert (first["touches"], first["files"]["entries"]) == (["src/app.py"], {})
+    ok(started, "package", "amend", SLUG, "--reason", "Change what was agreed.")
+    assert record(started) == {"start": held["start"], "salt": held["salt"], "noticed": 0}
+    guide = started / "docs" / "guide.md"
+    out = restart(started, WIDER, before=lambda root: (guide.parent.mkdir(exist_ok=True), guide.write_text("# Guide\n")))
+    assert CARRY_LOST not in out
+    now_held = record(started)
+    assert now_held["salt"] == held["salt"]  # the key is kept: no new one is made
+    assert now_held["start"]["step"] > held["start"]["step"] and now_held["carried"] is True
+    again = start_record(started)
+    assert again["touches"] == ["src/app.py", "docs/guide.md"]
+    # src/app.py, built in the first run, still counts from before it; docs/guide.md is taken as it is now
+    assert again["files"]["entries"] == {"docs/guide.md": "sha256:%s" % changes.digest(b"# Guide\n")}
+    assert set(again.get("lines", {})) == {"docs/guide.md"}
+
+
+def test_a_package_amended_before_production_carries_nothing(planned):
+    ok(planned, "package", "amend", SLUG, "--reason", "Change what was agreed.")
+    assert record(planned) == {}
+    out = restart(planned)
+    assert CARRY_LOST not in out and record(planned).get("carried", False) is False
+    assert start_record(planned)["touches"] == ["src/app.py"]
+
+
+def test_the_final_checks_cover_code_built_before_an_amend(planned):
+    (planned / "src").mkdir()
+    (planned / "src" / "app.py").write_text("one\ntwo\nthree\n")
+    ok(planned, "production", "start", SLUG)
+    built(planned)  # store adds line 4, api line 5
+    restart(planned)
+    built(planned)  # each adds one more line
+    whole = whole_change(planned)
+    assert (whole["counted_from"], whole["before_step"]) == ("run", record(planned)["start"]["step"])
+    assert [(c["path"], c["kind"], c["lines"]) for c in whole["changed"]] == [
+        ("src/app.py", "changed", [{"from": 4, "to": 7, "removed": 0}])]  # from before the first run
+    assert changes_of(planned, "package")["changed"] == 1
+
+
+@pytest.mark.parametrize("how", ["edited", "removed", "older"])
+def test_a_start_record_changed_since_is_not_used_and_start_says_so(started, how):
+    built(started)
+    file = started / FACTORY / "package" / "start-1.json"
+    ok(started, "package", "amend", SLUG, "--reason", "Change what was agreed.")
+    kept = record(started)["salt"]
+    if how == "edited":
+        file.write_bytes(file.read_bytes() + b" ")
+    elif how == "removed":
+        file.unlink()
+    else:  # with its mark, but without the paths it covered, as a run begun before this change wrote it
+        held = json.loads(file.read_text())
+        del held["touches"]
+        written = changes.dumps(held)
+        file.write_bytes(written)
+        m = package.load(started, SLUG)
+        m.production["start"] = dict(m.production["start"], sha256=changes.digest(written))
+        package.save(started, m)
+    out = restart(started)
+    assert out.endswith("\n%s\n" % CARRY_LOST)
+    assert MARKER not in out and "start-1.json" not in out
+    assert record(started).get("carried", False) is False and record(started)["salt"] == kept
+    assert set(start_record(started)["files"]["entries"]) == {"src/app.py"}  # as it is now
+    _, since = dispatch(started)  # and no build may claim it changed nothing
+    art(started, "store", "build", step_of(started), extra="built: nothing\n", body=NOTHING_BODY)
+    assert refused(started, "production", "pass", SLUG, "store", "build", "--since", since).startswith(
+        "built: nothing is only for a task that a final check")
+
+
+def test_an_amend_clears_the_report_and_the_words(started):
+    built(started)
+    send_back(started, "package-review", "api")
+    nothing_build(started, "api")
+    _, since = dispatch(started)
+    art(started, "api", "test", step_of(started, "api"), "fail")
+    ok(started, "production", "dispatch", SLUG, "--since", since)  # its fail, not recorded
+    out = ok(started, "production", "dispatch", SLUG, "--begin-again")
+    said_ok(started, "--since", since_of(out), words="Keep the totals.")
+    held = record(started)
+    for key in ("sent_back", "said", "unchanged", "redone", "begun_again", "dispatched"):
+        assert held.get(key), key
+    ok(started, "package", "amend", SLUG, "--reason", "Change what was agreed.")
+    assert set(record(started)) == {"start", "salt", "noticed"}
+    restart(started)
+    held = record(started)
+    assert [held.get(key) for key in ("sent_back", "said", "unchanged", "redone", "begun_again")] == [None] * 5
+    out = nothing_build(started, "store")
+    assert "sent work back" not in out and "/package/" not in out and NAMED not in out
+    out, _ = summary_after(started)
+    assert ("checks that sent work back: none\n"
+            "builds that changed nothing after a check sent them back, or after a change to what was agreed: 2\n"
+            "checks begun again without recording their result: 0\n"
+            "steps begun again without checking Masterwork's working files: 0\n") in out
+
+
+def summary_after(root):
+    """Carry a restarted run whose builds change nothing to its final approval, and read the summary."""
+    checked(root, "store")
+    nothing_build(root, "api")
+    checked(root, "api")
+    to_gate_again(root)
+    return summary(root)
+
+
+def test_a_built_task_may_end_with_nothing_to_change_after_an_amend(started):
+    built(started)
+    restart(started)
+    _, since = dispatch(started)
+    art(started, "store", "build", step_of(started))  # no change, and no claim
+    assert refused(started, "production", "pass", SLUG, "store", "build", "--since", since) == CARRIED_NOTHING % "store"
+    art(started, "store", "build", step_of(started), extra="built: nothing\n", body=NOTHING_BODY)
+    out = ok(started, "production", "pass", SLUG, "store", "build", "--since", since)
+    assert out.startswith("passed store/build; the build changed nothing, as its file says. The change record covers what changed under "
+                          "the card's Touches since the run began: 1 file (1 added, 0 changed, 0 removed).")
+    held = json.loads((started / FACTORY / "store" / ("changes-%d.json" % changes_of(started, "store")["step"]))
+                      .read_text())
+    assert (held["counted_from"], held["before_step"]) == ("run", record(started)["start"]["step"])
+    assert [(c["path"], c["kind"]) for c in held["changed"]] == [("src/app.py", "added")]
+    assert record(started)["unchanged"] == 1
+    checked(started, "store")
+    stage(started, "api", "build")  # a build that does change something also counts from where the run began
+    assert changes_of(started, "api")["added"] == 1
+
+
+def test_a_new_task_with_no_change_in_its_files_may_not(started):
+    built(started)
+    guide = started / "docs" / "guide.md"
+    restart(started, WITH_DOCS, before=lambda root: (guide.parent.mkdir(exist_ok=True), guide.write_text("# Guide\n")))
+    for task in ("store", "api"):
+        nothing_build(started, task)
+        checked(started, task)
+    _, since = dispatch(started)
+    art(started, "docs", "build", step_of(started, "docs"), extra="built: nothing\n", body=NOTHING_BODY)
+    assert refused(started, "production", "pass", SLUG, "docs", "build", "--since", since) == (
+        NOTHING_SINCE_THE_RUN % "docs")
+    touch(started, "docs", "docs/guide.md")
+    art(started, "docs", "build", step_of(started, "docs"))
+    ok(started, "production", "pass", SLUG, "docs", "build", "--since", since)
+    assert changes_of(started, "docs")["changed"] == 1
+
+
 # --- the summary and the approval ---
 
 def test_summary_prints_counts_outcomes_drafts_and_a_since_value_and_no_file_text(at_gate):
@@ -456,6 +943,10 @@ def test_summary_prints_counts_outcomes_drafts_and_a_since_value_and_no_file_tex
         "security screen: clear\n"
         "closer security review: not needed\n"
         "privacy read: not needed\n"
+        "checks that sent work back: none\n"
+        "builds that changed nothing after a check sent them back, or after a change to what was agreed: 0\n"
+        "checks begun again without recording their result: 0\n"
+        "steps begun again without checking Masterwork's working files: 0\n"
         "documents drafted: 1\n"
         "decision records drafted: 1\n"
         "whole change record at %s/package/changes-%d.json\n"

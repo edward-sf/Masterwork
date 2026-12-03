@@ -278,6 +278,7 @@ def test_start_moves_an_approved_package_with_a_plan_into_production(planned):
     assert (m.state, m.last_step) == ("in-production", 1)
     before = hashlib.sha256((planned / FACTORY / "store" / "before-1.json").read_bytes()).hexdigest()
     start = hashlib.sha256((planned / FACTORY / "package" / "start-1.json").read_bytes()).hexdigest()
+    assert re.fullmatch("[0-9a-f]{64}", m.production.pop("salt"))  # the key for line hashes: 32 random bytes
     assert m.production == {
         "tasks": [{"id": "store", "format": "standard", "stage": "build", "attempt": 1, "step": 1, "passed": {},
                    "before": {"step": 1, "sha256": before}, "changes": None},
@@ -407,7 +408,8 @@ def test_the_record_holds_only_identifiers_counters_and_hashes(complete):
     m = package.load(complete, SLUG)
     assert m.production["gates"] == [{"id": "G-001", "task": "package", "stage": "human-approval", "step": 10,
                                       "outcome": "approved"}]
-    assert set(m.production) == {"tasks", "gates", "start", "noticed", "closer"}
+    assert set(m.production) == {"tasks", "gates", "start", "noticed", "closer", "salt"}
+    assert re.fullmatch("[0-9a-f]{64}", m.production["salt"])
     assert set(m.production["start"]) == {"step", "sha256"} and m.production["noticed"] == 0
     assert m.production["closer"] == []
     for task in m.production["tasks"]:
@@ -682,6 +684,9 @@ def test_a_record_that_mw_did_not_write_is_an_error(started, damage):
 
 # --- the stage's file ---
 
+FORM_LAST = "Run mw production dispatch export-csv: the next Role is told what was wrong with the form."
+
+
 def stage_refusal(root, command="pass", task="store", stage="build"):
     return refused(root, "production", command, SLUG, task, stage)
 
@@ -786,8 +791,8 @@ def test_an_outcome_at_a_work_stage_is_refused(started):
     art(started, "store", "build", 1, "fail")
     assert stage_refusal(started) == (
         "store/build cannot be passed yet. Fix this problem in %s, then run mw production pass export-csv store "
-        "build again:\n  - line 5: outcome at a work stage: a build has no outcome; remove this line"
-        % where("store", "build"))
+        "build again:\n  - line 5: outcome at a work stage: a build has no outcome; remove this line\n%s"
+        % (where("store", "build"), FORM_LAST))
     assert do(started, "store", "build").startswith("passed store/build; ")
 
 
@@ -1030,13 +1035,18 @@ def test_every_stage_command_is_refused_once_the_spec_or_plan_is_not_as_approved
 # --- leaving production ---
 
 def test_amending_from_production_returns_to_shaping_and_resets_the_run(at_gate):
+    held = record(at_gate)
     assert ok(at_gate, "package", "amend", SLUG, "--reason", "the api needs paging") == (
         "package export-csv returned to shaping\n"
         "the security read of the plan no longer counts, because the package went back to shaping. The plan "
         "needs a new read.\n"
-        "production was reset; the files in .masterwork/packages/export-csv/factory/ were left where they are.\n")
+        "production was reset, except where the run began and the reasons for a closer security review; the files "
+        "in .masterwork/packages/export-csv/factory/ were left where they are.\n")
     m = package.load(at_gate, SLUG)
-    assert (m.state, m.approved_spec_sha256, m.approved_plan_sha256, m.production) == ("shaping", None, None, {})
+    assert (m.state, m.approved_spec_sha256, m.approved_plan_sha256) == ("shaping", None, None)
+    # where the run began, its key and what was learned about the code are kept (B-0021); the rest is cleared
+    assert m.production == {key: held[key] for key in ("start", "salt", "noticed", "closer_due") if key in held}
+    assert set(m.production) >= {"start", "salt", "noticed"}
     assert m.last_step == 10  # kept, so nothing left in factory/ can match a later step
     assert m.screening == {"security-engineer": "pending", "privacy-engineer": "pending"}
     assert (at_gate / where("store", "build")).is_file()
@@ -1207,6 +1217,7 @@ def test_status_names_every_field_of_every_task(started):
         "settings files: looked at; record at %s/store/changes-1.json\n"
         "  task api, step 4: 1 file (0 added, 1 changed, 0 removed); outside Touches: looked at with git; agent "
         "settings files: looked at; record at %s/api/changes-4.json\n"
+        "the person's words passed on: none\n"
         "%s\n" % (FACTORY, FACTORY, now(started, "api", "test", 5)))
     for row in out.splitlines()[1:4]:
         assert all(word in row for word in ("task ", "format ", "attempt ")) and (
@@ -1232,6 +1243,7 @@ def test_status_at_a_gate_and_when_complete(at_gate):
         "settings files: looked at; record at %s/api/changes-4.json\n"
         "  task package, step 7: 1 file (1 added, 0 changed, 0 removed); outside Touches: looked at with git; agent "
         "settings files: looked at; record at %s/package/changes-7.json\n"
+        "the person's words passed on: none\n"
         "Production is complete; finish it with mw package finish export-csv.\n" % (FACTORY, FACTORY, FACTORY))
 
 
@@ -1675,6 +1687,7 @@ def test_beginning_a_task_writes_its_before_snapshot_and_card(planned):
     assert before["outside"]["git"] is True and before["outside"]["complete"] is True
     assert "notes.txt" in before["outside"]["entries"] and "src/app.py" not in before["outside"]["entries"]
     assert not [path for path in before["outside"]["entries"] if path.startswith(".masterwork")]
+    assert before["lines"] == {"src/app.py": keyed(planned, "the person's own, uncommitted\n")}  # Touches only
     assert task_record(planned, "store")["before"] == {
         "step": 1, "sha256": hashlib.sha256(factory(planned, "store", "before-1.json").read_bytes()).hexdigest()}
     assert not factory(planned, "api", "card.md").exists()  # a task that has not begun has neither file
@@ -1713,11 +1726,12 @@ def test_a_build_pass_writes_the_change_record_and_records_its_hash(feature_pkg)
     record_ = json.loads(written.read_text(encoding="ascii"))
     now_hash = "sha256:%s" % hashlib.sha256((started / "src" / "app.py").read_bytes()).hexdigest()
     assert record_ == {
-        "schema_version": 1, "task": "store", "step": step, "before_step": step,
+        "schema_version": 1, "task": "store", "step": step, "before_step": step, "counted_from": "task",
         "tree_sha256": changes.tree_sha256({"src/app.py": now_hash}),
-        "changed": [{"path": "src/app.py", "kind": "added", "before": None, "after": now_hash},
+        "changed": [{"path": "src/app.py", "kind": "added", "before": None, "after": now_hash, "lines": None},
                     {"path": "src/old.py", "kind": "removed",
-                     "before": "sha256:%s" % hashlib.sha256(b"to be removed\n").hexdigest(), "after": None}]}
+                     "before": "sha256:%s" % hashlib.sha256(b"to be removed\n").hexdigest(), "after": None,
+                     "lines": None}]}
     assert changes_of(started, "store") == {
         "step": step, "sha256": hashlib.sha256(written.read_bytes()).hexdigest(), "added": 1, "changed": 0,
         "removed": 1, "git": True, "flagged": {}}
@@ -2002,7 +2016,8 @@ def test_a_test_or_review_must_name_the_current_change_record(started):
     art(started, "store", "test", 2, "pass", extra="changes: %s\n" % ("0" * 64))
     wrong = ("store/test cannot be passed yet. Fix this problem in %s, then run mw production pass export-csv store "
              "test again:\n  - line 6: changes: the hash is not the one mw recorded for this task's change record; "
-             "copy the hash from the position line mw printed when this stage began" % where("store", "test"))
+             "copy the hash from the position line mw printed when this stage began\n%s" % (where("store", "test"),
+                                                                                           FORM_LAST))
     assert stage_refusal(started, stage="test") == wrong
     assert stage_refusal(started, "fail", stage="test").startswith(
         "%s records outcome pass, so the stage cannot fail." % where("store", "test"))
@@ -2067,10 +2082,295 @@ def test_a_reopened_task_takes_a_new_snapshot(at_gate):
     step = task_record(at_gate, "store")["step"]
     assert step == 11 and task_record(at_gate, "store")["before"]["step"] == 11
     assert task_record(at_gate, "api")["before"] is None and changes_of(at_gate, "api") is None
-    # what the api task did to the same file is in the new record, so it is not counted as store's change
+    # what the api task did to the same file is in the new record, which tells only whether this build changed
+    # anything; once work was sent back, the change record counts from where the run began (S8)
     assert loaded(at_gate, "store", "before-11.json")["files"]["entries"]["src/app.py"] != \
         loaded(at_gate, "store", "before-1.json")["files"]["entries"].get("src/app.py")
-    assert "1 file (0 added, 1 changed, 0 removed)" in do(at_gate, "store", "build")
+    assert "1 file (1 added, 0 changed, 0 removed)" in do(at_gate, "store", "build")
+    assert loaded(at_gate, "store", "changes-11.json")["counted_from"] == "run"
+
+
+# --- nothing to change ---
+
+NOTHING = "built: nothing\n"
+NOTHING_BODY = BODIES["build"].replace("- Made the change.", "- Nothing to change: the card's Done when already holds.")
+SENT_BACK_B = ("nothing under the card's Touches changed since %s began, so there is no change to record. This task "
+               "was sent back by a final check. If its work is already right, a fresh Engineer can say so in its build "
+               "file with the header key built: nothing. Run mw production dispatch export-csv to have it look again. If "
+               "the card is wrong, run %s and correct the plan.")
+CLAIM_A = ("the build's file says built: nothing, but %s under the card's Touches changed since %s began, so that "
+           "claim is not true. Run mw production dispatch export-csv so a fresh Engineer reports what is there.")
+CLAIM_C = ("built: nothing is only for a task that a final check, or the person at the final approval, sent back, or "
+           "for a task in a run begun again after a change to what was agreed, and neither is true of %s. Make the "
+           "change the card asks for, then run mw production pass export-csv %s build. If the card is wrong, run %s "
+           "and correct the plan.")
+CLAIM_D = ("the build's file says built: nothing, but nothing under the card's Touches changed since the run began, so "
+           "the checks would have no work to read. Make the change the card asks for, then run mw production pass "
+           "export-csv %s build. If the card is wrong, run %s and correct the plan.")
+
+
+def claim(root, task):
+    """Write the build's file as an Engineer that found nothing to change would, at the task's current step."""
+    return art(root, task, "build", task_record(root, task)["step"], extra=NOTHING, body=NOTHING_BODY)
+
+
+def send_back(root, tasks):
+    return ok(root, "production", "answer", SLUG, "package", "human-approval", "reject", "--note", "No.",
+              "--reopen", tasks)
+
+
+def test_a_task_sent_back_may_end_its_build_with_nothing_to_change(at_gate):
+    send_back(at_gate, "api")
+    step = task_record(at_gate, "api")["step"]
+    claim(at_gate, "api")
+    (at_gate / "notes.txt").write_text("written outside the card's Touches\n")
+    # git, the agent settings files and the look outside Touches run for this build as for any build
+    assert refused(at_gate, "production", "pass", SLUG, "api", "build").startswith(
+        "1 file outside the card's Touches changed while task api was being built. ")
+    (at_gate / "notes.txt").unlink()
+    out = ok(at_gate, "production", "pass", SLUG, "api", "build")
+    assert out.startswith(
+        "passed api/build; the build changed nothing, as its file says. The change record covers what changed under "
+        "the card's Touches since the run began: 1 file (1 added, 0 changed, 0 removed). %s\n%s\n"
+        % (LOOKED, NONE_RISKY))
+    written = loaded(at_gate, "api", "changes-%d.json" % step)
+    assert (written["counted_from"], written["before_step"]) == ("run", record(at_gate)["start"]["step"])
+    assert [c["path"] for c in written["changed"]] == ["src/app.py"]
+    assert record(at_gate)["unchanged"] == 1 and record(at_gate)["sent_back"] == ["human-approval"]
+    assert "Production — api/build: nothing to change — step %d" % step in log(at_gate)
+    do(at_gate, "api", "test", "pass")  # the checks read the change since the run began, as for any build
+    do(at_gate, "api", "review", "pass")
+    assert active(at_gate) == ("package", "package-review")
+
+
+def test_a_build_that_changed_files_may_not_say_it_changed_nothing(started):
+    touch(started)
+    art(started, "store", "build", 1, extra=NOTHING, body=NOTHING_BODY)
+    assert stage_refusal(started) == CLAIM_A % ("1 file", "store")
+    assert active(started) == ("store", "build") and not factory(started, "store", "changes-1.json").exists()
+    touch(started, rel="src/app.py")
+    art(started, "store", "build", 1)  # without the claim, the same build passes
+    ok(started, "production", "pass", SLUG, "store", "build")
+
+
+def test_a_build_sent_back_that_changed_files_may_not_say_it_changed_nothing_either(at_gate):
+    send_back(at_gate, "api")
+    touch(at_gate, "api")
+    claim(at_gate, "api")
+    assert refused(at_gate, "production", "pass", SLUG, "api", "build") == CLAIM_A % ("1 file", "api")
+    assert record(at_gate).get("unchanged", 0) == 0
+
+
+def test_a_first_build_may_not_say_it_changed_nothing(started):
+    claim(started, "store")
+    assert stage_refusal(started) == CLAIM_C % ("store", "store", AMEND)
+    assert active(started) == ("store", "build") and record(started).get("unchanged", 0) == 0
+
+
+def test_a_task_back_from_its_own_test_may_not_say_it_changed_nothing_before_any_final_check(started):
+    do(started, "store", "build")
+    do(started, "store", "test", "fail", command="fail")
+    claim(started, "store")  # the first build's change is still there, so the claim is not true
+    assert stage_refusal(started) == CLAIM_A % ("1 file", "store")
+    (started / "src" / "app.py").unlink()  # as the task began: and still no final check has sent it back
+    claim(started, "store")
+    assert stage_refusal(started) == CLAIM_C % ("store", "store", AMEND)
+    art(started, "store", "build", task_record(started, "store")["step"])
+    assert stage_refusal(started) == (
+        "nothing under the card's Touches changed since store began, so there is no change to record. Make the "
+        "change the card asks for, then run %s again. If the card is wrong, run %s and correct the plan."
+        % (PASS_BUILD, AMEND))
+    assert "sent_back" not in record(started)
+
+
+def test_an_unchanged_build_without_the_claim_is_still_refused(at_gate):
+    send_back(at_gate, "api")
+    art(at_gate, "api", "build", task_record(at_gate, "api")["step"])
+    assert refused(at_gate, "production", "pass", SLUG, "api", "build") == SENT_BACK_B % ("api", AMEND)
+    assert active(at_gate) == ("api", "build")
+
+
+def test_a_card_the_run_never_changed_may_not_claim_nothing(at_gate):
+    (at_gate / "src" / "app.py").unlink()  # the files are as they were when the run began
+    send_back(at_gate, "store")
+    claim(at_gate, "store")
+    assert refused(at_gate, "production", "pass", SLUG, "store", "build") == CLAIM_D % ("store", AMEND)
+    assert active(at_gate) == ("store", "build") and record(at_gate).get("unchanged", 0) == 0
+
+
+def test_after_a_send_back_every_build_counts_from_the_run(planned):
+    (planned / "src").mkdir()
+    (planned / "src" / "app.py").write_text("one\ntwo\nthree\n")
+    ok(planned, "production", "start", SLUG)
+    run_task(planned, "store")  # adds line 4
+    run_task(planned, "api")    # adds line 5
+    close(planned)
+    send_back(planned, "store")  # store and api, which depends on it
+    edit(planned, 2, "TWO\n")
+    out = do(planned, "store", "build")
+    assert "; recorded the change record: 1 file (0 added, 1 changed, 0 removed). " in out
+    step = changes_of(planned, "store")["step"]
+    written = loaded(planned, "store", "changes-%d.json" % step)
+    assert (written["counted_from"], written["before_step"]) == ("run", 1)
+    # the lines that were sent back are listed with this build's, so the checks judge the whole work
+    assert lines_in(planned, "store", step) == {
+        "src/app.py": [{"from": 2, "to": 2, "removed": 1}, {"from": 4, "to": 6, "removed": 0}]}
+    do(planned, "store", "test", "pass")
+    do(planned, "store", "review", "pass")
+    claim(planned, "api")  # an unchanged build counts from the run too
+    ok(planned, "production", "pass", SLUG, "api", "build")
+    step = changes_of(planned, "api")["step"]
+    assert loaded(planned, "api", "changes-%d.json" % step)["counted_from"] == "run"
+    assert lines_in(planned, "api", step) == lines_in(planned, "store", changes_of(planned, "store")["step"])
+
+
+def test_a_changed_start_record_refuses_the_build(at_gate):
+    send_back(at_gate, "api")
+    start = factory(at_gate, "package", "start-%d.json" % record(at_gate)["start"]["step"])
+    start.write_bytes(start.read_bytes() + b" ")
+    said = ("the record of where the run began is not the one mw wrote, so what the build changed cannot be told. "
+            "Run %s to run production again." % AMEND)
+    claim(at_gate, "api")
+    assert refused(at_gate, "production", "pass", SLUG, "api", "build") == said
+    touch(at_gate, "api")
+    art(at_gate, "api", "build", task_record(at_gate, "api")["step"])
+    assert refused(at_gate, "production", "pass", SLUG, "api", "build") == said
+    assert active(at_gate) == ("api", "build")
+
+
+# --- which lines changed ---
+
+def keyed(root, *lines):
+    """The line hashes a record keeps for these lines, with the run's own key."""
+    salt = bytes.fromhex(record(root)["salt"])
+    return "".join(hashlib.sha256(salt + line.encode("utf-8")).hexdigest()[:16] for line in lines)
+
+
+def lines_in(root, task, step):
+    return {entry["path"]: entry["lines"] for entry in loaded(root, task, "changes-%d.json" % step)["changed"]}
+
+
+def edit(root, number, text, rel="src/app.py"):
+    """Change one line of a file under Touches, as a build might."""
+    f = root / rel
+    lines = f.read_text(encoding="utf-8").splitlines(keepends=True)
+    lines[number - 1] = text
+    f.write_text("".join(lines), encoding="utf-8")
+
+
+def test_the_lines_of_a_task_count_from_when_it_began(planned):
+    (planned / "src").mkdir()
+    (planned / "src" / "app.py").write_text("one\ntwo\nthree\n")
+    ok(planned, "production", "start", SLUG)
+    started = loaded(planned, "package", "start-1.json")
+    assert started["lines"] == {"src/app.py": keyed(planned, "one\n", "two\n", "three\n")}
+    assert loaded(planned, "store", "before-1.json")["lines"] == started["lines"]
+    do(planned, "store", "build")  # adds line 4
+    assert lines_in(planned, "store", 1) == {
+        "src/app.py": [{"from": 4, "to": 4, "removed": 0}]}
+    assert loaded(planned, "store", "changes-1.json")["counted_from"] == "task"
+    do(planned, "store", "test", "fail", command="fail")
+    edit(planned, 1, "ONE\n")
+    do(planned, "store", "build")  # adds line 5 too: the record still counts from when store began
+    step = changes_of(planned, "store")["step"]
+    assert lines_in(planned, "store", step) == {
+        "src/app.py": [{"from": 1, "to": 1, "removed": 1}, {"from": 4, "to": 5, "removed": 0}]}
+    do(planned, "store", "test", "pass")
+    do(planned, "store", "review", "pass")
+    api_began = task_record(planned, "api")["before"]["step"]
+    assert set(loaded(planned, "api", "before-%d.json" % api_began)["lines"]) == {"src/app.py"}
+    do(planned, "api", "build")  # what store did is where api began, so only api's own line is listed
+    assert lines_in(planned, "api", changes_of(planned, "api")["step"]) == {
+        "src/app.py": [{"from": 6, "to": 6, "removed": 0}]}
+
+
+def test_a_persons_own_uncommitted_lines_are_not_the_builds(planned):
+    (planned / "src").mkdir()
+    (planned / "src" / "app.py").write_text("".join("line %d\n" % n for n in range(1, 6)))
+    git(planned, "add", "src/app.py")
+    git(planned, "commit", "-q", "-m", "the person's own")
+    edit(planned, 2, "line 2, the person's own uncommitted edit\n")
+    ok(planned, "production", "start", SLUG)
+    edit(planned, 4, "line 4, the build's\n")
+    art(planned, "store", "build", 1)
+    ok(planned, "production", "pass", SLUG, "store", "build")
+    assert lines_in(planned, "store", 1) == {"src/app.py": [{"from": 4, "to": 4, "removed": 1}]}
+
+
+def test_a_run_begun_without_a_salt_goes_on_without_lines(planned):
+    (planned / "src").mkdir()
+    (planned / "src" / "app.py").write_text("one\n")
+    ok(planned, "production", "start", SLUG)
+    m = package.load(planned, SLUG)
+    del m.production["salt"]  # as a run begun before line hashes were kept
+    package.save(planned, m)
+    run_task(planned, "store")
+    assert lines_in(planned, "store", 1) == {"src/app.py": None}
+    api_began = task_record(planned, "api")["before"]["step"]
+    assert "lines" not in loaded(planned, "api", "before-%d.json" % api_began)
+    run_task(planned, "api")
+    assert lines_in(planned, "api", changes_of(planned, "api")["step"]) == {"src/app.py": None}
+    close(planned)
+    assert lines_in(planned, "package", changes_of(planned, "package")["step"]) == {"src/app.py": None}
+    ok(planned, "production", "answer", SLUG, "package", "human-approval", "approve", "--note", "Asked; yes.")
+    assert "finished package export-csv." in ok(planned, "package", "finish", SLUG)
+
+
+def everything_under(root, folder):
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted((root / folder).rglob("*")) if f.is_file()}
+
+
+def test_the_salt_is_in_no_record_and_no_output(planned):
+    touch(planned)
+    said = [ok(planned, "production", "start", SLUG)]
+    salt = record(planned)["salt"]
+    assert re.fullmatch("[0-9a-f]{64}", salt)
+    for task in ("store", "api"):
+        said.append(ok(planned, "production", "dispatch", SLUG))
+        said.append(do(planned, task, "build"))
+        for stage in ("test", "review"):
+            said.append(ok(planned, "production", "dispatch", SLUG))
+            said.append(do(planned, task, stage, "pass"))
+    said.append(ok(planned, "production", "status", SLUG))
+    close(planned)
+    said.append(ok(planned, "production", "summary", SLUG))
+    said.append(ok(planned, "production", "answer", SLUG, "package", "human-approval", "approve", "--note",
+                   "Asked; yes."))
+    manifest = ".masterwork/packages/%s/package.md" % SLUG
+    held = everything_under(planned, ".masterwork")
+    assert [path for path, data in held.items() if salt.encode("ascii") in data] == [manifest]
+    assert not [out for out in said if salt in out]
+    said.append(ok(planned, "package", "finish", SLUG))
+    assert not [out for out in said if salt in out]
+    for folder in (".masterwork", "masterwork"):
+        assert not [path for path, data in everything_under(planned, folder).items()
+                    if salt.encode("ascii") in data or b"salt" in data], folder
+
+
+DISPATCHED_PATH = re.compile(r"\.masterwork/[^\s,;]+")
+
+
+def test_no_dispatch_names_a_record_with_line_hashes(planned):
+    touch(planned)  # a file under Touches before the run: the start record and the first before record hold lines
+    ok(planned, "production", "start", SLUG)
+    assert loaded(planned, "package", "start-1.json")["lines"] and loaded(planned, "store", "before-1.json")["lines"]
+    texts = []
+    while active(planned) != ("package", "human-approval"):
+        task, stage = active(planned)
+        texts.append(ok(planned, "production", "dispatch", SLUG))
+        if stage == "build":
+            touch(planned, task)
+        outcome = "pass" if stage in ("test", "review", "package-review", "security-review", "privacy-review") else None
+        art(planned, task, stage, task_record(planned, task)["step"], outcome)
+        ok(planned, "production", "pass", SLUG, task, stage)
+    named = {path.rstrip(".") for text in texts for path in DISPATCHED_PATH.findall(text)}
+    records = sorted(path for path in named if path.endswith(".json"))
+    assert records and all(re.search(r"/changes-\d+\.json$|/package/before-\d+\.json$", path) for path in records)
+    for path in records:
+        assert "lines" not in json.loads((planned / path).read_text(encoding="ascii")), path
+    hashed = [value[:16] for name in ("package/start-1.json", "store/before-1.json")
+              for value in loaded(planned, *name.split("/"))["lines"].values()]
+    assert hashed and not [text for text in texts for value in hashed if value in text]
 
 
 def test_recheck_covers_the_change_records(at_gate):
@@ -2141,19 +2441,20 @@ def test_every_problem_with_a_stage_file_is_listed_at_once(started):
     assert out.split("\n") == [
         "store/build cannot be passed yet. Fix these 8 problems in %s, then run %s again:" % (
             where("store", "build"), PASS_BUILD),
-        "  - line 5: unknown header key: the header of a build file may hold only task, stage and step; remove "
-        "this line",
+        "  - line 5: unknown header key: the header of a build file may hold only task, stage, step and built; "
+        "remove this line",
         "  - line 5: # in the header: a header line may not hold the # character (a number sign); remove it, or "
         "put the words in the body",
         '  - line 7: only blank lines may come between the header and the first part; start the body with '
         '"## Built"',
         '  - the Checked part names no command; add an item that starts with "- " and puts the command that was '
         'run in backticks, then what happened',
-        '  - the parts of a build file must be "Built", "Checked", "Left open" and "Untrusted content noticed", '
-        'each once and in that order; the problem is at line 13',
+        '  - line 13: this heading is not one a build file may hold there; the parts are "Built", "Checked", "Left open" '
+        'and "Untrusted content noticed", each once and in that order, and anything else goes in one "Notes" part',
         '  - the build file has no "Built" part; add a "## Built" heading',
         '  - the build file has no "Left open" part; add a "## Left open" heading',
-        '  - the build file has no "Untrusted content noticed" part; add a "## Untrusted content noticed" heading']
+        '  - the build file has no "Untrusted content noticed" part; add a "## Untrusted content noticed" heading',
+        FORM_LAST]
     assert MARKER not in out
     assert active(started) == ("store", "build")
 
@@ -2163,8 +2464,8 @@ def test_stage_file_problems_past_fifty_are_counted_with_the_command_to_run(star
     art(started, "store", "build", 1, extra="".join("k%d: 1\n" % n for n in range(52)))
     lines = stage_refusal(started).split("\n")
     assert lines[0].startswith("store/build cannot be passed yet. Fix these 52 problems in ")
-    assert len(lines) == 52 and lines[-1] == (
-        "  and 2 more problems, not listed; fix the ones above, then run %s again" % PASS_BUILD)
+    assert len(lines) == 53 and lines[-2:] == [
+        "  and 2 more problems, not listed; fix the ones above, then run %s again" % PASS_BUILD, FORM_LAST]
 
 
 def test_a_stage_file_may_not_hold_the_projects_or_the_home_folders_path(started, monkeypatch):

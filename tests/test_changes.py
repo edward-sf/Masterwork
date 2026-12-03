@@ -12,6 +12,7 @@ from conftest import git
 from masterwork import GitError, changes, gitops
 
 MARKER = "zzmarkerzz"
+SALT = bytes(range(32))  # the key for line hashes: 32 bytes, as `mw production start` makes them
 
 
 def sha(text):
@@ -132,31 +133,38 @@ def test_changes_list_added_changed_and_removed(tree):
     put(tree, "src/new.py", "new\n")
     (tree / "tests" / "test_app.py").unlink()
     now = changes.look(tree, ["src/", "tests/"]).entries
-    assert changes.changed(before, now) == [
-        {"path": "src/app.py", "kind": "changed", "before": sha("one\n"), "after": sha("one, changed\n")},
-        {"path": "src/new.py", "kind": "added", "before": None, "after": sha("new\n")},
-        {"path": "tests/test_app.py", "kind": "removed", "before": sha("three\n"), "after": None}]
+    assert changes.changed(before, now) == [  # with no line hashes, no file has lines
+        {"path": "src/app.py", "kind": "changed", "before": sha("one\n"), "after": sha("one, changed\n"),
+         "lines": None},
+        {"path": "src/new.py", "kind": "added", "before": None, "after": sha("new\n"), "lines": None},
+        {"path": "tests/test_app.py", "kind": "removed", "before": sha("three\n"), "after": None, "lines": None}]
     assert changes.changed(now, now) == []
 
 
 def test_records_hold_paths_kinds_and_hashes_only(tree):
-    put(tree, "src/app.py", "the contents are %s\n" % MARKER)
-    files = changes.look(tree, ["src/"])
+    put(tree, "src/app.py", "the contents are %s\nkept\n" % MARKER)
+    files = changes.look(tree, ["src/"], salt=SALT)
     before = changes.before_record("store", 1, files, changes.look_at_settings(tree, ["src/"]),
                                    changes.look_through_git(tree, ["src/"]), changes.look_at_git(tree))
-    put(tree, "src/app.py", "%s again\n" % MARKER)
-    now = changes.look(tree, ["src/"]).entries
-    record = changes.change_record("store", 2, 1, now, changes.changed(files.entries, now))
+    put(tree, "src/app.py", "%s again\nkept\n" % MARKER)
+    found = changes.look(tree, ["src/"], salt=SALT)
+    now = found.entries
+    record = changes.change_record("store", 2, 1, now, changes.changed(files.entries, now, files.lines, found.lines))
+    hashed = set(files.lines.values()) | set(found.lines.values())
     for written in (changes.dumps(before), changes.dumps(record)):
         text = written.decode("ascii")
         assert MARKER not in text and str(tree) not in text
-        assert changes.loads(written) == json.loads(text)
+        assert not any(value[:16] in text for value in hashed)  # the line hashes are in neither record
+        assert SALT.hex() not in text and changes.loads(written) == json.loads(text)
     assert sorted(before) == ["files", "git_state", "outside", "schema_version", "step", "task", "watched"]
     assert before["outside"] == {"complete": True, "problem": None, "entries": {}, "git": False}
     assert before["git_state"] == {"complete": True, "problem": None, "entries": {"where": changes.NO_GIT},
                                    "git": False}
-    assert sorted(record) == ["before_step", "changed", "schema_version", "step", "task", "tree_sha256"]
-    assert sorted(record["changed"][0]) == ["after", "before", "kind", "path"]
+    assert sorted(record) == ["before_step", "changed", "counted_from", "schema_version", "step", "task",
+                              "tree_sha256"]
+    assert record["counted_from"] == "task"
+    assert sorted(record["changed"][0]) == ["after", "before", "kind", "lines", "path"]
+    assert record["changed"][0]["lines"] == [{"from": 1, "to": 1, "removed": 1}]  # line numbers and counts only
     assert changes.loads(b"not json") is None and changes.loads(b"[1]") is None
 
 
@@ -180,6 +188,247 @@ def test_under_means_the_item_or_inside_it():
     assert changes.under("src", items) and changes.under("src/a/b.py", items) and changes.under("README.md", items)
     assert not changes.under("srcs/a.py", items) and not changes.under("README.md.bak", items)
     assert not changes.under("docs/README.md", items)
+
+
+# --- which lines changed ---
+
+def numbered(count, start=1, word="line"):
+    return ["%s %d\n" % (word, n) for n in range(start, start + count)]
+
+
+def keyed(lines, salt=SALT):
+    """What a look keeps for a file's lines: the first 16 hex characters of SHA-256 over the key and each line."""
+    return "".join(hashlib.sha256(salt + line.encode("utf-8")).hexdigest()[:16] for line in lines)
+
+
+def lines_of(root, old, new, rel="src/app.py"):
+    """Write `old`, look, write `new`, look, and give the `lines` of the one changed entry."""
+    put(root, rel, "".join(old))
+    before = changes.look(root, [rel], salt=SALT)
+    put(root, rel, "".join(new))
+    now = changes.look(root, [rel], salt=SALT)
+    found = changes.changed(before.entries, now.entries, before.lines, now.lines)
+    assert [(entry["path"], entry["kind"]) for entry in found] == [(rel, "changed")]
+    return found[0]["lines"]
+
+
+def test_a_change_record_gives_the_lines_that_are_new_or_changed(tree):
+    old = numbered(10)
+    put(tree, "src/app.py", "".join(old))
+    before = changes.look(tree, ["src/"], salt=SALT)
+    assert before.lines["src/app.py"] == keyed(old) and len(before.lines["src/app.py"]) == 10 * 16
+    new = old[:2] + ["line 3, changed\n"] + old[3:5] + ["new a\n", "new b\n", "new c\n"] + old[7:]
+    put(tree, "src/app.py", "".join(new))
+    put(tree, "src/added.py", "all of it new\n")
+    now = changes.look(tree, ["src/"], salt=SALT)
+    found = changes.changed(before.entries, now.entries, before.lines, now.lines)
+    assert found == [
+        {"path": "src/added.py", "kind": "added", "before": None, "after": sha("all of it new\n"), "lines": None},
+        {"path": "src/app.py", "kind": "changed", "before": sha("".join(old)), "after": sha("".join(new)),
+         "lines": [{"from": 3, "to": 3, "removed": 1}, {"from": 6, "to": 8, "removed": 2}]}]
+    record = changes.change_record("store", 2, 1, now.entries, found)
+    assert record["counted_from"] == "task" and record["changed"] == found
+    assert changes.change_record("package", 9, 1, now.entries, found, counted_from="run")["counted_from"] == "run"
+    # a file whose last line gains its line ending has that line changed, and no line past the end
+    assert lines_of(tree, ["a\n", "b"], ["a\n", "b\n"]) == [{"from": 2, "to": 2, "removed": 1}]
+    assert lines_of(tree, ["a\n"], ["a\n", "b\n", "c\n"]) == [{"from": 2, "to": 3, "removed": 0}]
+    assert lines_of(tree, [], ["a\n"]) == [{"from": 1, "to": 1, "removed": 0}]  # an empty file has no lines
+    # line endings are part of a line: \r\n is one ending, and changing it changes the line
+    assert lines_of(tree, ["a\r\n", "b\r\n"], ["a\r\n", "c\r\n"]) == [{"from": 2, "to": 2, "removed": 1}]
+    assert lines_of(tree, ["a\r\n", "b\r\n"], ["a\r\n", "b\n"]) == [{"from": 2, "to": 2, "removed": 1}]
+
+
+def test_lines_taken_out_are_counted_where_they_stood(tree):
+    old = numbered(8)
+    assert lines_of(tree, old, old[:3] + old[5:]) == [{"after": 3, "removed": 2}]
+    assert lines_of(tree, old, old[1:]) == [{"after": 0, "removed": 1}]           # the first line
+    assert lines_of(tree, old, old[:6]) == [{"after": 6, "removed": 2}]           # the last two
+    assert lines_of(tree, old, []) == [{"after": 0, "removed": 8}]                # every line
+    assert lines_of(tree, old, old[:2] + old[3:6] + ["new\n"] + old[7:]) == [
+        {"after": 2, "removed": 1}, {"from": 6, "to": 6, "removed": 1}]
+
+
+def test_a_moved_line_is_listed(tree):
+    old = numbered(10)
+    moved = old[:2] + old[3:] + [old[2]]  # line 3 moved to the end
+    assert lines_of(tree, old, moved) == [{"after": 2, "removed": 1}, {"from": 10, "to": 10, "removed": 0}]
+    swapped = old[:4] + [old[5], old[4]] + old[6:]
+    listed = lines_of(tree, old, swapped)
+    assert listed and all("from" in entry or "after" in entry for entry in listed)
+    shown = {n for entry in listed if "from" in entry for n in range(entry["from"], entry["to"] + 1)}
+    assert shown & {5, 6}  # one of the two lines that changed places is listed as new where it now stands
+    # where the file holds many lines alike, the move still shows: the lines it passed over are listed
+    alike = ["pass\n"] * 6 + ["check()\n"] + ["pass\n"] * 6
+    after = ["check()\n"] + ["pass\n"] * 12
+    assert lines_of(tree, alike, after) == [{"after": 0, "removed": 6}, {"from": 2, "to": 7, "removed": 0}]
+
+
+def _replay(old, new, entries):
+    """Check `entries` against the two sides: in order, inside the file, and every line they leave out matched to
+    an equal line of the other side, in order. Then nothing changed is left unlisted."""
+    o = n = 0
+    last_end = -1
+    for entry in entries:
+        assert set(entry) in ({"from", "to", "removed"}, {"after", "removed"}), entry
+        assert entry["removed"] >= 0
+        if "from" in entry:
+            start, count = entry["from"] - 1, entry["to"] - entry["from"] + 1
+            assert count >= 1 and entry["to"] <= len(new)
+        else:
+            start, count = entry["after"], 0
+            assert entry["removed"] >= 1 and 0 <= start <= len(new)
+        assert start > last_end, entries  # in order, none touching the one before
+        while n < start:
+            assert o < len(old) and old[o] == new[n], (old, new, entries)
+            o, n = o + 1, n + 1
+        o, n = o + entry["removed"], n + count
+        assert o <= len(old)
+        last_end = n
+    assert old[o:] == new[n:], (old, new, entries)
+
+
+def test_the_comparison_never_lists_too_little():
+    import random
+    rng = random.Random(20261202)
+    for round_ in range(3000):
+        letters = "abcdefghij"[:rng.choice((2, 3, 5, 10))]
+        old = [rng.choice(letters) for _ in range(rng.randint(0, 40))]
+        if round_ % 3 == 0:  # unrelated
+            new = [rng.choice(letters) for _ in range(rng.randint(0, 40))]
+        else:  # edited: lines changed, added, removed and moved
+            new = list(old)
+            for _ in range(rng.randint(1, 6)):
+                at = rng.randint(0, len(new))
+                what = rng.random()
+                if what < 0.3:
+                    new.insert(at, rng.choice(letters + "xyz"))
+                elif what < 0.6 and at < len(new):
+                    del new[at]
+                elif what < 0.8 and at < len(new):
+                    new[at] = rng.choice(letters + "xyz")
+                elif new:
+                    new.insert(at, new.pop(rng.randrange(len(new))))
+        entries = changes._compare(old, new)
+        _replay(old, new, entries)
+        assert (entries == []) == (old == new)
+    unique = ["u%d" % n for n in range(200)]
+    for old, new in ((unique, unique[::-1]), (unique, unique[100:] + unique[:100]), (["a"] * 50, ["a"] * 49),
+                     (unique, []), ([], unique), (unique, unique[:50] + ["x"] + unique[50:])):
+        _replay(old, new, changes._compare(old, new))
+
+
+def test_slow_shapes_finish_within_five_seconds(tmp_path):
+    import time
+    cap = changes.LINE_MAX_LINES
+    unique = ["%016x" % n for n in range(cap)]
+    shapes = [
+        (["0" * 16] * cap, ["0" * 16] * (cap // 2) + ["1" * 16] + ["0" * 16] * (cap // 2 - 1)),  # all alike
+        (["a", "b"] * (cap // 2), ["b", "a"] * (cap // 2)),                                     # two, shifted
+        ([unique[n // 2] for n in range(cap)], [unique[n // 2] for n in range(cap)][::-1]),     # each twice
+        (unique, unique[::-1]),                                                                 # reversed
+        (unique, [line for block in range(49, -1, -1) for line in unique[block * 100:block * 100 + 100]]),
+        (unique, unique[1::2] + unique[0::2]),                                                  # interleaved
+    ]
+    began = time.monotonic()
+    for old, new in shapes:
+        _replay(old, new, changes._compare(old, new))
+    # a record full of files at the cap, hashed and compared as a pass does it
+    count = changes.RECORD_MAX_LINES // cap
+    for n in range(count):
+        put(tmp_path, "src/f%02d.py" % n, "".join("%d %s\n" % (n, line) for line in unique))
+    before = changes.look(tmp_path, ["src/"], salt=SALT)
+    assert len(before.lines) == count
+    for n in range(count):
+        put(tmp_path, "src/f%02d.py" % n, "".join("%d %s\n" % (n, line) for line in unique[::-1]))
+    now = changes.look(tmp_path, ["src/"], salt=SALT)
+    found = changes.changed(before.entries, now.entries, before.lines, now.lines)
+    assert len(found) == count and all(entry["lines"] for entry in found)
+    assert time.monotonic() - began < 5
+
+
+def test_a_carriage_return_inside_a_line_gives_null(tree):
+    for old, new in ((["a\rb\n", "c\n"], ["a\rb\n", "d\n"]), (["a\n", "c\n"], ["a\rb\n", "c\n"]),
+                     (["a\r", "c\n"], ["a\r", "d\n"]), (["a\r\r\n"], ["b\r\r\n"])):
+        put(tree, "src/app.py", "".join(old))
+        before = changes.look(tree, ["src/"], salt=SALT)
+        put(tree, "src/app.py", "".join(new))
+        now = changes.look(tree, ["src/"], salt=SALT)
+        assert before.complete and now.complete and "src/app.py" in now.entries
+        assert changes.changed(before.entries, now.entries, before.lines, now.lines)[0]["lines"] is None, (old, new)
+
+
+def test_a_changed_file_with_no_line_found_changed_gives_null(tree):
+    old, new = ["a\n", "b\n"], ["a\n", "b\n"]
+    put(tree, "src/app.py", "".join(old))
+    before = changes.look(tree, ["src/"], salt=SALT)
+    after = dict(before.entries, **{"src/app.py": sha("something else\n")})  # the hash moved, the lines did not
+    assert changes.changed(before.entries, after, before.lines, before.lines)[0]["lines"] is None
+    # either side without line hashes: a run begun without a key, or a record that does not hold them
+    assert changes.changed(before.entries, after, {}, before.lines)[0]["lines"] is None
+    assert changes.changed(before.entries, after, before.lines, None)[0]["lines"] is None
+    assert changes.changed(before.entries, after, {"src/app.py": "not hex"}, before.lines)[0]["lines"] is None
+
+
+def test_a_binary_long_or_large_file_has_no_lines_and_the_look_is_still_complete(tree):
+    cap, size = changes.LINE_MAX_LINES, changes.LINE_MAX_BYTES
+    assert (cap, size, changes.RECORD_MAX_LINES) == (5000, 1024 * 1024, 200000)
+    put(tree, "src/binary.py", "a\nb\x00c\n")
+    put(tree, "src/at-cap.py", "x\n" * cap)
+    put(tree, "src/past-cap.py", "x\n" * (cap + 1))
+    put(tree, "src/at-size.py", "y" * (size - 1) + "\n")
+    put(tree, "src/past-size.py", "y" * size + "\n")
+    put(tree, "src/no-ending.py", "x\n" * (cap - 1) + "x")  # 5,000 lines, the last without its ending
+    found = changes.look(tree, ["src/"], salt=SALT)
+    assert found.complete and found.problem is None
+    assert sorted(found.lines) == ["src/app.py", "src/at-cap.py", "src/at-size.py", "src/no-ending.py",
+                                   "src/util/io.py"]
+    for name in ("binary", "past-cap", "past-size"):  # each keeps its whole-file hash
+        assert found.entries["src/%s.py" % name] == sha((tree / "src" / ("%s.py" % name)).read_text())
+    assert changes.look(tree, ["src/"]).lines == {}  # with no key, no file has lines
+
+
+def test_past_the_line_budget_a_file_has_no_lines(tree, monkeypatch):
+    monkeypatch.setattr(changes, "RECORD_MAX_LINES", 10)
+    put(tree, "src/a.py", "".join(numbered(6)))
+    put(tree, "src/b.py", "".join(numbered(6)))
+    put(tree, "src/c.py", "".join(numbered(3)))
+    found = changes.look(tree, ["src/a.py", "src/b.py", "src/c.py"], salt=SALT)
+    assert found.complete and sorted(found.entries) == ["src/a.py", "src/b.py", "src/c.py"]
+    assert sorted(found.lines) == ["src/a.py", "src/c.py"]  # b would pass the budget; c still fits
+    assert sum(len(value) // 16 for value in found.lines.values()) <= 10
+
+
+NO_LINES = ["people.csv", "PEOPLE.CSV", "rows.tsv", "events.jsonl", "events.ndjson", "dump.sql", "db.dump",
+            "server.log", "Server.LOG", "people.ldif", "card.vcf", "cal.ics", "mail.eml", "box.mbox", "cert.pem",
+            "private.key", "PRIVATE.KEY", ".env", ".ENV", ".env.local", ".Env.Production", ".envrc", ".npmrc",
+            ".netrc", ".pypirc", ".ssh/config", ".aws/credentials", "deep/.SSH/known_hosts",
+            # the rest of the list a path the person's words name is refused for (S2), shared
+            "id_rsa", "id_ed25519.pub", "cert.p12", "cert.PFX", "credentials.json", "api_Token.txt",
+            ".gnupg/pubring.kbx"]
+
+
+@pytest.mark.parametrize("name", NO_LINES)
+def test_data_and_secret_files_get_no_line_hashes(tree, name):
+    put(tree, "src/%s" % name, "a row about someone\n")
+    found = changes.look(tree, ["src/"], salt=SALT)
+    assert found.complete and found.entries["src/%s" % name] == sha("a row about someone\n")
+    assert "src/%s" % name not in found.lines and "src/app.py" in found.lines
+
+
+@pytest.mark.parametrize("name", ["settings.json", "config.yaml", "config.yml", "layout.xml", "environment.py",
+                                  "keys.py", "logger.py", "csv_export.py", "README.md"])
+def test_settings_and_code_files_do_get_line_hashes(tree, name):
+    put(tree, "src/%s" % name, "a = 1\n")
+    assert "src/%s" % name in changes.look(tree, ["src/"], salt=SALT).lines
+
+
+def test_the_same_line_under_another_salt_has_another_hash(tree):
+    put(tree, "src/app.py", "the same line\n")
+    first = changes.look(tree, ["src/app.py"], salt=SALT).lines["src/app.py"]
+    other = changes.look(tree, ["src/app.py"], salt=bytes(32)).lines["src/app.py"]
+    assert len(first) == len(other) == 16 and first != other
+    assert changes.look(tree, ["src/app.py"], salt=SALT).lines["src/app.py"] == first == keyed(["the same line\n"])
+    assert first not in hashlib.sha256(b"the same line\n").hexdigest()  # never the line's plain hash
 
 
 # --- the agent settings files ---

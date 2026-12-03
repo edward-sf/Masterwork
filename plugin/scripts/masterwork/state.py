@@ -9,6 +9,12 @@ from .package import STATES  # noqa: F401  (the states are defined beside the ma
 from .screening import append_log
 
 AMENDABLE = ("approved", "in-production")
+# What an amend keeps of the production record (B-0021): where the run began, the key for its line hashes, the
+# count of text that tried to give instructions, and whether a closer security review began and has not passed.
+# Everything else (what sent work back, the person's words, the other counts, the tasks and the gates) is cleared,
+# so nothing from an earlier plan reaches a new task. Only `mw production start` reads what is kept, and it uses
+# only what is in the form `mw` writes.
+KEPT_BY_AMEND = ("start", "salt", "noticed", "closer_due")
 
 
 def _allowed(m: package.Manifest) -> Tuple[str, ...]:
@@ -176,7 +182,8 @@ def amend(root: Path, slug: str, reason: str) -> package.Manifest:
     if not reason:
         raise GuardError("a reason is required. Add --reason '<why>'.")
     m.state, m.approved_spec_sha256, m.approved_plan_sha256 = "shaping", None, None
-    m.production = {}  # last_step is kept: a file left from this run can never satisfy a later one
+    # last_step is kept too: a file left from this run can never satisfy a later one
+    m.production = {key: m.production[key] for key in KEPT_BY_AMEND if key in m.production}
     m.plan_read = None  # like screening: whatever is agreed next is read again
     m.screening = {r: (v if v == "n/a" else "pending") for r, v in m.screening.items()}
     package.save(root, m)

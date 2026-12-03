@@ -9,6 +9,10 @@ not list can be stopped: a fixed list of agent settings files, with or without g
 uses git, the files git lists as changed. The look through git is a check on changes nobody hid, not a
 barrier: it relies on what git reports.
 
+Given a key, a look also keeps a short keyed hash of each line of each file it hashes, from the same bytes, so
+a change record can say which lines are new or changed (`_compare`). A line's text is never kept. Data, log,
+secret and key files, by a fixed list of names, get no line hashes, and neither does a file past a limit.
+
 Nothing is read through a link, nothing that is not a regular file is opened, and nothing outside the
 project is opened at all. No function here refuses: a look that could not be finished says so in its
 `problem`, and the command that needs it decides what to tell the person.
@@ -43,6 +47,21 @@ UNNAMED = "name-sha256:"       # stands in a record for a name that may not be w
 LISTED, ABSENT, OTHER = "listed", "absent", "other"
 UNREAD = "unread"              # a file git lists that was not hashed, because the byte cap had been reached
 GIT_STATUS = ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
+# Line hashes: a file has them only below these limits, and a record holds at most RECORD_MAX_LINES of them.
+LINE_MAX_BYTES = CHUNK         # the file fits in the first piece read
+LINE_MAX_LINES = 5000
+RECORD_MAX_LINES = 200000
+LINE_HEX = 16                  # 64 bits of SHA-256 over the key and the line
+# Files that get no line hashes, matched without regard to case: data, log, secret and key files. A fixed list,
+# and it can miss a file. The secret names are the ones a path the person's words name is refused for (`is_secret`),
+# the one list for both.
+DATA_ENDINGS = (".csv", ".tsv", ".jsonl", ".ndjson", ".sql", ".dump", ".log", ".ldif", ".vcf", ".ics", ".eml",
+                ".mbox")
+SECRET_ENDINGS = (".pem", ".key", ".p12", ".pfx")
+SECRET_PREFIXES = (".env", "id_rsa", "id_ed25519", "credentials")  # `.env`, `.env.local`, `.envrc` and the like
+SECRET_NAMES = (".npmrc", ".netrc", ".pypirc")
+SECRET_INSIDE = ("token",)     # anywhere in the name
+SECRET_FOLDERS = (".ssh", ".aws", ".gnupg")
 
 
 @dataclass
@@ -57,6 +76,8 @@ class Look:
     unrecorded: List[str] = field(default_factory=list)    # names that may not be written to a record
     private: int = 0                                       # names holding the project's or the home folder's path
     git: bool = False                                      # for the look through git: whether there was git
+    lines: Dict[str, str] = field(default_factory=dict)    # given a key: each file's line hashes, joined; never kept
+                                                           # in `as_record`, so only the caller decides where
 
     @property
     def complete(self) -> bool:
@@ -121,19 +142,55 @@ def under(path: str, items: Sequence[str]) -> bool:
     return any(path == item or path.startswith(item + "/") for item in items)
 
 
+def is_secret(rel: str) -> bool:
+    """Whether a path is an environment, key or credential file by its name, or inside such a folder."""
+    parts = rel.casefold().split("/")
+    name = parts[-1]
+    return (name.endswith(SECRET_ENDINGS) or name.startswith(SECRET_PREFIXES) or name in SECRET_NAMES
+            or any(word in name for word in SECRET_INSIDE) or any(part in SECRET_FOLDERS for part in parts[:-1]))
+
+
+def has_no_lines(rel: str) -> bool:
+    """Whether a path is a data, log, secret or key file by its name, so it gets no line hashes."""
+    return rel.casefold().endswith(DATA_ENDINGS) or is_secret(rel)
+
+
+def line_hashes(data: bytes, salt: bytes) -> Optional[List[str]]:
+    """A keyed hash of each line, a line ending in `\n` or at the end of the file; None past a limit.
+
+    None for a file with a NUL byte, over LINE_MAX_BYTES or LINE_MAX_LINES, or with a carriage return that is
+    not part of `\r\n`, where a reader's line numbers could differ from these.
+    """
+    if len(data) > LINE_MAX_BYTES or b"\0" in data or b"\r" in data.replace(b"\r\n", b""):
+        return None
+    pieces = data.split(b"\n")
+    if not pieces[-1]:
+        pieces.pop()  # the file ends with a line ending, or is empty
+    if len(pieces) > LINE_MAX_LINES:
+        return None
+    keyed, found = hashlib.sha256(salt), []
+    last = len(pieces) - 1
+    for number, piece in enumerate(pieces):
+        one = keyed.copy()
+        one.update(piece if number == last and not data.endswith(b"\n") else piece + b"\n")
+        found.append(one.hexdigest()[:LINE_HEX])
+    return found
+
+
 class _Reader:
-    """Hashes files for one look, up to its caps."""
+    """Hashes files for one look, up to its caps, and given a key the lines of each, up to theirs."""
 
     def __init__(self, root: Path, look: Look, max_entries: int, max_bytes: int, skipped: Sequence[str],
-                 names: Sequence[str] = SKIPPED):
+                 names: Sequence[str] = SKIPPED, salt: Optional[bytes] = None):
         self.root, self.look, self.skipped, self.names = root, look, tuple(skipped), tuple(names)
         self.entries_left, self.bytes_left = max_entries, max_bytes
+        self.salt, self.lines_left = salt, RECORD_MAX_LINES
         self.private_roots, self.home = stages.private_paths(root)
 
     def is_private(self, rel: str) -> bool:
         return any(path in rel for path in self.private_roots) or bool(self.home and self.home in rel)
 
-    def record(self, rel: str, value: Optional[str]) -> None:
+    def record(self, rel: str, value: Optional[str], lines: Optional[List[str]] = None) -> None:
         if value is None:  # the byte cap was reached while reading it, so the look cannot be finished
             self.look.stop("bytes")
             return
@@ -148,10 +205,17 @@ class _Reader:
         else:
             self.entries_left -= 1
             self.look.entries[rel] = value
+            if lines is not None and len(lines) <= self.lines_left:  # past the record's budget: no lines
+                self.lines_left -= len(lines)
+                self.look.lines[rel] = "".join(lines)
 
     def file(self, path: str) -> Optional[str]:
         """The hash of a regular file's contents, read in pieces; None once the byte cap is passed."""
-        sha = hashlib.sha256()
+        return self.read(path, None)[0]
+
+    def read(self, path: str, rel: Optional[str]) -> Tuple[Optional[str], Optional[List[str]]]:
+        """The file's hash, and given a key and a name not on the list, its line hashes from the same bytes."""
+        sha, first, more = hashlib.sha256(), b"", False
         try:
             with open(path, "rb") as f:
                 while True:
@@ -160,11 +224,18 @@ class _Reader:
                         break
                     self.bytes_left -= len(piece)
                     if self.bytes_left < 0:
-                        return None  # the caller decides what passing the cap means for its look
+                        return None, None  # the caller decides what passing the cap means for its look
                     sha.update(piece)
+                    if first:
+                        more = True
+                    else:
+                        first = piece
         except OSError:
-            return OTHER
-        return "sha256:%s" % sha.hexdigest()
+            return OTHER, None
+        lines = None
+        if self.salt is not None and rel is not None and not more and not has_no_lines(rel):
+            lines = line_hashes(first, self.salt)
+        return "sha256:%s" % sha.hexdigest(), lines
 
     @staticmethod
     def link(path: str) -> str:
@@ -187,7 +258,7 @@ class _Reader:
         if stat.S_ISDIR(mode):
             self.walk(rel)
         elif stat.S_ISREG(mode):
-            self.record(rel, self.file(str(path)))
+            self.record(rel, *self.read(str(path), rel))
         else:
             self.record(rel, OTHER)
 
@@ -208,20 +279,21 @@ class _Reader:
             elif entry.is_dir(follow_symlinks=False):
                 self.walk(child)
             elif entry.is_file(follow_symlinks=False):
-                self.record(child, self.file(entry.path))
+                self.record(child, *self.read(entry.path, child))
             else:
                 self.record(child, OTHER)
 
 
 def look(root: Path, touches: Sequence[str], max_entries: Optional[int] = None, max_bytes: Optional[int] = None,
-         skipped: Sequence[str] = (), names: Sequence[str] = SKIPPED) -> Look:
+         skipped: Sequence[str] = (), names: Sequence[str] = SKIPPED, salt: Optional[bytes] = None) -> Look:
     """What is under a card's Touches now, up to the caps (MAX_ENTRIES and MAX_BYTES unless others are given).
 
-    `skipped` are paths left out; `names` are folder and file names left out wherever they are met.
+    `skipped` are paths left out; `names` are folder and file names left out wherever they are met. Given a
+    `salt`, the key, each file's line hashes are in `lines`, where its limits allow.
     """
     found = Look()
     reader = _Reader(root, found, MAX_ENTRIES if max_entries is None else max_entries,
-                     MAX_BYTES if max_bytes is None else max_bytes, skipped, names)
+                     MAX_BYTES if max_bytes is None else max_bytes, skipped, names, salt)
     for item in scope(root, touches):
         reader.visit(item)
         if found.problem in ("entries", "bytes"):
@@ -327,13 +399,103 @@ def differing_outside(before: Dict[str, str], now: Dict[str, str]) -> List[str]:
     return sorted(path for path in set(before) | set(now) if not same(before.get(path), now.get(path)))
 
 
-def changed(before: Dict[str, str], now: Dict[str, str]) -> List[dict]:
-    """What differs between two looks at the same Touches: each path, what happened to it, and both hashes."""
+def _rising(pairs: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """The longest run of pairs, taken in order, whose first numbers rise: a patience pass, with its own search."""
+    tails: List[int] = []           # for each length, the pair that ends the best run of it found so far
+    back = [-1] * len(pairs)
+    for k, (i, _) in enumerate(pairs):
+        low, high = 0, len(tails)
+        while low < high:
+            middle = (low + high) // 2
+            if pairs[tails[middle]][0] < i:
+                low = middle + 1
+            else:
+                high = middle
+        back[k] = tails[low - 1] if low else -1
+        if low == len(tails):
+            tails.append(k)
+        else:
+            tails[low] = k
+    run, k = [], tails[-1] if tails else -1
+    while k >= 0:
+        run.append(pairs[k])
+        k = back[k]
+    return run[::-1]
+
+
+def _once(lines: Sequence[str], start: int, end: int) -> Dict[str, int]:
+    """Each line that occurs exactly once in lines[start:end], with where it is."""
+    where: Dict[str, int] = {}
+    seen = set()
+    for at in range(start, end):
+        line = lines[at]
+        if line in seen:
+            where.pop(line, None)
+        else:
+            seen.add(line)
+            where[line] = at
+    return where
+
+
+def _compare(old: Sequence[str], new: Sequence[str]) -> List[dict]:
+    """Which lines of `new` are new or changed, and where lines of `old` were taken out, as line numbers.
+
+    It trims the equal start and end; anchors on lines that occur once on each side and are equal, keeping the
+    longest run of them that rises on both; then extends equal lines into each gap from both ends. What is left
+    in a gap is listed. Every line not listed is matched to an equal line of the other side, in order, so it
+    can list too much and never too little. Its time is O(n log n), and it imports nothing.
+    """
+    low, old_end, new_end = 0, len(old), len(new)
+    while low < old_end and low < new_end and old[low] == new[low]:
+        low += 1
+    while old_end > low and new_end > low and old[old_end - 1] == new[new_end - 1]:
+        old_end, new_end = old_end - 1, new_end - 1
+    in_old, in_new = _once(old, low, old_end), _once(new, low, new_end)
+    pairs = [(in_old[line], at) for line, at in sorted(in_new.items(), key=lambda item: item[1]) if line in in_old]
+    found: List[dict] = []
+    o, n = low, low
+    for i, j in _rising(pairs) + [(old_end, new_end)]:
+        while o < i and n < j and old[o] == new[n]:
+            o, n = o + 1, n + 1
+        o_end, n_end = i, j
+        while o_end > o and n_end > n and old[o_end - 1] == new[n_end - 1]:
+            o_end, n_end = o_end - 1, n_end - 1
+        if n_end > n:
+            found.append({"from": n + 1, "to": n_end, "removed": o_end - o})
+        elif o_end > o:
+            found.append({"after": n, "removed": o_end - o})
+        o, n = i + 1, j + 1
+    return found
+
+
+def _split(held: object) -> Optional[List[str]]:
+    """A file's line hashes as a look or a record holds them, joined; None when they are not in that form."""
+    if not isinstance(held, str) or len(held) % LINE_HEX or held.strip("0123456789abcdef"):
+        return None
+    return [held[at:at + LINE_HEX] for at in range(0, len(held), LINE_HEX)]
+
+
+def _lines(was: object, is_now: object) -> Optional[List[dict]]:
+    """A changed file's `lines`: None when either side has no line hashes, or no line was found changed."""
+    old, new = _split(was), _split(is_now)
+    if old is None or new is None:
+        return None
+    return _compare(old, new) or None
+
+
+def changed(before: Dict[str, str], now: Dict[str, str], before_lines: Optional[Dict[str, str]] = None,
+            now_lines: Optional[Dict[str, str]] = None) -> List[dict]:
+    """What differs between two looks at the same Touches: each path, what happened to it, both hashes, and
+    the line numbers that are new or changed (`lines`), from each side's line hashes where both have them.
+
+    `lines` is None for a file added or removed, and for a changed file where `mw` cannot tell.
+    """
     found = []
     for path in differing(before, now):
         was, is_now = before.get(path), now.get(path)
         kind = "added" if was is None else "removed" if is_now is None else "changed"
-        found.append({"path": path, "kind": kind, "before": was, "after": is_now})
+        lines = _lines((before_lines or {}).get(path), (now_lines or {}).get(path)) if kind == "changed" else None
+        found.append({"path": path, "kind": kind, "before": was, "after": is_now, "lines": lines})
     return found
 
 
@@ -348,9 +510,11 @@ def is_watched(path: str) -> bool:
     return under(path, [item.rstrip("/") for item in WATCHED]) and not under(path, WATCHED_SKIPPED)
 
 
-def change_record(task: str, step: int, before_step: int, now: Dict[str, str], found: List[dict]) -> dict:
+def change_record(task: str, step: int, before_step: int, now: Dict[str, str], found: List[dict],
+                  counted_from: str = "task") -> dict:
+    """`counted_from` says what the record counts from: `task`, when the task began, or `run`, its start."""
     return {"schema_version": SCHEMA_VERSION, "task": task, "step": step, "before_step": before_step,
-            "tree_sha256": tree_sha256(now), "changed": found}
+            "counted_from": counted_from, "tree_sha256": tree_sha256(now), "changed": found}
 
 
 def outside_record(task: str, step: int, paths: Sequence[str], settings: Optional[Dict[str, str]] = None,

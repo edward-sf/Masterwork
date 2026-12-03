@@ -14,6 +14,8 @@ already rules colour out.
 from __future__ import annotations
 
 import argparse
+import io
+import sys
 from pathlib import Path
 
 import pytest
@@ -58,6 +60,21 @@ class Sweep:
         code, out = self.run(*argv)
         assert code == 0, (argv, out)
         return out
+
+    def say(self, *argv: str, words: str):
+        """`mw production say`, with the words on standard input."""
+        class Words:
+            buffer = io.BytesIO((words + "\n").encode("utf-8"))
+
+            @staticmethod
+            def isatty():
+                return False
+
+        old, sys.stdin = sys.stdin, Words()
+        try:
+            return self.run("production", "say", *argv)
+        finally:
+            sys.stdin = old
 
     def leaves_run(self):
         found = set()
@@ -209,6 +226,13 @@ def _sweep(root: Path, text: str, odd_folder: str) -> Sweep:
     touch(root, "store")
     art(root, "store", "build", task_record(root, "store")["step"])
     ok("production", "pass", SLUG, "store", "build", "--since", since)
+    s.say(SLUG, words=text)
+    s.say(SLUG, "--path", text, words="plain words")
+    s.say(SLUG, "--path", "src", words="plain words")
+    s.say(SLUG, words="plain words for the record")
+    ok("production", "status", SLUG)
+    s.say(SLUG, "--withdraw", words="")
+    s.say(SLUG, "--withdraw", words="")
     run("production", "note", SLUG, "store", "--note", text)
     ok("production", "note", SLUG, "store", "--note", "a note in plain words")
     run("production", "note", SLUG, "store", "--note", "")
@@ -349,5 +373,5 @@ def test_mws_own_words_are_plain_ascii(initialized, home):
 
 
 def test_the_sweep_knows_every_leaf_command():
-    assert len(LEAVES) == 35
+    assert len(LEAVES) == 36
     assert ("production", "accept-change") in LEAVES and ("migrate", "check") in LEAVES
