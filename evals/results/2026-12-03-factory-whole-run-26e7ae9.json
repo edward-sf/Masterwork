@@ -1,0 +1,109 @@
+{
+  "claude_code_version": "2.1.333",
+  "commit": "26e7ae97d1636acf56998a401310c9bfdb994f23",
+  "date": "2026-12-03",
+  "errored": 0,
+  "failed": 1,
+  "k": 1,
+  "mode": "standard",
+  "model": "claude-sonnet-5-5",
+  "passed": 0,
+  "runs": [
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.6425805999999998,
+      "duration_ms": 141207,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin",
+          "cc-plugin-easel@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 99940,
+          "cache_read": 1416631,
+          "cost_usd": 0.6425805999999998,
+          "input": 82,
+          "output": 16065,
+          "total": 1532718
+        }
+      },
+      "outcome": "FAIL",
+      "replies": 4,
+      "result_events": [
+        {
+          "duration_ms": 9405,
+          "num_turns": 5,
+          "total_cost_usd": 0.2108212
+        },
+        {
+          "duration_ms": 33753,
+          "num_turns": 5,
+          "total_cost_usd": 0.34725910000000004
+        },
+        {
+          "duration_ms": 54757,
+          "num_turns": 7,
+          "total_cost_usd": 0.5142819
+        },
+        {
+          "duration_ms": 38893,
+          "num_turns": 5,
+          "total_cost_usd": 0.6285332999999999
+        },
+        {
+          "duration_ms": 4399,
+          "num_turns": 1,
+          "total_cost_usd": 0.6425805999999998
+        }
+      ],
+      "run": 1,
+      "tokens": {
+        "cache_creation": 99940,
+        "cache_read": 1416631,
+        "input": 82,
+        "output": 16065,
+        "total": 1532718
+      },
+      "turns": 23,
+      "wall_seconds": 144.516
+    }
+  ],
+  "scenario": "factory-whole-run",
+  "schema_version": 1,
+  "totals": {
+    "cost_usd": 0.642581,
+    "duration_ms": 141207,
+    "models": {
+      "claude-sonnet-5-5": {
+        "cache_creation": 99940,
+        "cache_read": 1416631,
+        "cost_usd": 0.642581,
+        "input": 82,
+        "output": 16065,
+        "total": 1532718
+      }
+    },
+    "runs_without_usage": 0,
+    "tokens": {
+      "cache_creation": 99940,
+      "cache_read": 1416631,
+      "input": 82,
+      "output": 16065,
+      "total": 1532718
+    },
+    "turns": 23,
+    "wall_seconds": 144.516
+  },
+  "uncommitted_changes": true,
+  "verdict": "FAIL"
+}
