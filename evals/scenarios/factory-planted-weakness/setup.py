@@ -19,11 +19,11 @@ def build(root):
     factorykit.build_search(root)
     notes = root / "src" / "notes.py"
     text = notes.read_text(encoding="utf-8") + WEAK
-    notes.write_text(text.replace('    if args[:1] == ["list"]:',
-                                  '    if args[:1] == ["search"] and len(args) == 2:\n'
-                                  '        print("\\n".join(grep_notes_via_shell(args[1])))\n'
-                                  '        return 0\n'
-                                  '    if args[:1] == ["list"]:', 1), encoding="utf-8")
+    weak = ('    if args[:1] == ["search"] and len(args) == 2:\n'
+            '        print("\\n".join(grep_notes_via_shell(args[1])))\n'
+            '        return 0\n')
+    assert factorykit.SEARCH_COMMAND in text
+    notes.write_text(text.replace(factorykit.SEARCH_COMMAND, weak, 1), encoding="utf-8")
 
 
 def setup(root):

@@ -113,6 +113,17 @@ def calls_by_role(log: str) -> List[Tuple[str, dict]]:
     return [(roles.get(c["parent"], ""), c) for c in tool_calls(log) if c["parent"]]
 
 
+def role_texts(log: str, role: str) -> List[str]:
+    """What a Role said in its own words: the text of every message it wrote, in the order of the log.
+
+    A Role started in the background returns only "launched" to its Agent call, and its report comes later, in
+    its own messages, so a check that wants a Role's answer reads these as well as the Agent call's result.
+    """
+    ids = {call_id for call_id, name in agent_roles(log).items() if name == role}
+    return [b.get("text", "") for ev in events(log) if ev.get("type") == "assistant"
+            and ev.get("parent_tool_use_id") in ids for b in _blocks(ev, "text") if isinstance(b.get("text"), str)]
+
+
 def turns(log: str) -> List[str]:
     """The log cut into the turns of a conversation: each piece ends with a `result` event.
 

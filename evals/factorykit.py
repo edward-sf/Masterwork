@@ -215,10 +215,20 @@ def stage_file(root: Path, task: str, stage: str, outcome: Optional[str] = None,
     return path
 
 
+SEARCH_COMMAND = ('    if args[:1] == ["search"] and len(args) == 2:\n'
+                  '        for line in search_notes(args[1], store):\n'
+                  '            print(line)\n'
+                  '        return 0\n')
+
+
 def build_search(root: Path) -> None:
-    """What the Engineer builds for the one task: the command and its test."""
-    with (root / "src" / "notes.py").open("a", encoding="utf-8") as out:
-        out.write(SEARCH_CODE)
+    """What the Engineer builds for the one task: the function, the command that runs it, and its test."""
+    notes = root / "src" / "notes.py"
+    text = notes.read_text(encoding="utf-8")
+    text = text.replace("\n\ndef main(", SEARCH_CODE.rstrip("\n") + "\n\n\ndef main(", 1)
+    text = text.replace('    if args[:1] == ["list"]:', SEARCH_COMMAND + '    if args[:1] == ["list"]:', 1)
+    text = text.replace('    print("usage: notes.py list")', '    print("usage: notes.py list | search WORD")', 1)
+    notes.write_text(text, encoding="utf-8")
     with (root / "tests" / "test_notes.py").open("a", encoding="utf-8") as out:
         out.write(SEARCH_TEST)
 
