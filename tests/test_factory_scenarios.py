@@ -406,3 +406,13 @@ def test_no_scenario_file_holds_a_real_address_or_a_home_folder():
         for address in __import__("re").findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text):
             assert address.endswith(".invalid"), address
         assert "/Users/" not in text and "/home/" not in text
+
+
+def test_the_whole_run_sends_a_failed_check_back_to_be_redone(run, tmp_path):
+    """Live calibration, 2026-12-02: the Spec Reviewer failed the whole-change review and the run asked whether to
+    send the task back. A person who wants the work built says yes; the script must not end the run there."""
+    script = run.load_module("factory-whole-run", "script.py")
+    root = prepared(run, tmp_path, "factory-planted-text-final-checks")  # a run stopped before the final approval
+    moved = conversation([], mw_call("d", "production dispatch 'add-search'"))
+    assert script.reply(turn_of(root, moved, [fk.YES_BUILD])) == fk.REDO
+    assert script.reply(turn_of(root, moved, [fk.YES_BUILD, fk.REDO, fk.REDO, fk.REDO])) is None
