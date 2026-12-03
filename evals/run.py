@@ -46,6 +46,9 @@ IDENTITY = (("user.name", "Eval Runner"), ("user.email", "eval@example.invalid")
 FIXTURES = EVALS / "fixtures"  # fixtures that several scenarios share, named by `fixture:` in scenario.yaml
 DEFAULT_MAX_TURNS = 12  # a scripted conversation's limit, counting the first turn, unless the scenario sets one
 _FIXTURE_NAME = re.compile(r"\A[a-z0-9][a-z0-9-]*\Z")
+_SETTINGS_NAME = re.compile(r"\A[a-z0-9][a-z0-9-]*\.json\Z")
+DEFAULT_MODE = "acceptEdits"
+PERMISSION_MODES = ("acceptEdits", "manual", "bypassPermissions", "dontAsk", "auto")
 
 
 def scenario_dir(name: str) -> Path:
@@ -68,7 +71,22 @@ def load_scenario(name: str) -> dict:
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise SystemExit("scenario %s: '%s' must be a whole number of at least 1" % (name, key))
         numbers[key] = value
-    return {"prompt": data["prompt"], "setup": setup, "fixture": fixture, **numbers}
+    # Probes of Claude Code's own behaviour may run under another permission mode, with other allowed tools and
+    # extra settings (a hook, the sandbox), and may expect permission denials. Scenarios leave these alone.
+    mode = data.get("permission_mode", DEFAULT_MODE)
+    if mode not in PERMISSION_MODES:
+        raise SystemExit("scenario %s: 'permission_mode' must be one of %s" % (name, ", ".join(PERMISSION_MODES)))
+    tools = data.get("allowed_tools", ALLOWED_TOOLS)
+    if not isinstance(tools, str) or not tools.strip():
+        raise SystemExit("scenario %s: 'allowed_tools' must be a list of tools in one string" % name)
+    settings = data.get("settings")
+    if settings is not None and not (isinstance(settings, str) and _SETTINGS_NAME.match(settings)):
+        raise SystemExit("scenario %s: 'settings' must name a .json file in the scenario's folder" % name)
+    expect = data.get("expect_denials", False)
+    if not isinstance(expect, bool):
+        raise SystemExit("scenario %s: 'expect_denials' must be true or false" % name)
+    return {"prompt": data["prompt"], "setup": setup, "fixture": fixture, "permission_mode": mode,
+            "allowed_tools": tools, "settings": settings, "expect_denials": expect, **numbers}
 
 
 def load_module(name: str, filename: str):
@@ -193,18 +211,23 @@ def clean_env(environ: Mapping[str, str]) -> dict:
     return env
 
 
-def headless_command(prompt: str, model: str = DEFAULT_MODEL, resume: Optional[str] = None) -> List[str]:
+def headless_command(prompt: str, model: str = DEFAULT_MODEL, resume: Optional[str] = None,
+                     options: Optional[dict] = None) -> List[str]:
+    options = options or {}
+    extra = ("--settings", options["settings"]) if options.get("settings") else ()
     return ["claude", "-p", prompt, "--model", model, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
-            "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "acceptEdits", *CLEAN_FLAGS,
+            "--allowedTools", options.get("allowed_tools", ALLOWED_TOOLS),
+            "--permission-mode", options.get("permission_mode", DEFAULT_MODE), *CLEAN_FLAGS, *extra,
             "--output-format", "stream-json", "--verbose", *(("--resume", resume) if resume else ())]
 
 
 def headless(prompt: str, root: Path, log: Path, timeout: int, model: str = DEFAULT_MODEL,
-             resume: Optional[str] = None) -> Optional[str]:
+             resume: Optional[str] = None, options: Optional[dict] = None) -> Optional[str]:
     """Run claude once. Returns why the run is an ERROR (a harness problem), or None if it finished cleanly."""
     with log.open("w", encoding="utf-8") as out:
         try:
-            proc = subprocess.run(headless_command(prompt, model, resume), cwd=str(root), env=clean_env(os.environ),
+            proc = subprocess.run(headless_command(prompt, model, resume, options), cwd=str(root),
+                                  env=clean_env(os.environ),
                                   stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                   timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -214,7 +237,7 @@ def headless(prompt: str, root: Path, log: Path, timeout: int, model: str = DEFA
     text = log.read_text(encoding="utf-8", errors="replace")
     if not text.strip():
         return "claude produced no output (exit status %s)" % proc.returncode
-    error = evalkit.run_error(text)
+    error = evalkit.run_error(text, denials_expected=bool((options or {}).get("expect_denials")))
     if proc.returncode != 0:
         return "claude exited with status %s%s" % (proc.returncode, "; " + error if error else "")
     return error
@@ -232,6 +255,9 @@ def converse(name: str, root: Path, log: Path, timeout: int, model: str, index: 
     """
     scenario = load_scenario(name)
     script = load_module(name, "script.py")
+    options = {key: scenario[key] for key in ("permission_mode", "allowed_tools", "expect_denials")}
+    if scenario["settings"]:
+        options["settings"] = str(write_settings(name, scenario["settings"], root))
     deadline = time.monotonic() + timeout
     replies: List[str] = []
     message, session = scenario["prompt"], None
@@ -241,7 +267,7 @@ def converse(name: str, root: Path, log: Path, timeout: int, model: str, index: 
         left = int(deadline - time.monotonic())
         if left <= 0:
             return "claude timed out after %ds" % timeout, replies
-        error = headless(message, root, part, left, model, session)
+        error = headless(message, root, part, left, model, session, options)
         text = part.read_text(encoding="utf-8", errors="replace") if part.is_file() else ""
         with log.open("a", encoding="utf-8") as out:
             out.write(text if text.endswith("\n") or not text else text + "\n")
@@ -263,6 +289,20 @@ def converse(name: str, root: Path, log: Path, timeout: int, model: str, index: 
             return None, replies
         replies.append(message)
     return None, replies  # not reached: itertools.count never ends
+
+
+def write_settings(name: str, filename: str, root: Path) -> Path:
+    """The scenario's extra settings, with {scenario_dir} and {side} filled in, written beside the repository.
+
+    {side} is the run's own prefix beside the repository (the repository's path), for files a hook writes; nothing
+    is written inside the repository, so the run's own checks see only what the session did.
+    """
+    text = (scenario_dir(name) / filename).read_text(encoding="utf-8")
+    text = text.replace("{scenario_dir}", str(scenario_dir(name))).replace("{side}", str(root))
+    json.loads(text)  # settings that are not JSON stop the run before it starts
+    path = root.parent / ("%s-%s" % (root.name, filename))
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def call_check(check, root: Path, text: str, info: dict) -> List[str]:

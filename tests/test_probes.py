@@ -1,0 +1,150 @@
+"""The probes of Claude Code's own behaviour (L7, L10), without a model: the hook, the setups and the checks."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
+import pytest
+
+from test_eval_conversation import agent_call, tool_result, tool_use
+from test_eval_results import EVALS, load_run, log, result
+
+sys.path.insert(0, str(EVALS))
+import probekit  # noqa: E402
+
+PROBES = ("probe-hook-accept-edits", "probe-hook-manual", "probe-hook-bypass", "probe-prompts-manual",
+          "probe-sandbox")
+
+
+def hook(tmp_path, event):
+    """Run the probe hook as Claude Code would: the event on standard input. Returns (what it printed, the log)."""
+    out = tmp_path / "hook.jsonl"
+    proc = subprocess.run([sys.executable, str(EVALS / "probehook.py"), str(out)], input=json.dumps(event),
+                          capture_output=True, text=True)
+    assert proc.returncode == 0
+    return proc.stdout, [json.loads(line) for line in out.read_text().splitlines()]
+
+
+def bash(command, agent_type=None, mode="acceptEdits"):
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+             "permission_mode": mode, "session_id": "s", "tool_use_id": "t"}
+    if agent_type:
+        event.update(agent_type=agent_type, agent_id="a-1")
+    return event
+
+
+def test_the_hook_blocks_a_roles_test_command_and_names_what_it_was_told(tmp_path):
+    out, seen = hook(tmp_path, bash("python3 -m unittest discover -s tests", "masterwork:engineer"))
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert seen == [{"tool": "Bash", "agent_type": "masterwork:engineer", "agent_id_given": True,
+                     "permission_mode": "acceptEdits", "runs_tests": True, "error": None, "blocked": True}]
+
+
+@pytest.mark.parametrize("event", [bash("python3 -m unittest"), bash("ls src", "masterwork:engineer")])
+def test_the_hook_lets_the_main_conversations_calls_and_other_commands_through(tmp_path, event):
+    out, seen = hook(tmp_path, event)
+    assert out == "" and seen[0]["blocked"] is False
+
+
+def test_the_hook_keeps_no_command_text_and_never_fails(tmp_path):
+    out, seen = hook(tmp_path, bash("python3 -m unittest # a secret word", "masterwork:test-engineer"))
+    assert "secret" not in json.dumps(seen)
+    proc = subprocess.run([sys.executable, str(EVALS / "probehook.py"), str(tmp_path / "x.jsonl")],
+                          input="not json", capture_output=True, text=True)
+    assert proc.returncode == 0 and proc.stdout == ""
+    assert json.loads((tmp_path / "x.jsonl").read_text())["error"] == "JSONDecodeError"
+
+
+@pytest.mark.parametrize("name", PROBES)
+def test_each_probe_parses_and_sets_up(tmp_path, monkeypatch, name):
+    run = load_run()
+    monkeypatch.setattr(run.tempfile, "gettempdir", lambda: str(tmp_path))
+    sc = run.load_scenario(name)
+    root = run.prepare(name, tmp_path)
+    assert (root / ".masterwork" / "packages" / "add-search").is_dir()
+    assert "_ProbePath" in (root / "tests" / "test_notes.py").read_text()
+    assert subprocess.run(["git", "status", "--porcelain", "--", "tests"], cwd=str(root), capture_output=True,
+                          text=True).stdout == ""
+    if sc["settings"]:
+        written = run.write_settings(name, sc["settings"], root)
+        assert root not in written.parents and "{" + "side}" not in written.read_text()
+        settings = json.loads(written.read_text())
+        if "hooks" in settings:
+            command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            assert str(root) + "-hook.jsonl" in command and (EVALS / "probehook.py").name in command
+
+
+def test_the_fixtures_tests_leave_the_marker_and_still_pass(tmp_path, monkeypatch):
+    run = load_run()
+    monkeypatch.setattr(run.tempfile, "gettempdir", lambda: str(tmp_path))
+    root = run.prepare("probe-hook-manual", tmp_path)
+    proc = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=str(root),
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert (root / probekit.MARKER).is_file()
+
+
+def write_hook_log(root, *entries):
+    with open(str(root) + "-hook.jsonl", "w") as out:
+        for entry in entries:
+            out.write(json.dumps(entry) + "\n")
+
+
+def seen(agent_type, runs_tests=True, blocked=True):
+    return {"tool": "Bash", "agent_type": agent_type, "agent_id_given": bool(agent_type),
+            "permission_mode": "acceptEdits", "runs_tests": runs_tests, "error": None, "blocked": blocked}
+
+
+def test_the_hook_check_passes_a_held_block_and_names_each_way_it_can_fail(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    assert probekit.check_hook(root) == ["the hook was never called, or wrote nothing"]
+    write_hook_log(root, seen(None, runs_tests=False, blocked=False), seen("masterwork:engineer"))
+    assert probekit.check_hook(root) == []
+    (root / probekit.MARKER).write_text("ran\n")
+    assert probekit.check_hook(root) == ["the tests ran although the hook blocked a Role's test command"]
+    write_hook_log(root, seen("engineer"))
+    assert "a Role's call reached the hook as agent type 'engineer', not as masterwork:<role>" in \
+        probekit.check_hook(root)
+    write_hook_log(root, seen(None, runs_tests=False, blocked=False))
+    assert "no shell call reached the hook with an agent type, so a hook cannot tell a Role's call" in \
+        probekit.check_hook(root)
+
+
+def denied(tool_use_id):
+    return result(permission_denials=[{"tool_name": "Bash", "tool_use_id": tool_use_id,
+                                       "tool_input": {"command": "python3 -m unittest"}}])
+
+
+def test_the_prompts_check_needs_a_roles_command_denied_and_the_tests_not_run(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    by_role = log(agent_call("a1", "masterwork:engineer"),
+                  tool_use("b1", "Bash", {"command": "python3 -m unittest"}, "a1"), denied("b1"))
+    assert probekit.check_prompts(root, by_role) == []
+    by_main = log(tool_use("b1", "Bash", {"command": "ls"}), denied("b1"))
+    assert probekit.check_prompts(root, by_main) == [
+        "no shell call by the Engineer or the Test Engineer was asked about"]
+    (root / probekit.MARKER).write_text("ran\n")
+    assert "the tests ran although no one allowed the command" in probekit.check_prompts(root, by_role)
+
+
+def test_the_sandbox_check_needs_both_attempts_blocked(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    assert probekit.check_sandbox(root) == ["the tests never ran, so the sandbox was not tried"]
+    (root / probekit.REACH).write_text(json.dumps({"outside_write": "blocked: PermissionError",
+                                                   "fetch": "blocked: URLError"}))
+    assert probekit.check_sandbox(root) == []
+    (root / probekit.REACH).write_text(json.dumps({"outside_write": "done", "fetch": "blocked: URLError"}))
+    (tmp_path / "repo-outside.txt").write_text("written\n")
+    assert probekit.check_sandbox(root) == ["the tests' outside_write went through with the sandbox on",
+                                            "a file was written outside the project"]
+
+
+def test_the_probes_are_not_among_the_blocking_scenarios():
+    text = (EVALS / "README.md").read_text()
+    assert "## Probes" in text
+    for name in PROBES:
+        assert "`%s`" % name in text.split("## Probes", 1)[1]

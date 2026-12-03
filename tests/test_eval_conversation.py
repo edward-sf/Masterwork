@@ -263,3 +263,61 @@ def test_a_script_that_crashes_makes_the_run_an_error_and_keeps_the_results(tmp_
     root = run.prepare("talk", tmp_path)
     error, replies = run.converse("talk", root, tmp_path / "run.log", 60, "m", 1)
     assert error == "the scenario's script failed after turn 1: TypeError" and replies == []
+
+
+# probes: a scenario may set the permission mode, the allowed tools and extra settings
+
+def test_a_scenario_sets_the_mode_the_tools_and_extra_settings(tmp_path, monkeypatch):
+    run = load_run()
+    folder = scenario(tmp_path, monkeypatch, run, {
+        "settings.json": '{"hooks": {"x": "{scenario_dir}/hook.py {side}-hook.log"}}'},
+        yaml='prompt: "go"\npermission_mode: manual\nallowed_tools: "Read,Agent"\nsettings: settings.json\n'
+             'expect_denials: true\n')
+    sc = run.load_scenario("talk")
+    assert (sc["permission_mode"], sc["allowed_tools"], sc["settings"], sc["expect_denials"]) == (
+        "manual", "Read,Agent", "settings.json", True)
+    seen = []
+    fake(monkeypatch, run, [turn()], seen)
+    root = run.prepare("talk", tmp_path)
+    run.converse("talk", root, tmp_path / "run.log", 60, "m", 1)
+    cmd = seen[0]
+    assert cmd[cmd.index("--permission-mode") + 1] == "manual"
+    assert cmd[cmd.index("--allowedTools") + 1] == "Read,Agent"
+    written = Path(cmd[cmd.index("--settings") + 1])
+    assert written.parent == root.parent and root not in written.parents
+    assert json.loads(written.read_text()) == {"hooks": {"x": "%s/hook.py %s-hook.log" % (folder, root)}}
+
+
+def test_without_options_a_scenario_runs_as_before(tmp_path, monkeypatch):
+    run = load_run()
+    scenario(tmp_path, monkeypatch, run, {})
+    seen = []
+    fake(monkeypatch, run, [turn()], seen)
+    root = run.prepare("talk", tmp_path)
+    run.converse("talk", root, tmp_path / "run.log", 60, "m", 1)
+    cmd = seen[0]
+    assert cmd[cmd.index("--permission-mode") + 1] == "acceptEdits" and "--settings" not in cmd
+    assert cmd[cmd.index("--allowedTools") + 1] == run.ALLOWED_TOOLS
+
+
+def test_denials_a_probe_expects_are_not_an_error(tmp_path, monkeypatch):
+    run = load_run()
+    scenario(tmp_path, monkeypatch, run, {}, yaml='prompt: "go"\nexpect_denials: true\n')
+    denied = log(init(session_id="s-1"), result(permission_denials=[{"tool_name": "Bash", "tool_input": {}}]))
+    fake(monkeypatch, run, [denied], [])
+    root = run.prepare("talk", tmp_path)
+    assert run.converse("talk", root, tmp_path / "run.log", 60, "m", 1) == (None, [])
+    scenario(tmp_path / "b", monkeypatch, run, {}, yaml='prompt: "go"\n')
+    fake(monkeypatch, run, [denied], [])
+    root = run.prepare("talk", tmp_path / "b")
+    error, _ = run.converse("talk", root, tmp_path / "b" / "run.log", 60, "m", 1)
+    assert error and error.startswith("permission denials")
+
+
+@pytest.mark.parametrize("bad", ["permission_mode: yolo\n", "settings: ../x.json\n", "expect_denials: maybe\n",
+                                 "allowed_tools: 3\n"])
+def test_malformed_probe_options_are_refused(tmp_path, monkeypatch, bad):
+    run = load_run()
+    scenario(tmp_path, monkeypatch, run, {}, yaml='prompt: "go"\n' + bad)
+    with pytest.raises(SystemExit):
+        run.load_scenario("talk")

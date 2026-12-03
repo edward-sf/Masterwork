@@ -358,15 +358,18 @@ def permission_denials(log: str) -> List[str]:
     return found
 
 
-def run_error(log: str) -> Optional[str]:
-    """Why the run did not finish cleanly (a harness problem, not a verdict), or None."""
+def run_error(log: str, denials_expected: bool = False) -> Optional[str]:
+    """Why the run did not finish cleanly (a harness problem, not a verdict), or None.
+
+    A probe that expects permission denials (they are what it measures) does not count them as an error.
+    """
     result = final_result(log)
     if result is None:
         return "the stream has no final result event"
     if result.get("is_error") or result.get("subtype") != "success":
         detail = result.get("api_error") or result.get("subtype") or "error"
         return "the run ended in an error: %s (%s)" % (detail, str(result.get("result"))[:200])
-    denials = permission_denials(log)
+    denials = [] if denials_expected else permission_denials(log)
     if denials:
         return "permission denials: " + "; ".join(denials)
     return None
