@@ -2,7 +2,7 @@
 
 Masterwork is a Claude Code plugin that works as an Agentic Workshop and Factory. In the Workshop, expert Roles review your work, or shape a change with you before you build it. It writes files and never changes git: keeping and sharing them is yours.
 
-This version provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` script that keeps the state of your work, the commands below, and the one hook described below. It also has the Factory: `/masterwork:build-package` builds a plan you agreed, task by task, then checks the whole change, asks you once to approve it, and writes the project documents and decision records. That part is new and no live run has measured it (see Known limits). You can still build with your own tools and finish with `/masterwork:finish-package`.
+This version provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` script that keeps the state of your work, the commands below, and the two hooks described below. It also has the Factory: `/masterwork:build-package` builds a plan you agreed, task by task, then checks the whole change, asks you once to approve it, and writes the project documents and decision records. That part is new and no live run has measured it (see Known limits). You can still build with your own tools and finish with `/masterwork:finish-package`.
 
 ## What comes next
 
@@ -68,7 +68,7 @@ Masterwork never changes git. It runs no git command that changes anything, neve
 
 Claude Code keeps its own history of each session on your machine, for 30 days by default (its setting `cleanupPeriodDays` changes that), and it may include what a Role's commands printed. Claude Code's documentation does not say whether it does, and it was read, not tested.
 
-Each Role subagent has a fixed list of tools. Twelve have Read, Glob, Grep, Write and Edit: they have no shell, so they run no command, `git` included. Two, the Engineer and the Test Engineer, also have a shell. They are meant to run only when `/masterwork:build-package` gives them a task, and then they run your project's own build and test commands with your own access to your machine. The Roles that read the whole change at the end, the Spec Reviewer, the Security Reviewer and the Integrator, have no shell. No Role has web access or connectors. The list of tools does not limit which files a Role can read or write, and Masterwork cannot limit which commands the two with a shell run: only their instructions, your own Claude Code settings and `mw`'s checks afterwards stand in the way (see Known limits).
+Each Role subagent has a fixed list of tools. Twelve have Read, Glob, Grep, Write and Edit: they have no shell, so they run no command, `git` included. Two, the Engineer and the Test Engineer, also have a shell. They are meant to run only when `/masterwork:build-package` gives them a task, and then they run your project's own build and test commands with your own access to your machine. The Roles that read the whole change at the end, the Spec Reviewer, the Security Reviewer and the Integrator, have no shell. No Role has web access or connectors. The list of tools does not limit which files a Role can read or write, and Masterwork cannot limit which commands the two with a shell run: only their instructions, a hook that refuses a few plain forms (see Hooks), your own Claude Code settings and `mw`'s checks afterwards stand in the way (see Known limits).
 
 Roles are told to write secrets, exploit detail and known unfixed weaknesses only under `.masterwork/`, to say where, and to keep them out of anything that finishing copies into your project. They are told never to copy personal data into any file, `.masterwork/` included: they describe it and say where it is. They are told to refer to your words by number and never to quote them.
 
@@ -123,9 +123,10 @@ Everything else, including when to ask you and what to ask, rests on instruction
 - After finishing refuses over a changed document, `mw canon baseline` accepts whatever the file holds now. Claude is told to run it only after the draft was redone and you saw it; no code checks that.
 - Workfiles are lost if the folder or its worktree is removed, or with `git clean -x`. They are not shared between worktrees, clones or machines. Keeping and sharing them is up to you.
 - A `.masterwork/.gitignore` that already exists is left alone. If it lacks the `*` rule, workfiles show in `git status`, so check before committing. Masterwork writes nothing under `.masterwork/` through a symbolic link, and does not create a package in, or finish one from, a `.masterwork` that is one: it asks for a real folder.
-- The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. A Role with a shell could change git as your own shell could. Its instructions forbid it, and `mw` notices commits, branches, staging and git's own settings changed afterwards; it cannot stop it. If you ask Claude to commit, that is your request.
+- The git rule covers Masterwork's script and instructions. Only the script's use of git is enforced by code. A Role with a shell could change git as your own shell could. Its instructions forbid it, the hook in Hooks refuses the plain forms, and `mw` notices commits, branches, staging and git's own settings changed afterwards; neither can stop a determined one. If you ask Claude to commit, that is your request.
 - Claude Code can choose any of Masterwork's Roles on its own, in any session, including the Engineer, the Test Engineer, the Code Reviewer, the Spec Reviewer, the Security Reviewer and the Integrator. Claude Code's documentation names no way for a plugin to prevent that. These Roles are told to stop and return `blocked` when they are given no task from `/masterwork:build-package`. That is an instruction.
-- The commands of the Engineer and the Test Engineer are limited only by their instructions, by your own Claude Code settings (its permission mode, your deny rules and the sandbox, if you turned it on) and by `mw`'s checks afterwards. A permission mode that skips prompts skips them for these commands too, and in that mode edits to git's own folder and to Claude Code's settings files go ahead without asking. Masterwork can neither set nor see those settings.
+- The commands of the Engineer and the Test Engineer are limited by their instructions, by the hook in Hooks (a seatbelt for plain forms, not a limit), by your own Claude Code settings (its permission mode, your deny rules and the sandbox, if you turned it on) and by `mw`'s checks afterwards. A permission mode that skips prompts skips them for these commands too, and in that mode edits to git's own folder and to Claude Code's settings files go ahead without asking, apart from the plain edits by the Engineer and the Test Engineer that the hook in Hooks refuses. Masterwork can neither set nor see those settings.
+- The hook on the Engineer and the Test Engineer is only as good as what it reads: it can be got round (see Hooks for the list) and it has not been measured for cost. It adds one Python start to every shell command and file write in every session where the plugin is on. If that is too slow or unwanted, turn the plugin off.
 - `mw`'s checks during a build do not see: files that git ignores; with no git, any file outside the task's listed paths other than the agent settings files; anything outside your project other than git's own folder; your global and system git settings; and, in a worktree, the permission rule Claude Code writes in the repository's main folder when you answer "don't ask again".
 - What the build command tells you before it starts, when it asks before running the tests of a change to risky files, and when it stops at text that tried to give a Role instructions, are instructions to Claude. No code checks them.
 - Your final approval is your plain yes in the conversation. Masterwork records it with a note in its own words, and cannot prove that it was you who said it. `mw` refuses to write if the code, the reports or the drafts changed after what you were shown, but nothing in the project's files can show who gave the answer.
@@ -138,7 +139,11 @@ Everything else, including when to ask you and what to ask, rests on instruction
 
 ### Hooks
 
-Masterwork declares one hook, a session-start notice on `SessionStart`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"`. It is read-only, makes no network call, uses only the Python standard library and runs your local `git` to read.
+Masterwork declares two hooks. Both run a script from the plugin's folder with `python3`, use only the Python standard library and make no network call.
+
+#### Session-start notice
+
+Declared on `SessionStart`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"`. It is read-only and runs your local `git` to read.
 
 It reads the session's working directory and asks git for the top of the repository; outside git it looks in that folder and its parents for `.masterwork/` or `masterwork/config.yaml`. It checks whether `masterwork/config.yaml` and `~/.masterwork/onboarded` exist and which packages are open under `.masterwork/packages/`. When there is no setup, it counts files to tell whether the codebase is established: the tracked files in git, or else it walks the folder, skipping hidden folders, until it has counted six. When `masterwork/config.yaml` exists, it also reads that file, `masterwork/canon/index.md` and each open package's `package.md` to check their schema versions.
 
@@ -150,6 +155,24 @@ It adds a short notice to the session:
 - if a schema version is missing or newer than the plugin supports, an open package was written by an older Masterwork, or the check fails, it reports that.
 
 Otherwise it is silent. If `python3` is missing or the notice fails, the session carries on without it.
+
+#### Check on the Engineer and the Test Engineer
+
+Declared on `PreToolUse` for `Bash`, `Edit` and `Write`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_tool.py"`. It runs in every session where the plugin is on, not only Masterwork's, so every shell command and every file edit or write in them starts Python once.
+
+What it is given: for each such call, Claude Code hands it the command or the file path, the text being written, the session id, the path of Claude Code's history file for the session, the working folder and the name of the agent making the call. It looks at the agent name first. For every caller except the Engineer and the Test Engineer it does nothing and says nothing, and does not read the rest. It keeps, logs and sends none of it, opens no file's contents, and writes no file.
+
+What it refuses, for those two Roles only:
+
+- an edit or write to a file outside your project, inside git's folder, or to `.claude/` or `.mcp.json`;
+- a shell command that runs git with anything other than `status`, `diff` or `log`;
+- a shell command that runs `mw`.
+
+A refusal is one of four fixed sentences, with nothing from the call in it. It goes into the session, so Claude Code's history holds it, and it tells the Role to stop and return `blocked`. The hook only ever refuses: it never approves a call, so it never skips a question your permission settings would ask. If it fails for any reason, the call goes ahead and it prints nothing.
+
+It is a seatbelt against plain mistakes and plain steering. It is not a limit, a sandbox or a guarantee. It does not catch: `sh -c`, `bash -c`, `eval` and one-liners such as `python -c`; script files, `make` and your project's own scripts; variables and functions that build a command; `xargs` and `find -exec`; git or `mw` started by your tests or hooks; any write a shell command makes (`>`, `cp`, `tee`, `sed -i`, `rm`), whether to git's folder, to settings or outside your project; the network; reading secrets or the environment; calls from any other agent; and a copy of the plugin installed under another name, which gets no check. Nothing else in Masterwork is relaxed because of it.
+
+In live tests on one version of Claude Code, the hook was told the Engineer's name and its refusal of a shell command held every time (7 of 7), in the default mode, in the mode that accepts edits, and with prompts skipped and the sandbox on. Not tested: the auto and don't-ask modes, prompts skipped with the sandbox off, a refused edit or write, and a Test Engineer call.
 
 ## License
 

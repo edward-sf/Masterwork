@@ -1064,14 +1064,22 @@ def _readme(heading=None, end=None):
 def test_plugin_readme_discloses_what_masterwork_writes():
     body = _readme("## Disclosures", "\n## ")
     for text in ("`.masterwork/`", "ignores itself", "`masterwork/` when you finish", "never changes git",
-                 "no network calls", "`~/.masterwork/onboarded`", "one hook", "`SessionStart`",
+                 "no network calls", "`~/.masterwork/onboarded`", "two hooks", "`SessionStart`",
                  "`rev-parse`, `status`, `diff`, `log` and `ls-files`",
                  "never to copy personal data into any file, `.masterwork/` included",
                  "names the open packages (their folder names only)"):
         assert text in body, text
     assert "write secrets, personal data" not in body
-    for term in ("UserPromptSubmit", "PreToolUse", "approvals.md", "merge-locally"):
+    for term in ("UserPromptSubmit", "approvals.md", "merge-locally"):
         assert term not in body, term
+    # role-hook D-011: the second hook, as the human saw it: what it is given, keeps and refuses, and its limits
+    for text in ("every shell command and every file edit or write", "It looks at the agent name first",
+                 "It keeps, logs and sends none of it", "one of four fixed sentences", "never approves a call",
+                 "If it fails for any reason, the call goes ahead and it prints nothing",
+                 "It is not a limit, a sandbox or a guarantee", "`sh -c`",
+                 "a copy of the plugin installed under another name, which gets no check",
+                 "Not tested: the auto and don't-ask modes"):
+        assert text in body, text
     _in_order(body, ["### What Masterwork writes", "### When finishing fails", "### What `mw` checks",
                      "### Known limits", "### Hooks"])
 
@@ -1154,8 +1162,10 @@ def test_help_states_the_same_facts_as_the_readme():
                                   REPO / ".claude-plugin" / "marketplace.json"], ids=_label)
 def test_public_documents_describe_no_removed_behaviour(path):
     text = path.read_text(encoding="utf-8")
+    # "PreToolUse" left this list with role-hook: the plugin declares a PreToolUse hook again, a seatbelt that only
+    # refuses, never the removed approval hook.
     terms = ("approve-package", "approve-delivery", "deliver", "approvals.md", "merge-locally", "write guard",
-             "UserPromptSubmit", "PreToolUse", "enforce approvals", "approvals are enforced", "2.1.328")
+             "UserPromptSubmit", "enforce approvals", "approvals are enforced", "2.1.328")
     assert [term for term in terms if term.lower() in text.lower()] == []
 
 

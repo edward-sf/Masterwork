@@ -101,7 +101,7 @@ The Facilitator is not a subagent. It is the main conversation: a skill tells th
 - `masterwork/` holds the project documents and decision records. Finishing a package writes them there as uncommitted files. `masterwork/canon/index.md` lists each document, its owner and its state.
 - `~/.masterwork/` holds one marker: that this user has taken the tour.
 
-The one hook is `SessionStart`. It is read-only and must exit 0 whatever it is given.
+There are two hooks. `SessionStart` is read-only. `PreToolUse` on Bash, Edit and Write acts only for the Engineer and the Test Engineer, refuses a few plain forms with fixed sentences, keeps nothing and is a seatbelt, never a limit. Both must exit 0 whatever they are given.
 
 ### Tests pin the wording
 

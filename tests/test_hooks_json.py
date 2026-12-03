@@ -1,4 +1,5 @@
-"""Masterwork ships one hook, the read-only session-start notice, and no approval machinery."""
+"""Masterwork ships two hooks, the read-only session-start notice and the seatbelt on the two building Roles'
+calls, and no approval machinery."""
 from __future__ import annotations
 
 import json
@@ -23,10 +24,16 @@ def _sources():
     return {f.relative_to(SCRIPTS).as_posix(): f.read_text(encoding="utf-8") for f in sorted(SCRIPTS.rglob("*.py"))}
 
 
-def test_hooks_json_holds_only_session_start():
-    assert _hooks().keys() == {"SessionStart"}
+SESSION_COMMAND = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"'
+TOOL_COMMAND = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_tool.py"'
+
+
+def test_hooks_json_holds_the_session_notice_and_the_role_hook():
+    assert _hooks().keys() == {"SessionStart", "PreToolUse"}
     commands = [h["command"] for entry in _hooks()["SessionStart"] for h in entry["hooks"]]
-    assert commands == ['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hook_session.py"']
+    assert commands == [SESSION_COMMAND]
+    assert _hooks()["PreToolUse"] == [{"matcher": "Bash|Edit|Write",
+                                       "hooks": [{"type": "command", "command": TOOL_COMMAND, "timeout": 5}]}]
 
 
 def test_no_approval_machinery_is_left():
@@ -43,8 +50,9 @@ def test_mw_messages_name_no_removed_command():
 
 
 def test_the_hook_does_not_fail_closed():
-    for entry in _hooks()["SessionStart"]:  # a plugin failure (no python3, say) must never brick the session
-        assert [h.get("onFailure", "continue") for h in entry["hooks"]] == ["continue"]
+    for entries in _hooks().values():  # a plugin failure (no python3, say) must never brick the session
+        for entry in entries:
+            assert [h.get("onFailure", "continue") for h in entry["hooks"]] == ["continue"]
 
 
 def test_hook_command_starts_its_script_from_a_plugin_root_with_a_space(git_repo, tmp_path_factory):
@@ -57,3 +65,11 @@ def test_hook_command_starts_its_script_from_a_plugin_root_with_a_space(git_repo
                        text=True, cwd=str(git_repo), env=env)
     assert p.returncode == 0, p.stderr
     assert "/masterwork:onboarding" in p.stdout
+    ((command,),) = [[h["command"] for h in entry["hooks"]] for entry in _hooks()["PreToolUse"]]
+    for tool_input, refused in (({"command": "git commit -m x"}, True), ({"command": "git status"}, False)):
+        event = {"cwd": str(git_repo), "agent_type": "masterwork:engineer", "tool_name": "Bash",
+                 "tool_input": tool_input}
+        p = subprocess.run(["sh", "-c", command], input=json.dumps(event), capture_output=True, text=True,
+                           cwd=str(git_repo), env=env)
+        assert (p.returncode, p.stderr) == (0, "")
+        assert ('"permissionDecision": "deny"' in p.stdout) is refused
