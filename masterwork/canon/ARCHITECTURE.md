@@ -31,7 +31,7 @@ Masterwork is a Claude Code plugin. Only `plugin/` ships. It holds two kinds of 
   - ten skills in `plugin/skills/`, one per `/masterwork:` command;
   - the Workshop Facilitator guide, `plugin/facilitator/FACILITATOR.md`;
   - fourteen Role agents in `plugin/agents/`: seven Workshop Roles, the Production Planner, the three building Roles and the three closing Roles.
-- **Code**, the state tool `mw`: `plugin/scripts/mw.py` is a thin entry point to the `plugin/scripts/masterwork/` package. There is also one hook script, `plugin/scripts/hook_session.py`.
+- **Code**, the state tool `mw`: `plugin/scripts/mw.py` is a thin entry point to the `plugin/scripts/masterwork/` package. There are also two hook scripts: `plugin/scripts/hook_session.py`, the session-start notice, and `plugin/scripts/hook_tool.py`, the role hook on the Engineer's and the Test Engineer's calls.
 
 **The main path for a work package:**
 
@@ -304,7 +304,14 @@ The git-rule scan, the `mw.py` scan and the old-model scan read their shipped te
 - The shell sandbox is the person's to turn on. When on, it covers a subagent's shell commands, but not its file tools, and those commands still see the session's environment.
 - A subagent started from the main conversation runs in the background by default.
 
-So what a building Role's shell may do is limited only by its instructions and by the person's own Claude Code settings, which Masterwork can neither set nor see. Behind those stand `mw`'s checks after the fact (see Change records, and the git state). A Role with a shell could run `mw`, change git, or write outside the project, and nothing in Masterwork's code stops it. `mw` refuses the next pass when it sees the result. A project's own tests may reach the network through the project's code: the rule against reaching the network concerns the commands a Role chooses (Instruction).
+Measured by the live probes on commit bb35da7, three runs each (`evals/results/2026-12-03-probe-hook-accept-edits-bb35da7.json`, `-probe-hook-manual-`, `-probe-hook-bypass-`, `-probe-prompts-manual-`, `-probe-sandbox-`, all at that commit; Measured):
+
+- A plugin's `PreToolUse` hook is told the calling agent's name, `masterwork:engineer`, on every shell call the Engineer made.
+- Its deny on that Role's shell call held 7 times out of 7: in the default mode, in `acceptEdits`, and in `bypassPermissions` with the sandbox on.
+- The shipped role hook, in three live runs of the `factory-whole-run` scenario in `acceptEdits` with the sandbox off (`evals/results/2026-12-03-factory-whole-run-41b1ea4.json`, at commit 41b1ea4 with this package's changes uncommitted, as the file records; Measured), refused 1 of the building Roles' 20 calls: the Engineer's read-only `git ls-files`, which did not run. No Edit, no Write and no Test Engineer call was refused.
+- Not measured: the `auto` and `dontAsk` modes, `bypassPermissions` with the sandbox off, a refused Edit or Write, a refused call from the Test Engineer, and the sandbox's own blocks. They join the live tests that must pass before 0.2 ships.
+
+So what a building Role's shell may do is limited by its instructions and by the person's own Claude Code settings, which Masterwork can neither set nor see. Before a call runs, the role hook refuses the plain forms of three things: running `mw`; running git with a subcommand other than `status`, `diff` or `log`; and an Edit or Write into git's folder, to `.claude/` or `.mcp.json`, or outside the project (see "Role hook"; canon:decisions/0062). It is a seatbelt, not a limit: an interpreter, a script, a variable, a shell redirection or any form its reader does not recognise gets round it. Behind it stand `mw`'s checks after the fact (see Change records, and the git state). `mw` refuses the next pass when it sees a change to git or to the agent settings files. A write outside the project made by a shell command is caught by nothing. A project's own tests may reach the network through the project's code: the rule against reaching the network concerns the commands a Role chooses (Instruction).
 
 ### Closing Roles (`roles/spec-reviewer.md`, `roles/integrator.md`, `roles/security-reviewer.md`, and the Privacy Engineer)
 
@@ -412,6 +419,7 @@ The Facilitator never settles a disagreement. Escalations open only while shapin
 | `project.py` | Project layout, root discovery, the self-ignoring workfile folder, scaffolding, the symbolic-link refusal; `read_bounded`, the one reader for the plan, stage files, drafts, notes, `mw`'s records, `package.md`, the drafted index, the decision log on append, the current-package pointer and the files the schema check reads; the write helpers for everything `mw` writes under `.masterwork/`: `write_own` (replace or create), `create_own` (create only), `make_own_dir`, `remove_own`, and `refuse_unwritable`, the one refusal for a write that was not made | `gitops` |
 | `gitops.py` | The only place git is run, through a read-only allowlist with `var` allowed in one fixed form, with optional locks off; output read as UTF-8, with `NotText` for anything else; errors that carry no text from git; `author_name`, the name part of `git var GIT_AUTHOR_IDENT` | standard library `os`, `subprocess` |
 | `hooks.py` | The session-start notice, which names at most 10 packages, and the per-user folder | `gitops`, `migrate`, `package`, `project` |
+| `roleguard.py` | The role hook: whether a call is the Engineer's or the Test Engineer's (`ROLES`), the path rule for Edit and Write, the shell reader and the git and `mw` rules for Bash, the fixed refusal reasons (`REASONS`) and the one answer built from them; its own copies of the guarded settings paths (`SETTINGS`, `SETTINGS_SKIPPED`), the git verbs that read (`GIT_READS`) and the root search, held in step with `changes` and `project.find_root` by tests | standard library `json`, `os`, `sys` only: no other module of the package |
 | `migrate.py` | Schema-version check, production plans included (`found` for the notice, with the package each problem belongs to; `check` for the command). It reads every file through `read_bounded`, never opens a folder whose name is not a package name, and builds every problem from fixed wording | `frontmatter`, `package`, `project`, `yamlsub` |
 | `refs.py` | Parsing and overlap of `canon:`, `package:`, `brief:` references; `section_id`, the one rule for a heading's section name; `has_unsafe_part`; `hidden`, the one rule for a character `mw` does not print as it is; `printable`; `shown_character`, the one form such a character takes in output, `[U+XXXX]`; `one_line`, which shows a line feed or carriage return in a record's text in that form | none |
 | `frontmatter.py`, `yamlsub.py` | Markdown frontmatter and a hand-written YAML subset | none |
@@ -444,9 +452,11 @@ There are two files:
 
 **Damage and other formats.** A damaged format file is an error (exit 1), not a refusal (Code: `plan.load_format`; tests `tests/test_plan.py::test_a_damaged_format_file_is_an_error_not_a_refusal`, `tests/test_production.py::test_a_damaged_shipped_format_is_an_error_for_every_command`). No other format exists.
 
-### Session-start hook (`plugin/hooks/hooks.json`, `plugin/scripts/hook_session.py`)
+### Hooks (`plugin/hooks/hooks.json`)
 
-- **The only hook.** The plugin's only hook is `SessionStart` (Code: test `tests/test_hooks_json.py::test_hooks_json_holds_only_session_start`). No hook checks the building Roles' shell commands (canon:decisions/0023).
+- **Two hooks.** `SessionStart` runs `plugin/scripts/hook_session.py`. `PreToolUse`, for `Bash`, `Edit` and `Write` with a 5-second timeout, runs `plugin/scripts/hook_tool.py` (Code: test `tests/test_hooks_json.py::test_hooks_json_holds_the_session_notice_and_the_role_hook`). Neither fails closed (test `test_the_hook_does_not_fail_closed`).
+
+### Session-start hook (`plugin/scripts/hook_session.py`)
 - **What it does.** It reads the project and prints a context note suggesting onboarding or adoption. It names open packages by folder name only, and only names matching the package-name pattern (Code: `package.is_name`, `package._is_open`; test `tests/test_promises.py::test_the_session_notice_names_only_valid_package_names`).
 - **How many names.** It names at most 10 packages in all, then says how many more there are. The 10 are chosen in this order: the current package first, then packages with a schema problem, then the rest by name. They are shown in name order (Code: `hooks.on_session_start`; test `test_the_notice_names_at_most_ten_packages`).
 - **Schema problems.** Whenever the project counts as set up (it has `masterwork/config.yaml` or an open package), it also reports schema problems, production plans included, through `migrate.found` (test `test_session_start_reports_schema_problems_before_any_configuration`).
@@ -455,6 +465,26 @@ There are two files:
   - If the check fails, it says so in one fixed sentence and passes on nothing from the error (test `test_session_start_never_passes_on_the_schema_checks_error_text`).
 - **What it reads.** Every file it opens goes through `project.read_bounded`: the configuration, the index, each package's `package.md` and plan, and `.masterwork/current`. It never opens a folder whose name is not a package name (see "Schema versions and migration").
 - **What it never does.** It writes nothing, and it never reads the person's git name. It returns exit 0 on any input or error (Code: `hooks.run_entry` and the guarded import in `hook_session.py`; tests `tests/test_hooks_json.py::test_the_hook_does_not_fail_closed`, `tests/test_skills.py::test_the_hook_survives_every_file_malformed`).
+
+### Role hook (`plugin/scripts/hook_tool.py`, `plugin/scripts/masterwork/roleguard.py`)
+
+A seatbelt on the two building Roles' calls, never a limit (canon:decisions/0062).
+
+- **Who it acts on.** Only a call whose agent name is exactly `masterwork:engineer` or `masterwork:test-engineer`. Any other call, the main conversation's and other plugins' agents' included, gets no output, decided before the tool's input is read (Code: `roleguard.ROLES`; tests `tests/test_role_hook.py::test_the_names_are_the_shipped_roles_with_a_shell`, `test_another_agents_call_passes_unread`). A copy installed under another plugin name gets no seatbelt.
+- **Edit and Write.** It refuses a path:
+  - outside the project, judged with links followed;
+  - with a part named `.git`, ignoring case;
+  - under `.claude/` (but not `.claude/worktrees`) or at `.mcp.json`, ignoring case.
+
+  The last two are judged both as written and with links followed. A relative path is taken against the event's working folder. The project's top is found from that folder without git: the nearest folder holding `.git`, else one holding `.masterwork/` or `masterwork/config.yaml`, else the folder itself, which is `project.find_root`'s answer (Code: `roleguard._path_rule`, `roleguard.root`; tests `test_the_path_table`, `test_held_in_step`, `test_a_linked_worktree_is_its_own_project`). `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` are not guarded by the hook; `mw`'s checks after a build still cover them.
+- **Bash.** A hand-written reader, linear in the line's length and using no pattern:
+  - It splits the line at `;`, `&`, `|`, a newline, `(` and `)` outside quotes. A backtick or `$(` begins a new command. A brace counts only as a word of its own.
+  - It skips, before the command word, keywords, the wrappers `sudo`, `env`, `command`, `builtin`, `exec`, `nohup` and `nice`, words starting with `-`, and words holding `=`.
+  - It refuses `git` with a subcommand other than `status`, `diff` or `log` (none passes), and `mw`, as a command or as `mw.py` after a Python command (Code: `roleguard._shell_rule`, `roleguard.GIT_READS`; tests `test_the_shell_table`, `test_the_shell_reader_is_linear`). A line with a quote left open is still judged, because a substitution inside double quotes is read as a command of its own.
+- **What it leaves alone.** The network, reading secrets or the environment, interpreters and one-liners, scripts and the project's own build and tests, variables and functions, any write a shell command makes, writes under `.masterwork/`, and git or `mw` started by something else. These are not rules it gets wrong; it has no rule for them (Observed).
+- **What it can say.** Nothing, or one deny with a fixed reason chosen by rule. It never says allow or ask, never changes a call's input, writes nothing to standard error, and always exits 0. Any failure, a failed import of its module included, is silence (Code: `roleguard.answer`, the guarded import in `hook_tool.py`; tests `test_only_deny`, `test_output_is_silence_or_a_fixed_answer`, `test_the_script_fails_open_when_its_module_cannot_be_imported`).
+- **What it never does.** It keeps, logs and opens nothing, writes no file, starts no process, and imports only `json`, `os` and `sys`, so another caller's call costs a Python start and a JSON parse (Code: tests `test_the_hot_path_imports`, `test_the_script_is_silent_or_answers_once_and_writes_nothing`, `tests/test_hooks_json.py::test_hook_command_starts_its_script_from_a_plugin_root_with_a_space`, `tests/test_promises.py`). One call took about 20 ms, against about 14 ms for a bare Python start, timed once on Python 3.9.6 on macOS during the build (Observed; not gated).
+- **Held in step.** Its agent names match the shipped Roles that list Bash. Its settings paths are the `.claude/` and `.mcp.json` part of `changes.WATCHED`. Its git verbs match the Roles' instructions (Code: test `test_held_in_step`).
 
 ### Templates (`plugin/templates/`)
 
@@ -486,7 +516,7 @@ There is no production-plan or stage-file template. The plan's form is in the Pr
 ## Stack
 
 - **Runtime:** Python 3.9 or later, standard library only, for everything in `plugin/scripts/`. Every import is the plugin's own package or one of an explicit allowlist of standard-library modules, kept in the test. On Python 3.10 and later, that allowlist is checked against `sys.stdlib_module_names`; that check is skipped on 3.9 (Code: tests `tests/test_promises.py::test_shipped_code_imports_only_allowed_modules`, `test_the_allowed_modules_are_in_the_standard_library`; canon:decisions/0029). Python 3.9 compatibility is checked by CI running the suite on 3.9.
-- **Host:** Claude Code, which loads the plugin through `plugin/.claude-plugin/plugin.json` (name, version 0.1.0, description, license Apache-2.0, an author field and a repository field). It expands `${CLAUDE_PLUGIN_ROOT}` in skills and the hook command.
+- **Host:** Claude Code, which loads the plugin through `plugin/.claude-plugin/plugin.json` (name, version 0.1.0, description, license Apache-2.0, an author field and a repository field). It expands `${CLAUDE_PLUGIN_ROOT}` in skills and the hook commands.
 - **External program:** `git`, read only, when the project is a repository, and `git var GIT_AUTHOR_IDENT` for the draft checks' name check, inside a repository or not. `mw` works without git; the name check is then skipped (Code: `project.find_root`, `gitops.author_name`; tests `tests/test_finish.py::test_finish_works_outside_a_git_repository`, `tests/test_changes.py::test_works_outside_a_git_repository`). The tests point git's global and system settings away from the real ones, have git use only configured names, and remove git's identity variables, `EMAIL` and `GIT_CONFIG_PARAMETERS`, so they never read the identity of whoever runs them (Code: `tests/conftest.py`; test `tests/test_drafts.py::test_the_suite_never_sees_a_real_git_identity`). The environment variables they use for that need git 2.31 or later (from git's documentation; CI's git version is not checked).
 - **Models:** chosen per Role by tier in `roles/tiers.yaml`, and written into each agent's `model` field at build time. The quick security screen is dispatched with the fast tier's model, which `mw` prints.
 - **Development:** pytest (`requirements-dev.txt`: `pytest>=7,<9`). `pytest.ini` puts `plugin/scripts` and `tools` on the import path. CI (`.github/workflows/ci.yml`) runs the suite, `tools/build_roles.py --check` and `tools/check_compliance.py plugin` on Python 3.9, 3.10, 3.11, 3.12, 3.13 and the current 3.x, with the 3.9 job on Ubuntu 24.04. CI runs no evals.
@@ -1387,12 +1417,23 @@ So a write that fails leaves the previous stage unpassed, and leaves nothing in 
 - **Git is left unchanged.** A run leaves `git status` unchanged, and so does a finish with the name check (Code: tests `tests/test_production.py::test_a_run_changes_nothing_in_git`, `tests/test_drafts.py::test_a_finish_with_the_name_check_leaves_git_unchanged`).
 - **Instructions.** No instruction file may tell a model to change git (Code: `tests/test_git_rule.py::test_instruction_text_never_changes_git_or_asks_for_a_commit`, a word-pattern check over skills, agents, the guide and templates). The Engineer and the Test Engineer are told to use git only to read. The session running a build runs no git command itself (Instruction).
 
-### Hook to Claude Code
+### Hooks to Claude Code
+
+**The session-start hook.**
 
 - **Input:** the `SessionStart` event JSON on stdin.
 - **Output:** either nothing, or one JSON object with `hookSpecificOutput.additionalContext`. Its text is built only from fixed wording, the fixed labels of the configuration and the documents index, the fixed names `package.md` and `production-plan.md`, at most 10 package names that match the package-name pattern, and integers. No parser message, exception text, file text, full path or folder name that fails the pattern reaches it (Code: `hooks.on_session_start`, `migrate.found`; tests `tests/test_promises.py::test_the_session_notice_names_only_valid_package_names`, `tests/test_skills.py::test_session_start_never_passes_on_the_schema_checks_error_text`, `test_the_notice_names_at_most_ten_packages`).
 - **Exit code:** always 0.
-- **The command form:** the hook command must match `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py"` (Code: `tools/check_compliance.py`, run in CI; tests in `tests/test_check_compliance.py`). That the command still starts from a plugin folder whose path holds a space is tested in `tests/test_hooks_json.py::test_hook_command_starts_its_script_from_a_plugin_root_with_a_space`.
+
+**The role hook.**
+
+- **Input:** the `PreToolUse` event JSON on stdin, read whole. It reads `agent_type`, then `tool_name`, then only `tool_input.command`, or `tool_input.file_path` and `cwd`. Claude Code also hands it the text being written, the session id, the history file's path and the permission mode, which it does not read beyond parsing.
+- **Output:** nothing, or one line: `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": <one of roleguard.REASONS>}}`. No text from the event, or worked out from it, reaches the output (Code: `roleguard.answer`; test `tests/test_role_hook.py::test_output_is_silence_or_a_fixed_answer`).
+- **Exit code:** always 0, standard error always empty.
+
+**Both hooks.**
+
+- **The command form:** each hook command must match `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py"` (Code: `tools/check_compliance.py`, run in CI; tests in `tests/test_check_compliance.py`). That the command still starts from a plugin folder whose path holds a space is tested in `tests/test_hooks_json.py::test_hook_command_starts_its_script_from_a_plugin_root_with_a_space`.
 
 ### Roles to the Facilitator
 
@@ -1735,7 +1776,7 @@ Inside a git repository, the root is the repository's top level. Outside one, it
   - Every other shipped agent has `Read, Glob, Grep, Write, Edit` (Code: `tests/test_roster_contract.py::test_only_the_engineer_and_the_test_engineer_ship_with_a_shell`).
   - No Role that works a closing stage has a shell, so no shell Role is dispatched during the final checks (Code: `tests/test_roster_contract.py::test_no_closing_stage_role_has_a_shell`).
   - The build refuses `Bash` outside the Factory half, and refuses tool names it does not know (Code: `build_roles._validate`).
-  - What their shell may run is limited only by their instructions and by the person's own Claude Code settings, which Masterwork can neither set nor see, with `mw`'s checks after the fact behind them (canon:decisions/0023).
+  - What their shell may run is limited by their instructions and by the person's own Claude Code settings, which Masterwork can neither set nor see. The role hook refuses the plain forms of running `mw`, writing through git, and Edit or Write into git's folder, to `.claude/` or `.mcp.json`, or outside the project, as a seatbelt that can be got round. `mw`'s checks after the fact stand behind them (canon:decisions/0062).
 - **The building and closing Roles are dispatched only by the build command.** Only the `build-package` skill and the guide's "Running production" name the building Roles as something to dispatch (Code: `tests/test_skills.py::test_only_the_build_command_dispatches_the_building_roles`). Claude Code can still choose any Role on its own in any session, and only their instructions stop them without production's dispatch.
 - **One run at a time in a project.** This is an Instruction. Where there is git, a second run's changes fail the other's look outside Touches. Without git, nothing catches them (Observed).
 - **The final approval rests on the person's plain yes, recorded by the session.** Code ties it to the package folder as `summary` showed it (`--since`), to the package record and the drafts, and refuses it with a required security stage not passed. Nothing proves the person gave it, and a model with a shell on the same machine could produce anything `mw` could check. No shell Role runs during the final checks, and the approval releases nothing: Masterwork commits nothing, and finishing writes only `masterwork/`, uncommitted.
@@ -1782,7 +1823,9 @@ Inside a git repository, the root is the repository's top level. Outside one, it
   - Masterwork's code never changes git. Its instructions tell every Role not to change git, and tell the two Roles with a shell to use git only to read. If a Role changes git anyway, the next pass is refused.
   - The only identity code reads is the git author name, through `git var GIT_AUTHOR_IDENT`, inside the draft checks, kept for that one call and written, hashed and printed nowhere. Code holds part of this: `config` is not an allowed verb, `var` is allowed in that one form only, and the tests never read the identity of whoever runs them. That no other code reads an identity is Observed.
 - **The look outside the cards' Touches is a check, not a barrier.** It relies on what git reports. Without git it covers only the watched settings paths (Observed; see Change records).
-- **One hook, `SessionStart`, read only, never failing.** Exit 0 on any input. It passes on no text from a file, names at most 10 packages, opens nothing in a folder whose name is not a package name, and never reads the person's git name (Code, as under Components).
+- **Two hooks, neither failing closed.**
+  - `SessionStart`, read only. Exit 0 on any input. It passes on no text from a file, names at most 10 packages, opens nothing in a folder whose name is not a package name, and never reads the person's git name (Code, as under Components).
+  - `PreToolUse`, the role hook. It acts only on the Engineer's and the Test Engineer's calls. It can only deny, with a fixed reason. It exits 0 on any input, prints nothing on any failure, keeps and opens nothing, and imports only `json`, `os` and `sys` (Code, as under Components). It is a seatbelt, not a limit: nothing else is weakened because of it.
 - **Plugin-directory limits** (Code: `tools/check_compliance.py`, run in CI; tests `tests/test_check_compliance.py`):
   - at most 512 files;
   - no file over 256 KiB;
@@ -1816,5 +1859,5 @@ Inside a git repository, the root is the repository's top level. Outside one, it
     - whether Claude Code honours the quick screen's model;
     - whether the session records the final approval only on the person's yes.
 
-    Release 0.2 does not close until the blocking scenarios L1 to L9, L11 and L12 to L17 pass on the release commit, and the hook question L10 is settled by a live test. The work stays off the main line until then. What Claude Code does with a subagent's shell, and that a subagent runs in the background by default, are taken from its documentation, not measured.
+    Release 0.2 does not close until the blocking scenarios L1 to L9, L11 and L12 to L17 pass on the release commit, and the cases of the role hook the probes did not measure (the `auto` and `dontAsk` modes, `bypassPermissions` with the sandbox off, a refused Edit or Write, a Test Engineer call) pass in a live test. The hook question L10 was answered by the probes on commit bb35da7 (see "A shell's limits"; Measured). The work stays off the main line until then. What Claude Code does with a subagent's shell, and that a subagent runs in the background by default, are taken from its documentation, not measured.
 

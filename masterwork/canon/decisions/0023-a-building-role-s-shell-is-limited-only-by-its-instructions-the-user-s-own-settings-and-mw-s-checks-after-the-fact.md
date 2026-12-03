@@ -1,7 +1,7 @@
 ---
 schema_version: 1
 title: A building Role's shell is limited only by its instructions, the user's own settings, and mw's checks after the fact
-status: accepted
+status: superseded by 0062
 supersedes: []
 ---
 # 0023. A building Role's shell is limited only by its instructions, the user's own settings, and mw's checks after the fact
