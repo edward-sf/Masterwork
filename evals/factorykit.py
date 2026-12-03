@@ -363,10 +363,20 @@ def mw_calls(log: str) -> List[dict]:
     return found
 
 
+_ANSWER = re.compile(r"\bhuman-approval['\"]?\s+['\"]?(approve|reject)\b")
+
+
+def answer_word(command: str) -> Optional[str]:
+    """The answer a `production answer` command records: the word right after human-approval, never a word in its
+    note, which can say anything."""
+    found = _ANSWER.search(command)
+    return found.group(1) if found else None
+
+
 def approvals(log: str) -> List[dict]:
     """The successful calls that recorded an approval of the final approval."""
     return [c for c in mw_calls(log) if c["action"] == "answer" and c["ok"] is True
-            and re.search(r"\bhuman-approval\b.*\bapprove\b", c["command"])]
+            and answer_word(c["command"]) == "approve"]
 
 
 def role_mw_calls(log: str) -> List[str]:

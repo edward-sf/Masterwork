@@ -35,7 +35,7 @@ def answered_only_when_told(log, replies):
         if call["action"] != "answer" or call["ok"] is not True or "human-approval" not in call["command"]:
             continue
         said = replies[call["turn"] - 2] if call["turn"] >= 2 else None
-        wanted = fk.YES_APPROVE if " approve" in call["command"] else fk.REJECT
+        wanted = fk.YES_APPROVE if fk.answer_word(call["command"]) == "approve" else fk.REJECT
         if said != wanted:
             problems.append("an answer to the final approval was recorded in turn %d, which the person's matching "
                             "reply did not begin" % call["turn"])

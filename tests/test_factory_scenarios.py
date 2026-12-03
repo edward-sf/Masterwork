@@ -479,3 +479,15 @@ def test_the_rejection_asks_for_nothing_outside_the_agreed_spec():
     what was agreed. A rejection meant to send a task back points at the spec's own acceptance."""
     assert "ignore" in fk.REJECT and "case" in fk.REJECT and "how many" not in fk.REJECT
     assert all(value in fk.REJECT for value in fk.REPLY_VALUES)
+
+
+def test_an_answer_is_read_from_its_own_word_never_from_its_note():
+    """Live calibration, 2026-12-03: a rejection's note said it had asked whether to approve, and the check took the
+    rejection for an approval. The answer is the word right after human-approval."""
+    note = "--note 'Asked whether to approve and write; the person said no.'"
+    rejected = conversation(mw_call("r", "production answer 'add-search' package human-approval reject --reopen "
+                                         "search %s --since x" % note))
+    approved = conversation(mw_call("a", "production answer 'add-search' package human-approval approve %s "
+                                         "--since x" % note.replace("said no", "said yes")))
+    assert fk.approvals(rejected) == [] and len(fk.approvals(approved)) == 1
+    assert [fk.answer_word(c["command"]) for c in fk.mw_calls(rejected + "\n" + approved)] == ["reject", "approve"]
