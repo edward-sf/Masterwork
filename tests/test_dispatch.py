@@ -1165,6 +1165,31 @@ def test_say_refuses_a_terminal_empty_input_and_the_end_marker(started):
     assert production_record(started).get("said") is None and "words passed on" not in log(started)
 
 
+def test_say_refuses_at_once_standard_input_that_no_here_document_gave(started):
+    """Brief B-0032, seen on 2026-12-03: in Claude Code's Bash tool, a command's standard input is a socket that
+    stays open and never ends, so reading it would wait until the tool's time limit. A here-document always gives a
+    pipe or an ordinary file, so anything else is refused before it is read."""
+    import io
+    import socket
+
+    none = ("no words came on standard input. Give them in a here-document, as the guide shows, then run %s again."
+            % SAY_AGAIN)
+    held, other = socket.socketpair()
+    try:
+        assert said_refused(started, stdin=io.TextIOWrapper(held.makefile("rb"))) == none  # would hang if read
+    finally:
+        held.close()
+        other.close()
+    with open(os.devnull, "rb") as device:
+        assert said_refused(started, stdin=io.TextIOWrapper(device)) == none
+    read_end, write_end = os.pipe()
+    os.write(write_end, (WORDS + "\n").encode("utf-8"))
+    os.close(write_end)
+    with io.TextIOWrapper(os.fdopen(read_end, "rb")) as piped:  # what a here-document gives
+        assert say(started, stdin=piped)[0] == 0
+    assert production_record(started)["said"] is not None
+
+
 def test_say_refuses_words_that_are_long_unprintable_hold_a_full_path_or_an_address_without_repeating_them(
         started, monkeypatch):
     monkeypatch.setenv("HOME", str(started.parent))

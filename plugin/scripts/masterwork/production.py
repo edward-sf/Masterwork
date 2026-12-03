@@ -1969,6 +1969,21 @@ def _path_refusal(slug: str, problem: str, count: int) -> GuardError:
     return GuardError("%s, then run mw production say %s again with --path" % (said, slug))
 
 
+def _from_here_document(stream: object) -> bool:
+    """Whether standard input can be words a here-document gave: a pipe or an ordinary file.
+
+    Anything else is refused before it is read. In Claude Code's Bash tool a command's standard input is a socket
+    that stays open and never ends (brief B-0032), so reading it would wait until the tool gives up. A stream with
+    no file number of its own is read as it is.
+    """
+    try:
+        number = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        return True
+    mode = os.fstat(number).st_mode
+    return stat.S_ISFIFO(mode) or stat.S_ISREG(mode)
+
+
 def _read_words(root: Path, slug: str, stream: object) -> str:
     """One line of the person's words from standard input, or a refusal that repeats none of it.
 
@@ -1978,7 +1993,7 @@ def _read_words(root: Path, slug: str, stream: object) -> str:
     none = GuardError("no words came on standard input. Give them in a here-document, as the guide shows, then run "
                       "%s again." % again)
     try:
-        if stream is None or stream.isatty():
+        if stream is None or stream.isatty() or not _from_here_document(stream):
             raise none
         data = getattr(stream, "buffer", stream).read(WORDS_BYTES + 1)
     except (OSError, ValueError, AttributeError):  # closed, or not a stream that can be read
