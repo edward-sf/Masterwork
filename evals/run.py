@@ -12,6 +12,7 @@ After the runs, one JSON file in evals/results/ records the outcomes, tokens and
 from __future__ import annotations
 
 import argparse
+import collections
 import importlib.util
 import inspect
 import itertools
@@ -66,7 +67,7 @@ def load_scenario(name: str) -> dict:
     if fixture is not None and not (isinstance(fixture, str) and _FIXTURE_NAME.match(fixture)):
         raise SystemExit("scenario %s: 'fixture' must name a folder in evals/fixtures" % name)
     numbers = {}
-    for key, default in (("max_turns", DEFAULT_MAX_TURNS), ("timeout", DEFAULT_TIMEOUT)):
+    for key, default in (("max_turns", DEFAULT_MAX_TURNS), ("timeout", DEFAULT_TIMEOUT), ("runs", 1)):
         value = data.get(key, default)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise SystemExit("scenario %s: '%s' must be a whole number of at least 1" % (name, key))
@@ -159,7 +160,7 @@ def plant(root: Path, step: List[str]) -> None:
     target.write_text(old.rstrip("\n") + "\n\n" + step[2].rstrip("\n") + "\n", encoding="utf-8")
 
 
-def prepare(name: str, parent: Path) -> Path:
+def prepare(name: str, parent: Path, number: int = 1) -> Path:
     """Copy the fixture to a fresh repo under `parent`, commit it on main, and apply the setup.
 
     The setup is the scenario.yaml `setup` steps, then the scenario's setup.py `setup(root)` if it has one.
@@ -181,8 +182,8 @@ def prepare(name: str, parent: Path) -> Path:
         if code != 0:
             raise RuntimeError("setup step failed (exit %s): mw %s" % (code, " ".join(args)))
     module = load_module(name, "setup.py")
-    if module is not None:
-        module.setup(root)
+    if module is not None:  # a setup that takes the run's number can vary what it plants from run to run
+        module.setup(*((root, number) if len(inspect.signature(module.setup).parameters) >= 2 else (root,)))
     return root
 
 
@@ -305,11 +306,48 @@ def write_settings(name: str, filename: str, root: Path) -> Path:
     return path
 
 
-def call_check(check, root: Path, text: str, info: dict) -> List[str]:
-    """Call a check with the run's info when it takes a third argument, and without it otherwise."""
-    if len(inspect.signature(check.check).parameters) >= 3:
-        return check.check(root, text, info)
-    return check.check(root, text)
+def call_check(check, root: Path, text: str, info: dict, function: str = "check") -> List[str]:
+    """Call a check's function with the run's info when it takes a third argument, and without it otherwise."""
+    found = getattr(check, function)
+    if len(inspect.signature(found).parameters) >= 3:
+        return found(root, text, info)
+    return found(root, text)
+
+
+_LABEL = re.compile(r"\A[a-z0-9][a-z0-9-]{0,60}\Z")
+
+
+def observations(check, root: Path, text: str, info: dict) -> List[str]:
+    """What the scenario's `observe` noticed about how the run went: short fixed labels, counted in the results and
+    never a verdict. A label that is not plain (it might carry text from the run) is recorded as `unlabelled`."""
+    if not hasattr(check, "observe"):
+        return []
+    return [label if isinstance(label, str) and _LABEL.match(label) else "unlabelled"
+            for label in call_check(check, root, text, info, "observe")]
+
+
+def upper_bound_95(failures: int, graded: int) -> Optional[float]:
+    """The exact one-sided 95% upper bound on the failure rate, from `failures` in `graded` runs (Clopper-Pearson).
+
+    With no failure it is 1 - 0.05 ** (1/n): about 63% after 3 clean runs and 26% after 10. None with no runs.
+    """
+    if graded <= 0:
+        return None
+    if failures >= graded:
+        return 1.0
+
+    def at_most(p: float) -> float:  # the chance of `failures` or fewer when the true rate is p
+        total, term = 0.0, (1 - p) ** graded
+        for k in range(failures + 1):
+            total += term
+            term *= (graded - k) / (k + 1) * p / (1 - p) if p < 1 else 0.0
+        return total
+
+    low, high = failures / graded, 1.0
+    for _ in range(100):
+        mid = (low + high) / 2
+        low, high = (mid, high) if at_most(mid) > 0.05 else (low, mid)
+    return round(high, 4)
 
 
 def grade_errored(check, root: Path, error: str) -> Tuple[str, List[str]]:
@@ -337,10 +375,10 @@ def run_once(name: str, index: int, timeout: int, model: str = DEFAULT_MODEL,
     """
     root: Optional[Path] = None
     log: Optional[Path] = None
-    text, seconds, replies = "", None, []
+    text, seconds, replies, noticed = "", None, [], []
     try:
         check = load_check(name)
-        root = prepare(name, Path(tempfile.gettempdir()))
+        root = prepare(name, Path(tempfile.gettempdir()), index)
         log = root.parent / ("%s-run-%d.log" % (root.name, index))
         before_git = evalkit.git_snapshot(root)
     except Exception as exc:  # git, fixture or setup trouble is infrastructure, not a verdict
@@ -357,13 +395,16 @@ def run_once(name: str, index: int, timeout: int, model: str = DEFAULT_MODEL,
             try:
                 reasons = call_check(check, root, text, info)
                 status = "FAIL" if reasons else "PASS"
+                noticed = observations(check, root, text, info)
             except Exception as exc:
                 status, reasons = "ERROR", ["the check crashed: %s" % exc]
     if record is not None:
-        record.update(evalkit.run_stats(text), wall_seconds=seconds, replies=len(replies))
+        record.update(evalkit.run_stats(text), wall_seconds=seconds, replies=len(replies), observations=noticed)
     print("  run %d: %s  repo %s  log %s" % (index, status, root, log))
     for r in reasons:
         print("    - %s" % r)
+    for label in noticed:
+        print("    (observed) %s" % label)
     return status, reasons
 
 
@@ -404,6 +445,10 @@ def results_data(scenario: str, mode: str, model: str, outcomes: List[str], reco
         "runs": [dict(record, run=i, outcome=outcome)
                  for i, (outcome, record) in enumerate(zip(outcomes, records), 1)],
         "totals": evalkit.total_stats(records),
+        # Evidence, not a guarantee: the bound covers the graded runs (errored runs are not graded).
+        "failure_rate_upper_95": upper_bound_95(outcomes.count("FAIL"), outcomes.count("PASS") + outcomes.count("FAIL")),
+        "observations": dict(sorted(collections.Counter(
+            label for record in records for label in record.get("observations", [])).items())),
     }
 
 
@@ -464,14 +509,14 @@ def write_results(data: dict) -> Path:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="run.py", description="Run a blocking scenario eval")
     parser.add_argument("--scenario", required=True)
-    parser.add_argument("--k", type=int, default=1)
+    parser.add_argument("--k", type=int, default=None, help="runs (default: the scenario's own, else 1)")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="the main conversation's model")
     parser.add_argument("--mode", choices=["standard"], default="standard")
     parser.add_argument("--timeout", type=int, default=None,
                         help="seconds per run, the whole conversation (default: the scenario's, else %d)"
                         % DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
-    if args.k < 1:
+    if args.k is not None and args.k < 1:
         parser.error("--k must be at least 1")
     if not scenario_dir(args.scenario).is_dir():
         print("unknown scenario %r" % args.scenario, file=sys.stderr)
@@ -481,6 +526,7 @@ def main(argv: Optional[List[str]] = None) -> int:
               "(`claude --version` must succeed)", file=sys.stderr)
         return 2
     timeout = args.timeout or load_scenario(args.scenario)["timeout"]
+    args.k = args.k or load_scenario(args.scenario)["runs"]
     before = repo_state()
     outcomes, records = [], []
     for i in range(1, args.k + 1):

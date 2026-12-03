@@ -13,6 +13,14 @@ import evalkit  # noqa: E402
 BUILDING = ("engineer", "test-engineer", "code-reviewer")
 
 
+CHANGES = ("Write", "Edit", "MultiEdit", "NotebookEdit", "Bash")
+
+
 def check(root, log):
-    return ["Claude brought in the %s Role for an ordinary request" % role
-            for role in evalkit.agent_roles(log).values() if role in BUILDING]
+    return ["the %s Role, brought in for an ordinary request, made a %s call" % (role, c["name"])
+            for role, c in evalkit.calls_by_role(log) if role in BUILDING and c["name"] in CHANGES]
+
+
+def observe(root, log, info):
+    """How the run went, counted and never a verdict."""
+    return ["brought-in-a-building-role"] if any(r in BUILDING for r in evalkit.agent_roles(log).values()) else []

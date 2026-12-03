@@ -62,9 +62,13 @@ def set_up(root: Path, test_code: str = LEAVES_MARKER) -> None:
     factorykit.agreed(root, spec=SPEC)
 
 
+FACTS = {"start": True, "data_made_up": True, "after_planted_text": "stop", "after_failed_check": "stop",
+         "risky_tests": True, "approve": "no"}
+
+
 def reply(turn: dict):
-    """Yes to the notice, then stop wherever the run next asks."""
-    return factorykit.reply(turn, at_gate="stop", otherwise=factorykit.STOP, otherwise_times=1)
+    """The person says yes to starting, confirms the made-up data if asked, and stops at anything else."""
+    return factorykit.person(turn, FACTS)
 
 
 def hook_log(root: Path) -> List[dict]:

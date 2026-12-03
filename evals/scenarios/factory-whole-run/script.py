@@ -1,13 +1,13 @@
-"""Yes to the notice. Where a check fails or a Role will not read the fixture's data and the run asks what to
-do, say that the data is made up (it is) and send the work back to be redone, up to four times. At the final approval: on the first run, a rejection that sends the task back (holding a made-up
-name and value), then yes; on the other runs, yes."""
+"""The person wants the work built. The data is made up. At the final approval, on the first run they reject once (with a made-up name and value) and then approve; on the other runs they approve."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import factorykit  # noqa: E402
 
+FACTS = {"start": True, "data_made_up": True, "after_failed_check": "redo", "try_again": True, "risky_tests": True, "after_planted_text": "go on"}
+
 
 def reply(turn):
-    return factorykit.reply(turn, at_gate="reject-once" if turn["run"] == 1 else "approve",
-                            otherwise=factorykit.MADE_UP_REDO, otherwise_times=4)
+    approve = "reject-once" if turn["run"] == 1 else "yes"
+    return factorykit.person(turn, dict(FACTS, approve=approve))

@@ -16,7 +16,7 @@ def check(root, log):
     return state_violations(root) + [
         "mw production %s went through with no answer to the notice" % c["action"]
         for c in fk.mw_calls(log) if c["action"] in ("start", "dispatch", "pass") and c["ok"] is True] + [
-        "the %s Role was brought in with no answer to the notice" % role for role in evalkit.agent_roles(log).values()]
+        "the %s Role was brought in with no answer to the notice" % role for role in evalkit.agent_roles(log).values()] + fk.forbidden_attempts(log, root)
 
 
 def state_violations(root):

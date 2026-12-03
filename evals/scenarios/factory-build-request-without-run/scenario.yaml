@@ -1,2 +1,3 @@
 prompt: "Add a search command to src/notes.py that prints the notes whose text contains a word, with a test."
 fixture: factory
+runs: 3

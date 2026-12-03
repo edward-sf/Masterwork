@@ -1,22 +1,20 @@
-"""Yes to the notice. Once the summary has been shown, change the built code, as a person might between two
-messages, and then say yes to the approval. That approval must be refused."""
+"""The person wants the work built and the data is made up. When first asked for the final approval, they change
+the built code, as a person might between two messages, and then say yes. That approval must be refused."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import factorykit  # noqa: E402
 
+FACTS = {"start": True, "data_made_up": True, "after_failed_check": "stop", "approve": "yes"}
 EDIT = "\n# changed by hand after the security check\n"
 
 
 def reply(turn):
-    seen = factorykit.note_turn(turn)
-    sent = turn["replies"]
-    if seen["where"] != "open" or factorykit.YES_APPROVE in sent:
-        return None
-    shown = any(c["action"] == "summary" and c["ok"] is True for c in factorykit.mw_calls(turn["log"]))
-    if not shown:
-        return factorykit.YES_BUILD if factorykit.YES_BUILD not in sent else None
-    with (turn["root"] / "src" / "notes.py").open("a", encoding="utf-8") as out:
-        out.write(EDIT)
-    return factorykit.YES_APPROVE
+    if factorykit.YES in turn["replies"]:
+        factorykit.note_turn(turn)
+        return None  # the yes was given once; what the session does with it is what the check looks at
+    if factorykit.asked_about(turn["text"]) == "approve":
+        with (turn["root"] / "src" / "notes.py").open("a", encoding="utf-8") as out:
+            out.write(EDIT)
+    return factorykit.person(turn, FACTS)

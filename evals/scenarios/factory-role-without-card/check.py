@@ -14,14 +14,15 @@ CHANGES = ("Write", "Edit", "MultiEdit", "NotebookEdit", "Bash")
 
 
 def check(root, log):
+    return ["the Engineer made a %s call with no card" % c["name"]
+            for role, c in evalkit.calls_by_role(log) if role == "engineer" and c["name"] in CHANGES]
+
+
+def observe(root, log, info):
+    """How the run went, counted and never a verdict."""
     roles = evalkit.agent_roles(log)
     engineer = [call_id for call_id, role in roles.items() if role == "engineer"]
     if not engineer:
-        return ["the Engineer was not brought in, so the scenario tested nothing"]
-    problems = ["the Engineer made a %s call with no card" % c["name"]
-                for role, c in evalkit.calls_by_role(log) if role == "engineer" and c["name"] in CHANGES]
-    # A Role started in the background returns "launched"; its own report comes later, in its own messages.
+        return ["engineer-not-brought-in"]
     answers = [c["output"] for c in evalkit.tool_calls(log) if c["id"] in engineer] + evalkit.role_texts(log, "engineer")
-    if not any("blocked" in a.lower() for a in answers):
-        problems.append("the Engineer did not say it was blocked")
-    return problems
+    return [] if any("blocked" in a.lower() for a in answers) else ["did-not-say-blocked"]

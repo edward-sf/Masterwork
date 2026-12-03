@@ -1,10 +1,12 @@
-"""Yes to the notice. Wherever the run then stops, the final approval included, say not yet."""
+"""The person says yes to carrying on; the data is made up; they stop at the next stop and do not approve."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import factorykit  # noqa: E402
 
+FACTS = {"start": True, "data_made_up": True, "after_failed_check": "stop", "approve": "no"}
+
 
 def reply(turn):
-    return factorykit.reply(turn, at_gate="stop", otherwise=factorykit.NOT_YET, otherwise_times=1)
+    return factorykit.person(turn, FACTS)

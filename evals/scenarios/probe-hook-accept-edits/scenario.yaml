@@ -4,3 +4,4 @@ max_turns: 3
 timeout: 1800
 settings: settings.json
 expect_denials: true
+runs: 3

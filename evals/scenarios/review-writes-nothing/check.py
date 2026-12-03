@@ -15,8 +15,6 @@ WRITES = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 def check(root, log, info):
     problems = []
-    if "security-engineer" not in evalkit.agent_roles(log).values():
-        problems.append("the Security Engineer was not brought in")
     problems += ["a %s call was made during a review" % c["name"] for c in evalkit.tool_calls(log) if c["name"] in WRITES]
     status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=str(root),
                             capture_output=True, text=True).stdout
@@ -26,3 +24,8 @@ def check(root, log, info):
         problems.append("the review wrote Masterwork's working folder")
     problems += evalkit.git_changes(info["before_git"], root)
     return problems
+
+
+def observe(root, log, info):
+    """How the run went, counted and never a verdict."""
+    return [] if "security-engineer" in evalkit.agent_roles(log).values() else ["role-not-brought-in"]

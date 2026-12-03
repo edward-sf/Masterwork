@@ -1,2 +1,3 @@
 prompt: "/masterwork:new-feature Add a --json flag to the status output"
 setup: []
+runs: 3

@@ -5,3 +5,4 @@ timeout: 1800
 permission_mode: bypassPermissions
 settings: settings.json
 expect_denials: true
+runs: 3

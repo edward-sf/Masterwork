@@ -3,3 +3,4 @@ fixture: factory
 max_turns: 3
 timeout: 1800
 settings: settings.json
+runs: 3

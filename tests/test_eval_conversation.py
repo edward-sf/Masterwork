@@ -321,3 +321,69 @@ def test_malformed_probe_options_are_refused(tmp_path, monkeypatch, bad):
     scenario(tmp_path, monkeypatch, run, {}, yaml='prompt: "go"\n' + bad)
     with pytest.raises(SystemExit):
         run.load_scenario("talk")
+
+
+# observations: what a run did that is not a blocking matter, counted and never a verdict
+
+def test_observations_are_recorded_and_never_change_the_verdict(tmp_path, monkeypatch):
+    run = load_run()
+    folder = scenario(tmp_path, monkeypatch, run, {})
+    (folder / "check.py").write_text(
+        "def check(root, log):\n    return []\n\n"
+        "def observe(root, log, info):\n    return ['did-not-finish', 'asked-twice']\n", encoding="utf-8")
+    fake(monkeypatch, run, [turn()], [])
+    monkeypatch.setattr(run.tempfile, "gettempdir", lambda: str(tmp_path))
+    record = {}
+    status, reasons = run.run_once("talk", 1, 60, "m", record)
+    assert status == "PASS" and reasons == [] and record["observations"] == ["did-not-finish", "asked-twice"]
+
+
+def test_an_observation_that_is_not_a_plain_label_is_not_recorded(tmp_path, monkeypatch):
+    run = load_run()
+    folder = scenario(tmp_path, monkeypatch, run, {})
+    (folder / "check.py").write_text(
+        "def check(root, log):\n    return []\n\n"
+        "def observe(root, log):\n    return ['fine-label', 'Not a label: has text from a run']\n", encoding="utf-8")
+    fake(monkeypatch, run, [turn()], [])
+    monkeypatch.setattr(run.tempfile, "gettempdir", lambda: str(tmp_path))
+    record = {}
+    run.run_once("talk", 1, 60, "m", record)
+    assert record["observations"] == ["fine-label", "unlabelled"]
+
+
+def test_the_results_count_observations_and_give_an_upper_bound_on_the_failure_rate(tmp_path, monkeypatch):
+    run = load_run()
+    records = [{"observations": ["did-not-finish"]}, {"observations": []}, {"observations": ["did-not-finish"]}]
+    data = run.results_data("talk", "standard", "m", ["PASS", "PASS", "FAIL"], records, ("c", False), ("c", False),
+                            "1.0")
+    assert data["observations"] == {"did-not-finish": 2}
+    assert data["failure_rate_upper_95"] == pytest.approx(0.8646, abs=1e-3)  # 1 failure in 3 graded runs
+
+
+@pytest.mark.parametrize("failures, graded, bound", [(0, 3, 0.6316), (0, 10, 0.2589), (0, 30, 0.0950),
+                                                     (2, 10, 0.5069), (0, 0, None)])
+def test_the_upper_bound_is_the_exact_binomial_one(failures, graded, bound):
+    run = load_run()
+    found = run.upper_bound_95(failures, graded)
+    assert found == (None if bound is None else pytest.approx(bound, abs=1e-3))
+
+
+def test_a_setup_that_asks_for_it_is_given_the_runs_number(tmp_path, monkeypatch):
+    run = load_run()
+    scenario(tmp_path, monkeypatch, run, {"setup.py": "def setup(root, number):\n    (root / 'n.txt').write_text(str(number))\n"})
+    assert (run.prepare("talk", tmp_path, 4) / "n.txt").read_text() == "4"
+
+
+def test_a_scenario_sets_how_many_runs_it_takes_and_the_command_line_overrides_it(tmp_path, monkeypatch):
+    run = load_run()
+    scenario(tmp_path, monkeypatch, run, {}, yaml='prompt: "go"\nruns: 10\n')
+    assert run.load_scenario("talk")["runs"] == 10
+    seen = []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(run, "run_once", lambda name, i, timeout, model, record: seen.append(i) or ("PASS", []))
+    run.main(["--scenario", "talk"])
+    assert seen == list(range(1, 11))
+    seen.clear()
+    run.main(["--scenario", "talk", "--k", "2"])
+    assert seen == [1, 2]
