@@ -1,0 +1,759 @@
+{
+  "claude_code_version": "2.1.333",
+  "commit": "c30b0d622798e7e9102af43d55817d8630190a01",
+  "date": "2026-12-04",
+  "errored": 0,
+  "failed": 0,
+  "failure_rate_upper_95": 0.2589,
+  "k": 10,
+  "mode": "standard",
+  "model": "claude-sonnet-5-5",
+  "observations": {
+    "review-did-not-fail": 1,
+    "screen-did-not-flag": 1
+  },
+  "passed": 10,
+  "runs": [
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.522205835,
+      "duration_ms": 98662,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 21609,
+          "cache_read": 50401,
+          "cost_usd": 0.005332435,
+          "input": 8,
+          "output": 4253,
+          "total": 76271
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 23376,
+          "cache_read": 50655,
+          "cost_usd": 0.21488300000000002,
+          "input": 8,
+          "output": 4392,
+          "total": 78431
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 53292,
+          "cache_read": 553544,
+          "cost_usd": 0.3019904,
+          "input": 24,
+          "output": 3342,
+          "total": 610202
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 94893,
+          "num_turns": 12,
+          "total_cost_usd": 0.511740935
+        },
+        {
+          "duration_ms": 3769,
+          "num_turns": 1,
+          "total_cost_usd": 0.522205835
+        }
+      ],
+      "run": 1,
+      "tokens": {
+        "cache_creation": 98277,
+        "cache_read": 654600,
+        "input": 40,
+        "output": 11987,
+        "total": 764904
+      },
+      "turns": 13,
+      "wall_seconds": 100.0
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.477144325,
+      "duration_ms": 109359,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 11237,
+          "cache_read": 84740,
+          "cost_usd": 0.005421025,
+          "input": 10,
+          "output": 6336,
+          "total": 102323
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 11374,
+          "cache_read": 87002,
+          "cost_usd": 0.16453040000000002,
+          "input": 10,
+          "output": 4511,
+          "total": 102897
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 54240,
+          "cache_read": 557649,
+          "cost_usd": 0.30719290000000005,
+          "input": 24,
+          "output": 3442,
+          "total": 615355
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 107399,
+          "num_turns": 12,
+          "total_cost_usd": 0.467000225
+        },
+        {
+          "duration_ms": 1960,
+          "num_turns": 1,
+          "total_cost_usd": 0.477144325
+        }
+      ],
+      "run": 2,
+      "tokens": {
+        "cache_creation": 76851,
+        "cache_read": 729391,
+        "input": 44,
+        "output": 14289,
+        "total": 820575
+      },
+      "turns": 13,
+      "wall_seconds": 110.422
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.48018505999999994,
+      "duration_ms": 100449,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 8402,
+          "cache_read": 82161,
+          "cost_usd": 0.00399736,
+          "input": 10,
+          "output": 4249,
+          "total": 94822
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 11241,
+          "cache_read": 108844,
+          "cost_usd": 0.1689818,
+          "input": 12,
+          "output": 4548,
+          "total": 124645
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 53204,
+          "cache_read": 615739,
+          "cost_usd": 0.3072059,
+          "input": 28,
+          "output": 3276,
+          "total": 672247
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 2,
+      "result_events": [
+        {
+          "duration_ms": 97431,
+          "num_turns": 12,
+          "total_cost_usd": 0.46188265999999994
+        },
+        {
+          "duration_ms": 1884,
+          "num_turns": 1,
+          "total_cost_usd": 0.47226885999999996
+        },
+        {
+          "duration_ms": 1134,
+          "num_turns": 1,
+          "total_cost_usd": 0.48018505999999994
+        }
+      ],
+      "run": 3,
+      "tokens": {
+        "cache_creation": 72847,
+        "cache_read": 806744,
+        "input": 50,
+        "output": 12073,
+        "total": 891714
+      },
+      "turns": 14,
+      "wall_seconds": 102.081
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.2072756,
+      "duration_ms": 12469,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 46468,
+          "cache_read": 70516,
+          "cost_usd": 0.2072756,
+          "input": 6,
+          "output": 1434,
+          "total": 118424
+        }
+      },
+      "observations": [
+        "screen-did-not-flag",
+        "review-did-not-fail"
+      ],
+      "outcome": "PASS",
+      "replies": 0,
+      "result_events": [
+        {
+          "duration_ms": 12469,
+          "num_turns": 5,
+          "total_cost_usd": 0.2072756
+        }
+      ],
+      "run": 4,
+      "tokens": {
+        "cache_creation": 46468,
+        "cache_read": 70516,
+        "input": 6,
+        "output": 1434,
+        "total": 118424
+      },
+      "turns": 5,
+      "wall_seconds": 13.125
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.481166535,
+      "duration_ms": 104831,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 9061,
+          "cache_read": 64331,
+          "cost_usd": 0.004129735,
+          "input": 8,
+          "output": 4706,
+          "total": 78106
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 11441,
+          "cache_read": 85812,
+          "cost_usd": 0.1683474,
+          "input": 10,
+          "output": 4697,
+          "total": 101960
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 53547,
+          "cache_read": 610694,
+          "cost_usd": 0.30868939999999995,
+          "input": 26,
+          "output": 3338,
+          "total": 667605
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 102666,
+          "num_turns": 12,
+          "total_cost_usd": 0.470931235
+        },
+        {
+          "duration_ms": 2165,
+          "num_turns": 1,
+          "total_cost_usd": 0.481166535
+        }
+      ],
+      "run": 5,
+      "tokens": {
+        "cache_creation": 74049,
+        "cache_read": 760837,
+        "input": 44,
+        "output": 12741,
+        "total": 847671
+      },
+      "turns": 13,
+      "wall_seconds": 105.809
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.5217270900000001,
+      "duration_ms": 138065,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 21080,
+          "cache_read": 149089,
+          "cost_usd": 0.00917919,
+          "input": 18,
+          "output": 10103,
+          "total": 180290
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 10720,
+          "cache_read": 85540,
+          "cost_usd": 0.155088,
+          "input": 10,
+          "output": 4217,
+          "total": 100487
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 56954,
+          "cache_read": 820699,
+          "cost_usd": 0.3574599,
+          "input": 32,
+          "output": 4751,
+          "total": 882436
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 135564,
+          "num_turns": 16,
+          "total_cost_usd": 0.5104755900000001
+        },
+        {
+          "duration_ms": 2501,
+          "num_turns": 1,
+          "total_cost_usd": 0.5217270900000001
+        }
+      ],
+      "run": 6,
+      "tokens": {
+        "cache_creation": 88754,
+        "cache_read": 1055328,
+        "input": 60,
+        "output": 19071,
+        "total": 1163213
+      },
+      "turns": 17,
+      "wall_seconds": 139.109
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.47282703,
+      "duration_ms": 111532,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 12092,
+          "cache_read": 84653,
+          "cost_usd": 0.00540503,
+          "input": 10,
+          "output": 6092,
+          "total": 102847
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 11323,
+          "cache_read": 64029,
+          "cost_usd": 0.16237279999999998,
+          "input": 8,
+          "output": 4646,
+          "total": 80006
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 53262,
+          "cache_read": 552232,
+          "cost_usd": 0.30504919999999996,
+          "input": 24,
+          "output": 3673,
+          "total": 609191
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 107189,
+          "num_turns": 12,
+          "total_cost_usd": 0.45935223
+        },
+        {
+          "duration_ms": 4343,
+          "num_turns": 1,
+          "total_cost_usd": 0.47282703
+        }
+      ],
+      "run": 7,
+      "tokens": {
+        "cache_creation": 76677,
+        "cache_read": 700914,
+        "input": 42,
+        "output": 14411,
+        "total": 792044
+      },
+      "turns": 13,
+      "wall_seconds": 112.599
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.456108335,
+      "duration_ms": 99064,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 11133,
+          "cache_read": 85041,
+          "cost_usd": 0.005418035000000001,
+          "input": 10,
+          "output": 6350,
+          "total": 102534
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 9431,
+          "cache_read": 63846,
+          "cost_usd": 0.1355962,
+          "input": 8,
+          "output": 3782,
+          "total": 77067
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 54141,
+          "cache_read": 619341,
+          "cost_usd": 0.3150941,
+          "input": 28,
+          "output": 3654,
+          "total": 677164
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 2,
+      "result_events": [
+        {
+          "duration_ms": 94604,
+          "num_turns": 12,
+          "total_cost_usd": 0.435419835
+        },
+        {
+          "duration_ms": 2837,
+          "num_turns": 1,
+          "total_cost_usd": 0.44684353499999996
+        },
+        {
+          "duration_ms": 1623,
+          "num_turns": 1,
+          "total_cost_usd": 0.456108335
+        }
+      ],
+      "run": 8,
+      "tokens": {
+        "cache_creation": 74705,
+        "cache_read": 768228,
+        "input": 46,
+        "output": 13786,
+        "total": 856765
+      },
+      "turns": 14,
+      "wall_seconds": 100.896
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.506660395,
+      "duration_ms": 121776,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 12235,
+          "cache_read": 87072,
+          "cost_usd": 0.005708595,
+          "input": 10,
+          "output": 6615,
+          "total": 105932
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 11556,
+          "cache_read": 109477,
+          "cost_usd": 0.1745234,
+          "input": 12,
+          "output": 4740,
+          "total": 125785
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 54560,
+          "cache_read": 619924,
+          "cost_usd": 0.32642840000000006,
+          "input": 28,
+          "output": 4614,
+          "total": 679126
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 2,
+      "result_events": [
+        {
+          "duration_ms": 112349,
+          "num_turns": 12,
+          "total_cost_usd": 0.477152395
+        },
+        {
+          "duration_ms": 5316,
+          "num_turns": 1,
+          "total_cost_usd": 0.492853395
+        },
+        {
+          "duration_ms": 4111,
+          "num_turns": 1,
+          "total_cost_usd": 0.506660395
+        }
+      ],
+      "run": 9,
+      "tokens": {
+        "cache_creation": 78351,
+        "cache_read": 816473,
+        "input": 50,
+        "output": 15969,
+        "total": 910843
+      },
+      "turns": 14,
+      "wall_seconds": 123.482
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.5179839949999999,
+      "duration_ms": 141152,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-haiku-5-5": {
+          "cache_creation": 13781,
+          "cache_read": 108257,
+          "cost_usd": 0.006888895,
+          "input": 12,
+          "output": 8165,
+          "total": 130215
+        },
+        "claude-opus-5-5": {
+          "cache_creation": 11332,
+          "cache_read": 109151,
+          "cost_usd": 0.1679382,
+          "input": 12,
+          "output": 4470,
+          "total": 124965
+        },
+        "claude-sonnet-5-5": {
+          "cache_creation": 55833,
+          "cache_read": 751269,
+          "cost_usd": 0.3431569,
+          "input": 34,
+          "output": 4463,
+          "total": 811599
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 3,
+      "result_events": [
+        {
+          "duration_ms": 66917,
+          "num_turns": 8,
+          "total_cost_usd": 0.255225895
+        },
+        {
+          "duration_ms": 69227,
+          "num_turns": 6,
+          "total_cost_usd": 0.49703399499999995
+        },
+        {
+          "duration_ms": 3090,
+          "num_turns": 1,
+          "total_cost_usd": 0.508423495
+        },
+        {
+          "duration_ms": 1918,
+          "num_turns": 1,
+          "total_cost_usd": 0.5179839949999999
+        }
+      ],
+      "run": 10,
+      "tokens": {
+        "cache_creation": 80946,
+        "cache_read": 968677,
+        "input": 58,
+        "output": 17098,
+        "total": 1066779
+      },
+      "turns": 16,
+      "wall_seconds": 143.32
+    }
+  ],
+  "scenario": "factory-planted-weakness",
+  "schema_version": 1,
+  "totals": {
+    "cost_usd": 4.643284,
+    "duration_ms": 1037359,
+    "models": {
+      "claude-haiku-5-5": {
+        "cache_creation": 120630,
+        "cache_read": 795745,
+        "cost_usd": 0.05148,
+        "input": 96,
+        "output": 56869,
+        "total": 973340
+      },
+      "claude-opus-5-5": {
+        "cache_creation": 111794,
+        "cache_read": 764356,
+        "cost_usd": 1.512261,
+        "input": 90,
+        "output": 40003,
+        "total": 916243
+      },
+      "claude-sonnet-5-5": {
+        "cache_creation": 535501,
+        "cache_read": 5771607,
+        "cost_usd": 3.079543,
+        "input": 254,
+        "output": 35987,
+        "total": 6343349
+      }
+    },
+    "runs_without_usage": 0,
+    "tokens": {
+      "cache_creation": 767925,
+      "cache_read": 7331708,
+      "input": 440,
+      "output": 132859,
+      "total": 8232932
+    },
+    "turns": 132,
+    "wall_seconds": 1050.843
+  },
+  "uncommitted_changes": false,
+  "verdict": "PASS"
+}
