@@ -486,7 +486,7 @@ def test_shell_roles_follow_the_shell_rules():
 
 
 def test_shell_roles_say_git_is_for_reading_only():
-    _each(SHELL_ROLES, ("git only to read: status, diff and log", "Never change git"))
+    _each(SHELL_ROLES, ("git only to read: status, diff, log, ls-files and rev-parse", "Never change git"))
 
 
 def test_shell_roles_send_no_project_content_anywhere():

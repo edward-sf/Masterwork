@@ -165,7 +165,7 @@ What it is given: for each such call, Claude Code hands it the command or the fi
 What it refuses, for those two Roles only:
 
 - an edit or write to a file outside your project, inside git's folder, or to `.claude/` or `.mcp.json`;
-- a shell command that runs git with anything other than `status`, `diff` or `log`;
+- a shell command that runs git with anything other than `status`, `diff`, `log`, `ls-files` or `rev-parse`;
 - a shell command that runs `mw`.
 
 A refusal is one of four fixed sentences, with nothing from the call in it. It goes into the session, so Claude Code's history holds it, and it tells the Role to stop and return `blocked`. The hook only ever refuses: it never approves a call, so it never skips a question your permission settings would ask. If it fails for any reason, the call goes ahead and it prints nothing.

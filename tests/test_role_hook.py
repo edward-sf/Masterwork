@@ -1,7 +1,7 @@
 """The seatbelt hook on the two building Roles' calls (`hook_tool.py`, `masterwork/roleguard.py`).
 
 It acts only on the Engineer's and the Test Engineer's calls, and only refuses: an Edit or Write outside the project,
-in git's folder or to `.claude/` or `.mcp.json`; a shell command that runs git with anything but status, diff or log;
+in git's folder or to `.claude/` or `.mcp.json`; a shell command that runs git with anything but status, diff, log, ls-files or rev-parse;
 a shell command that runs `mw`. It prints one fixed answer or nothing, and always exits 0. It is a seatbelt, never a
 limit: `sh -c`, a script file or a one-liner gets round it.
 """
@@ -318,7 +318,8 @@ PASSED_COMMANDS = ["git status", "git status --porcelain", "git -C sub diff --st
                    "cat plugin/scripts/mw.py", "pytest", "npm test", "python3 -m pytest tests/", 'sh -c "git commit"',
                    "bash -c 'git push'", "make build", "./build.sh", "pip install -r requirements.txt",
                    "pytest 2>&1 | tail -5", "git diff > /tmp/x.diff", "ls -la", "echo 'git commit'",
-                   "git log --oneline && git status", "python3 scripts/check_mw.py", "cat mw.py.bak",
+                   "git log --oneline && git status", "git ls-files && ls data", "git rev-parse --show-toplevel",
+                   "cd /x && git status --short && git ls-files", "python3 scripts/check_mw.py", "cat mw.py.bak",
                    "rg mw.py", "", "   ", "git diff -- mw.py", "echo ${DIR}"]
 
 
@@ -349,8 +350,8 @@ def test_held_in_step(tmp_path_factory):
     assert tuple(roleguard.SETTINGS_SKIPPED) == changes.WATCHED_SKIPPED
     for role in ("engineer", "test-engineer"):
         text = (Path(__file__).resolve().parent.parent / "roles" / ("%s.md" % role)).read_text(encoding="utf-8")
-        assert "git only to read: status, diff and log." in text
-    assert roleguard.GIT_READS == frozenset({"status", "diff", "log"})
+        assert "git only to read: status, diff, log, ls-files and rev-parse." in text
+    assert roleguard.GIT_READS == frozenset({"status", "diff", "log", "ls-files", "rev-parse"})
     git_repo = make_git_repo(tmp_path_factory.mktemp("repo"))
     worktree = tmp_path_factory.mktemp("worktrees") / "linked"
     git(git_repo, "worktree", "add", "-q", str(worktree))

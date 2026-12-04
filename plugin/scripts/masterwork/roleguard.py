@@ -2,7 +2,7 @@
 
 It acts only when the call comes from the Engineer or the Test Engineer, by the exact agent name Claude Code gives
 it, and only refuses: an Edit or Write outside the project, in git's folder, or to `.claude/` or `.mcp.json`; a shell
-command that runs git with anything but status, diff or log; a shell command that runs `mw`. Every other call passes
+command that runs git with anything but status, diff, log, ls-files or rev-parse; a shell command that runs `mw`. Every other call passes
 with no output, its input unread when another agent made it.
 
 It runs on every such call in every session with the plugin on, so it imports only json, os and sys, opens no file,
@@ -21,7 +21,7 @@ ROLES = frozenset({"masterwork:engineer", "masterwork:test-engineer"})
 # servers. Copies, held equal to `changes` by a test, so that a call does not load the rest of `mw`.
 SETTINGS = (".claude", ".mcp.json")
 SETTINGS_SKIPPED = (".claude/worktrees",)
-GIT_READS = frozenset({"status", "diff", "log"})  # the Roles' own "git only to read" list
+GIT_READS = frozenset({"status", "diff", "log", "ls-files", "rev-parse"})  # the Roles' own "git only to read" list
 GIT_OPTIONS_WITH_A_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 # Words skipped before a command's own word, with any word that starts with "-" or holds "=".
 KEYWORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "time", "{", "}"})
@@ -33,8 +33,8 @@ REASONS = {
                "and return blocked.",
     "guarded": "Masterwork refused this file write: the file is in git's own folder or is an agent settings file "
                "(.claude or .mcp.json). Stop, change nothing else, and return blocked.",
-    "git": "Masterwork refused this command: it runs git with something other than status, diff or log. Stop, run "
-           "nothing else, and return blocked.",
+    "git": "Masterwork refused this command: it runs git with something other than status, diff, log, ls-files or "
+           "rev-parse. Stop, run nothing else, and return blocked.",
     "mw": "Masterwork refused this command: it runs mw, which only the Facilitator runs. Stop, run nothing else, "
           "and return blocked.",
 }
