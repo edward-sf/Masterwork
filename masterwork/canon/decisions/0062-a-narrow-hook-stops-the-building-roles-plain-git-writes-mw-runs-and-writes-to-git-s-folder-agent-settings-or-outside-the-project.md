@@ -31,7 +31,7 @@ The plugin adds one `PreToolUse` hook for `Bash`, `Edit` and `Write` calls (`plu
 
   The last two are judged both as written and with links followed.
 - It refuses a shell command that runs:
-  - `git` with a subcommand other than `status`, `diff` or `log` (`git` with no subcommand passes);
+  - `git` with a subcommand other than `status`, `diff`, `log`, `ls-files` or `rev-parse` (`git` with no subcommand passes);
   - `mw`.
 
   A short hand-written reader finds these: it splits a line at the shell's separators and substitutions, and skips leading assignments, keywords and common wrappers.
@@ -53,7 +53,7 @@ The guarded settings are only `.claude/` and `.mcp.json`. The hook reads no card
 ## Consequences
 
 - **Cost:** every Bash, Edit and Write call, in every session with the plugin on, starts Python once. On one machine it took about 20 ms a call, against about 14 ms for a bare Python start; no test holds a bound.
-- **Live check:** in three live runs of the whole Factory on 2026-12-03, the hook refused 1 of the two Roles' 20 calls, the Engineer's read-only `git ls-files`, which is outside the allow-list. Whether to widen the reads is brief B-0036.
+- **Live check:** in three live runs of the whole Factory on 2026-12-03, the hook refused 1 of the two Roles' 20 calls, the Engineer's read-only `git ls-files`, which was then outside the allow-list. In the full live set on commit c30b0d6 the hook refused the same read in 5 runs, each of which then stopped. So `ls-files` and `rev-parse`, the two other reads `mw`'s own git allows, were added to the allow-list and to the two Roles' rule (brief B-0036).
 - **Two hooks:** the plugin now has two hooks. The README's promise of one hook is replaced by what each hook is given, keeps and does.
 - **Ways round:** a building Role can still get round the hook, through an interpreter, a script, a variable, a shell redirection or any form the reader does not recognise. Its instructions, the person's own settings and sandbox, and `mw`'s checks after the fact stay in place, and none is weakened because of the hook.
 - **Files the Roles cannot write:** a Role can never write `.claude/` or `.mcp.json`, even when its card lists them. The person makes such a change by hand.
