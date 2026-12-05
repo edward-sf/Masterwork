@@ -1,0 +1,14 @@
+# The Standard format: the stages each task goes through, in order.
+# kind: work passes with its file; check passes or fails with its file; gate waits for a person's answer.
+# on_fail names the earlier stage a failed check goes back to.
+schema_version: 1
+id: standard
+stages:
+  - id: build
+    kind: work
+  - id: test
+    kind: check
+    on_fail: build
+  - id: review
+    kind: check
+    on_fail: build

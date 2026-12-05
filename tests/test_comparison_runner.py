@@ -300,7 +300,7 @@ def test_a_turn_that_ends_in_an_error_stops_the_run(compare, fake_claude, tmp_pa
 
 
 def test_cost_and_tokens_are_running_totals_and_turns_are_added_up(compare, fake_claude, tmp_path):
-    """A resumed run reports the session's cost and tokens so far: seen in the trial of 2026-12-01."""
+    """A resumed run reports the session's cost and tokens so far: seen in the trial of 2026-11-30."""
     session = compare.Session(tmp_path, tmp_path / "logs", "main-model", plugin=None, claude=fake_claude[0])
     session.send("first")
     session.send("second")

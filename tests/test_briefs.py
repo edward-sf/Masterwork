@@ -158,6 +158,20 @@ def test_taken_brief_refused_with_no_package_created(initialized):
     assert not package.dir_for(initialized, "export-two").exists()
 
 
+def test_a_hand_edited_brief_status_cannot_add_a_line_to_the_refusal(initialized):
+    b = briefs.create(initialized, "Export to CSV")
+    text = b.path.read_text(encoding="utf-8")
+    edited = text.replace("status: proposed", 'status: "taken\\nrefused: zzmarkerzz"', 1)
+    edited = edited.replace("package: null", 'package: "demo\\nrefused: zzmarkerzz"', 1)
+    assert edited != text
+    b.path.write_text(edited, encoding="utf-8")
+    code, out = run_mw(initialized, "package", "create", "export-csv", "--kind", "feature",
+                       "--title", "Export", "--brief", b.id)
+    assert code == 2 and out.startswith("refused: ")
+    assert len(out.rstrip("\n").splitlines()) == 1, out
+    assert "\nrefused:" not in out
+
+
 def test_declined_brief_refused(initialized):
     b = briefs.create(initialized, "Plugin API")
     briefs.set_status(initialized, b.id, "declined", reason="no users asked")

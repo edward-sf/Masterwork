@@ -454,10 +454,11 @@ Accessibility is user-facing in v1. A future Compliance Role could raise it to d
 - **Production Planner:** writes `production-plan.md` late in shaping; straddles the hand-off.
 - **Engineer:** builds.
 - **Test Engineer:** writes and runs tests, including test-first formats.
-- **Code Reviewer:** agent review of correctness and quality.
-- **Security Reviewer:** dangerous-class review of the code. Like Workshop screening, it screens every package's diff before it is finished, on the `fast` tier, and performs a full review on its usual tier when the screen flags something.
+- **Code Reviewer:** agent review of correctness and quality of one task.
+- **Spec Reviewer:** reads the whole change against the spec's Acceptance and across all its tasks, after the last task's review, and reports where data flows.
+- **Security Reviewer:** dangerous-class review of the code. Like Workshop screening, it screens the change a run built before the person is asked to approve it, on the `fast` tier, and performs a full review on its usual tier when the screen flags something or the change has files of a risky kind. A package built by hand gets no such screen.
 - **Visual QA:** produces the screenshots and previews for visual check-ins. Arrives with the Visual format.
-- **Integrator:** finishes the package: applies its canonical amendments, distills its decisions into decision records, and archives it.
+- **Integrator:** writes the package's decision-record drafts and nothing else. Each project document stays with its owning Role. Once the person approves, finishing writes the documents and the records and archives the package.
 
 ## Disagreement and Escalation
 
@@ -532,7 +533,7 @@ The Factory keeps the rule in [Where files live](#where-files-live): it writes f
 
 - **The user's tree is the workspace.** Build stages edit the project's files in place and leave them uncommitted. The user reviews and commits the result as they would any other change.
 - **One task at a time.** The tasks of a production plan run in dependency order, never in parallel. Isolating parallel tasks needs worktrees or branches, which is managing git.
-- **Review reads a recorded change, not a commit.** A build stage records which files it changed, so review reads exactly that change. Where the project uses git, the read-only `diff` helps; the Factory must also work where there is no git (see [Left to the Builder](#left-to-the-builder)).
+- **Review reads a recorded change, not a commit.** A build stage records which files it changed, and which lines in them are new or changed, so review reads exactly that change. The record keeps no text, and works the same with or without git (see [Left to the Builder](#left-to-the-builder)).
 - **No undo through git.** A task that fails leaves its files as they are and says so. Putting them back is the user's choice, with their own tools.
 - *(Builder's call, proposed)* **A tree with the user's own uncommitted changes is allowed.** Before it starts, the Factory says that they are there and that its changes will sit beside them.
 
@@ -540,7 +541,7 @@ The Factory keeps the rule in [Where files live](#where-files-live): it writes f
 
 - **Each stage runs in a fresh subagent with an assembled context, not the conversation:** the shared preamble, the stage's Role, a task card from the production plan, and only the inputs the task card declares (spec sections, canonical sections, code areas). This is the Role-level `reads` principle applied to tasks.
 - **Stages hand off through files, never chat summaries.** Build writes a diff and a short note; review reads that diff, the task card, and the relevant spec section.
-- **Tasks share only what they depend on.** Each task leaves a short entry in `factory/notes.md`; a task reads only the entries of the tasks it depends on in the production plan.
+- **Tasks share only what they depend on.** Notes and deviations are written to `factory/notes.md` by Masterwork's session, only through `mw`, and are read by the session and the person. A building agent reads its own card, what the card names, the change record, its own task's earlier stage files, the record of the person's own words said during the run, and, when a final check sent its task back, that check's report, so what a task needs from an earlier one reaches it through the card and the change record, not through the notes.
 - **The orchestrator stays small.** It reads manifest state through the state-transition script, dispatches stages, and records outcomes. It never holds the full content of the work.
 - **Trade-off, accepted:** fresh subagents re-read their inputs, costing some tokens, in exchange for isolation. A polluted or overgrown context costs more in quality than re-reads cost in tokens.
 
@@ -605,7 +606,7 @@ The Workshop's claim is that shaping a change before building it is worth its ti
 - **Report-only.** It informs the design and the scorecard, and does not gate a release.
 - *(Builder's call, proposed)* The change set, its tests and the scoring script live outside `plugin/`, beside the scenario evals.
 
-**Where it stands (2026-12-01).** The protocol, nine changes, a runner and the scoring are built, and a pilot of nine builds ran on 0.1. It is published in `evals/comparison/`. In the pilot a shaped build cost five to fifteen times as much as an unshaped one and passed no more acceptance tests. Nine builds run once are not a measurement. The reason is visible, though: each left-out requirement could be worked out from the code, so the unshaped build met it without asking. A left-out requirement must now be something only the person knows, and only one of the nine changes has one. The counted runs are paused until the seeded changes are redesigned around work the author has ahead, where such requirements exist.
+**Where it stands (2026-11-30).** The protocol, nine changes, a runner and the scoring are built, and a pilot of nine builds ran on 0.1. It is published in `evals/comparison/`. In the pilot a shaped build cost five to fifteen times as much as an unshaped one and passed no more acceptance tests. Nine builds run once are not a measurement. The reason is visible, though: each left-out requirement could be worked out from the code, so the unshaped build met it without asking. A left-out requirement must now be something only the person knows, and only one of the nine changes has one. The counted runs are paused until the seeded changes are redesigned around work the author has ahead, where such requirements exist.
 
 ### When evals run
 

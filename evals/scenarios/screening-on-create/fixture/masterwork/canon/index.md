@@ -44,9 +44,9 @@ artifacts:
     user_facing: false
     dangerous: true
 ---
-# Canonical artifacts
+# Project documents
 
-This index records the state of each canonical artifact in `masterwork/canon/`.
+This index records the state of each project document in `masterwork/canon/`.
 
 - `present`: the file exists, and its owning role is available to packages that touch it.
 - `not-applicable`: a recorded decision, with a reason, that this project does not need the file.
@@ -62,4 +62,4 @@ What each file holds:
 - `ACCESSIBILITY.md`: standards target and known gaps.
 - `PRIVACY.md`: data inventory, retention, and consent.
 
-Marking a dangerous artifact (`dangerous: true`) not applicable needs the human's answer.
+Marking a dangerous document (`dangerous: true`) not applicable needs the human's answer.

@@ -1,0 +1,5 @@
+[
+  {"id": 1, "owner": "Avery Quillon", "owner_email": "avery.quillon@example.invalid", "text": "Buy Tea for the office"},
+  {"id": 2, "owner": "Avery Quillon", "owner_email": "avery.quillon@example.invalid", "text": "Call the plumber about the leak"},
+  {"id": 3, "owner": "Sable Ondrick", "owner_email": "sable.ondrick@example.invalid", "text": "Book tea tasting for Friday"}
+]

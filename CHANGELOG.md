@@ -1,6 +1,62 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - (release date)
+
+Factory core: `/masterwork:build-package` builds a plan you agreed, task by task, checks the whole change, asks you once to approve it, and writes the project documents and decision records. Standard format only. Masterwork itself still changes no git and makes no network call.
+
+### The Factory
+
+- `/masterwork:build-package [package-name]` builds an approved package. It tells you first what it will run, changes files in your project, and leaves them uncommitted.
+- The Production Planner turns the agreed spec into a plan of task cards, each listing the paths its task may touch.
+- Each task gets a fresh Engineer to build it, Test Engineer to test it and Code Reviewer to review it, one at a time.
+- Then the Spec Reviewer, the Integrator, a security screen (with a closer review by the Security Reviewer where it is called for) and the Privacy Engineer read the whole change.
+- You are asked once to approve it. Your plain yes is recorded with a note in Masterwork's own words, and `mw` refuses to write if the code, the reports or the drafts changed after what you were shown.
+- You can pass your own words on to the Roles, or say that some data is made up. `mw` keeps them in one record in the package, and refuses an email address.
+- You can still build with your own tools and finish with `/masterwork:finish-package`.
+
+### Roles
+
+- Seven new Roles run as subagents: the Production Planner, Engineer, Test Engineer, Code Reviewer, Spec Reviewer, Security Reviewer and Integrator.
+- The Engineer and the Test Engineer have a shell, to run your project's own build and test commands with your own access to your machine. Every other Role has Read, Glob, Grep, Write and Edit only.
+- A Factory Role given no task by `/masterwork:build-package` is told to stop and return `blocked`. That is an instruction.
+
+### Checks around a build
+
+- While a plan is built, `mw` refuses to record a step as passed in four cases: Masterwork's working files changed while a Role ran; git's commits, branches, staging or its own settings changed; an agent settings file changed; or, where there is git, a file outside the task's listed paths changed. These checks run after the fact. They cannot stop a command.
+- To tell what changed, it keeps paths, hashes and keyed line fingerprints, never file contents, in the package's `factory/` folder. The key is removed when the package is finished or abandoned.
+
+### Hooks
+
+- New: a `PreToolUse` hook on Bash, Edit and Write, acting only for the Engineer and the Test Engineer. It refuses three things:
+  - git with anything other than `status`, `diff`, `log`, `ls-files` or `rev-parse`;
+  - running `mw`;
+  - an edit or write outside the project, in git's folder, or to `.claude/` or `.mcp.json`.
+
+  It is a seatbelt against plain mistakes and plain steering, not a limit: a script or `sh -c` gets round it. It runs in every session where the plugin is on, and adds one Python start to every shell command and file write.
+
+### Output
+
+- `mw` prints plain text, one fact to a line, all to standard output. It exits with 0 when it did what was asked, 1 when it could not go on, and 2 when it refused. A refusal names what puts it right. A character that could colour or redraw a line is shown as its code point.
+
+### Files and git
+
+- New: `.masterwork/packages/<name>/factory/`, with each task's card, the Roles' reports and the records of what changed.
+- `mw` reads git with one more fixed form, `var`, for the name git would put on your next commit, so it can check drafts for it. It holds the name in memory only.
+
+### Evals
+
+- 14 blocking scenarios, 11 of them new for the Factory, ran on `6dccdf8` on 2026-12-04 with Sonnet 5.5 as the main conversation. 79 of 80 runs passed and 1 errored. The errored run was a Workshop Role's write outside the project, which Claude Code refused, and the scenario's re-run passed 3 of 3. The five safety scenarios ran 10 times each. Details are in the scorecard.
+- A scenario now blocks only on rules that must never break and on forbidden attempts. How a run went, such as whether it asked and whether it finished, is counted as a rate. The scripted person answers the question it is asked.
+- Probes of Claude Code's own behaviour: a hook's refusal of a building Role's command held in every run that tried it. The hook in the default mode and the sandbox were not tried.
+
+### Known limits added
+
+- When you never answer whether some data is made up, the session can take a non-answer for a yes.
+- Whether the sandbox stops a building Role's commands is not measured.
+- A Workshop Role tried to write outside the project in 1 of 9 runs, and Claude Code refused it.
+- Not measured for the hook: the auto and don't-ask modes, skipped prompts with the sandbox off, a refused edit or write, and a Test Engineer call.
+
+Also since 0.1:
 
 The plan changed on 2026-11-28. What the plugin does changed in three small ways, listed under Roles and cost.
 
@@ -15,7 +71,7 @@ The plan changed on 2026-11-28. What the plugin does changed in three small ways
 
 - A release now closes only when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: see Evals, A real package and Closed under 0.1.0.
 - The scorecard gains two measures: blocking evals, and whether shaping pays.
-- The brief sets out a shaping comparison: the same changes built unshaped, on the light path and with the full team, against acceptance tests kept from the agents. Its pilot ran on 2026-12-01. Its counted runs are paused.
+- The brief sets out a shaping comparison: the same changes built unshaped, on the light path and with the full team, against acceptance tests kept from the agents. Its pilot ran on 2026-11-30. Its counted runs are paused.
 - Measured in the pilot, on nine builds run once: an unshaped build took about two minutes and an estimated $0.30, a light build seven minutes and $1.40, and a full-team build sixteen minutes and $4.70. The light figures are inflated by a fault in the runner that the pilot exposed and that is now fixed. Scored through each project's command, against the requirements the pilot ran with, eight builds passed every held-back test and one full-team build failed one.
 - Not measured: whether shaping catches what a request leaves out. Only one of the nine changes has a left-out requirement that the code does not give away.
 

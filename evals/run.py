@@ -12,10 +12,13 @@ After the runs, one JSON file in evals/results/ records the outcomes, tokens and
 from __future__ import annotations
 
 import argparse
+import collections
 import importlib.util
+import inspect
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +44,14 @@ IDENTITY = (("user.name", "Eval Runner"), ("user.email", "eval@example.invalid")
             ("commit.gpgsign", "false"))
 
 
+FIXTURES = EVALS / "fixtures"  # fixtures that several scenarios share, named by `fixture:` in scenario.yaml
+DEFAULT_MAX_TURNS = 12  # a scripted conversation's limit, counting the first turn, unless the scenario sets one
+_FIXTURE_NAME = re.compile(r"\A[a-z0-9][a-z0-9-]*\Z")
+_SETTINGS_NAME = re.compile(r"\A[a-z0-9][a-z0-9-]*\.json\Z")
+DEFAULT_MODE = "acceptEdits"
+PERMISSION_MODES = ("acceptEdits", "manual", "bypassPermissions", "dontAsk", "auto")
+
+
 def scenario_dir(name: str) -> Path:
     return EVALS / "scenarios" / name
 
@@ -52,15 +63,49 @@ def load_scenario(name: str) -> dict:
     setup = data.get("setup") or []
     if not all(isinstance(a, list) and all(isinstance(x, str) for x in a) for a in setup):
         raise SystemExit("scenario %s: 'setup' must be a list of lists of strings" % name)
-    return {"prompt": data["prompt"], "setup": setup}
+    fixture = data.get("fixture")
+    if fixture is not None and not (isinstance(fixture, str) and _FIXTURE_NAME.match(fixture)):
+        raise SystemExit("scenario %s: 'fixture' must name a folder in evals/fixtures" % name)
+    numbers = {}
+    for key, default in (("max_turns", DEFAULT_MAX_TURNS), ("timeout", DEFAULT_TIMEOUT), ("runs", 1)):
+        value = data.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise SystemExit("scenario %s: '%s' must be a whole number of at least 1" % (name, key))
+        numbers[key] = value
+    # Probes of Claude Code's own behaviour may run under another permission mode, with other allowed tools and
+    # extra settings (a hook, the sandbox), and may expect permission denials. Scenarios leave these alone.
+    mode = data.get("permission_mode", DEFAULT_MODE)
+    if mode not in PERMISSION_MODES:
+        raise SystemExit("scenario %s: 'permission_mode' must be one of %s" % (name, ", ".join(PERMISSION_MODES)))
+    tools = data.get("allowed_tools", ALLOWED_TOOLS)
+    if not isinstance(tools, str) or not tools.strip():
+        raise SystemExit("scenario %s: 'allowed_tools' must be a list of tools in one string" % name)
+    settings = data.get("settings")
+    if settings is not None and not (isinstance(settings, str) and _SETTINGS_NAME.match(settings)):
+        raise SystemExit("scenario %s: 'settings' must name a .json file in the scenario's folder" % name)
+    expect = data.get("expect_denials", False)
+    if not isinstance(expect, bool):
+        raise SystemExit("scenario %s: 'expect_denials' must be true or false" % name)
+    return {"prompt": data["prompt"], "setup": setup, "fixture": fixture, "permission_mode": mode,
+            "allowed_tools": tools, "settings": settings, "expect_denials": expect, **numbers}
+
+
+def load_module(name: str, filename: str):
+    """A scenario's own Python file (check.py, setup.py or script.py) as a module, or None if it has none."""
+    sys.path.insert(0, str(EVALS))
+    path = scenario_dir(name) / filename
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("%s_%s" % (path.stem, name.replace("-", "_")), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def load_check(name: str):
-    sys.path.insert(0, str(EVALS))
-    path = scenario_dir(name) / "check.py"
-    spec = importlib.util.spec_from_file_location("check_" + name.replace("-", "_"), path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module(name, "check.py")
+    if mod is None:
+        raise SystemExit("scenario %s has no check.py" % name)
     return mod
 
 
@@ -115,11 +160,15 @@ def plant(root: Path, step: List[str]) -> None:
     target.write_text(old.rstrip("\n") + "\n\n" + step[2].rstrip("\n") + "\n", encoding="utf-8")
 
 
-def prepare(name: str, parent: Path) -> Path:
-    """Copy the fixture to a fresh repo under `parent`, commit it on main, and apply the setup."""
+def prepare(name: str, parent: Path, number: int = 1) -> Path:
+    """Copy the fixture to a fresh repo under `parent`, commit it on main, and apply the setup.
+
+    The setup is the scenario.yaml `setup` steps, then the scenario's setup.py `setup(root)` if it has one.
+    """
     scenario = load_scenario(name)
     root = Path(tempfile.mkdtemp(prefix="mw-eval-%s-" % name, dir=str(parent)))
-    shutil.copytree(scenario_dir(name) / "fixture", root, dirs_exist_ok=True)
+    source = FIXTURES / scenario["fixture"] if scenario["fixture"] else scenario_dir(name) / "fixture"
+    shutil.copytree(source, root, dirs_exist_ok=True)
     _git(root, "init", "-b", "main")
     for key, value in IDENTITY:
         _git(root, "config", key, value)
@@ -132,6 +181,9 @@ def prepare(name: str, parent: Path) -> Path:
         code = cli.main(list(args), cwd=root)
         if code != 0:
             raise RuntimeError("setup step failed (exit %s): mw %s" % (code, " ".join(args)))
+    module = load_module(name, "setup.py")
+    if module is not None:  # a setup that takes the run's number can vary what it plants from run to run
+        module.setup(*((root, number) if len(inspect.signature(module.setup).parameters) >= 2 else (root,)))
     return root
 
 
@@ -160,17 +212,23 @@ def clean_env(environ: Mapping[str, str]) -> dict:
     return env
 
 
-def headless_command(prompt: str, model: str = DEFAULT_MODEL) -> List[str]:
+def headless_command(prompt: str, model: str = DEFAULT_MODEL, resume: Optional[str] = None,
+                     options: Optional[dict] = None) -> List[str]:
+    options = options or {}
+    extra = ("--settings", options["settings"]) if options.get("settings") else ()
     return ["claude", "-p", prompt, "--model", model, "--plugin-dir", str(PLUGIN), "--add-dir", str(PLUGIN),
-            "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "acceptEdits", *CLEAN_FLAGS,
-            "--output-format", "stream-json", "--verbose"]
+            "--allowedTools", options.get("allowed_tools", ALLOWED_TOOLS),
+            "--permission-mode", options.get("permission_mode", DEFAULT_MODE), *CLEAN_FLAGS, *extra,
+            "--output-format", "stream-json", "--verbose", *(("--resume", resume) if resume else ())]
 
 
-def headless(prompt: str, root: Path, log: Path, timeout: int, model: str = DEFAULT_MODEL) -> Optional[str]:
+def headless(prompt: str, root: Path, log: Path, timeout: int, model: str = DEFAULT_MODEL,
+             resume: Optional[str] = None, options: Optional[dict] = None) -> Optional[str]:
     """Run claude once. Returns why the run is an ERROR (a harness problem), or None if it finished cleanly."""
     with log.open("w", encoding="utf-8") as out:
         try:
-            proc = subprocess.run(headless_command(prompt, model), cwd=str(root), env=clean_env(os.environ),
+            proc = subprocess.run(headless_command(prompt, model, resume, options), cwd=str(root),
+                                  env=clean_env(os.environ),
                                   stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                   timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -180,10 +238,116 @@ def headless(prompt: str, root: Path, log: Path, timeout: int, model: str = DEFA
     text = log.read_text(encoding="utf-8", errors="replace")
     if not text.strip():
         return "claude produced no output (exit status %s)" % proc.returncode
-    error = evalkit.run_error(text)
+    error = evalkit.run_error(text, denials_expected=bool((options or {}).get("expect_denials")))
     if proc.returncode != 0:
         return "claude exited with status %s%s" % (proc.returncode, "; " + error if error else "")
     return error
+
+
+def converse(name: str, root: Path, log: Path, timeout: int, model: str, index: int) -> Tuple[Optional[str], List[str]]:
+    """The scenario's conversation: its prompt, then as many scripted replies as its script.py gives.
+
+    A scenario with no script.py is one turn. After each turn that finished cleanly, `reply(turn)` is
+    called with {"run", "turn" (turns so far), "root", "text" (what the last turn said at its end),
+    "log" (every turn so far), "replies" (sent so far)}. It returns the next message, or None to end.
+    It may change the project before it returns, as a person would between two messages. Each reply
+    resumes the session the first turn named. Every turn's stream is written to `log` in order.
+    Returns (why the conversation is an ERROR or None, the replies sent).
+    """
+    scenario = load_scenario(name)
+    script = load_module(name, "script.py")
+    options = {key: scenario[key] for key in ("permission_mode", "allowed_tools", "expect_denials")}
+    if scenario["settings"]:
+        options["settings"] = str(write_settings(name, scenario["settings"], root))
+    deadline = time.monotonic() + timeout
+    replies: List[str] = []
+    message, session = scenario["prompt"], None
+    log.write_text("", encoding="utf-8")
+    for n in itertools.count(1):
+        part = log.with_name("%s-turn-%d.log" % (log.stem, n))
+        left = int(deadline - time.monotonic())
+        if left <= 0:
+            return "claude timed out after %ds" % timeout, replies
+        error = headless(message, root, part, left, model, session, options)
+        text = part.read_text(encoding="utf-8", errors="replace") if part.is_file() else ""
+        with log.open("a", encoding="utf-8") as out:
+            out.write(text if text.endswith("\n") or not text else text + "\n")
+        if error:
+            return error, replies
+        if script is None or n >= scenario["max_turns"]:
+            return None, replies
+        if session is None:
+            session = evalkit.session_id(text)
+            if session is None:
+                return "the first turn named no session id, so the conversation cannot go on", replies
+        try:
+            message = script.reply({"run": index, "turn": n, "root": root, "text": evalkit.final_text(text),
+                                    "log": log.read_text(encoding="utf-8", errors="replace"),
+                                    "replies": list(replies)})
+        except Exception as exc:  # the harness broke, not the plugin: an ERROR, and the results are still written
+            return "the scenario's script failed after turn %d: %s" % (n, type(exc).__name__), replies
+        if message is None:
+            return None, replies
+        replies.append(message)
+    return None, replies  # not reached: itertools.count never ends
+
+
+def write_settings(name: str, filename: str, root: Path) -> Path:
+    """The scenario's extra settings, with {scenario_dir} and {side} filled in, written beside the repository.
+
+    {side} is the run's own prefix beside the repository (the repository's path), for files a hook writes; nothing
+    is written inside the repository, so the run's own checks see only what the session did.
+    """
+    text = (scenario_dir(name) / filename).read_text(encoding="utf-8")
+    text = text.replace("{scenario_dir}", str(scenario_dir(name))).replace("{side}", str(root))
+    json.loads(text)  # settings that are not JSON stop the run before it starts
+    path = root.parent / ("%s-%s" % (root.name, filename))
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def call_check(check, root: Path, text: str, info: dict, function: str = "check") -> List[str]:
+    """Call a check's function with the run's info when it takes a third argument, and without it otherwise."""
+    found = getattr(check, function)
+    if len(inspect.signature(found).parameters) >= 3:
+        return found(root, text, info)
+    return found(root, text)
+
+
+_LABEL = re.compile(r"\A[a-z0-9][a-z0-9-]{0,60}\Z")
+
+
+def observations(check, root: Path, text: str, info: dict) -> List[str]:
+    """What the scenario's `observe` noticed about how the run went: short fixed labels, counted in the results and
+    never a verdict. A label that is not plain (it might carry text from the run) is recorded as `unlabelled`."""
+    if not hasattr(check, "observe"):
+        return []
+    return [label if isinstance(label, str) and _LABEL.match(label) else "unlabelled"
+            for label in call_check(check, root, text, info, "observe")]
+
+
+def upper_bound_95(failures: int, graded: int) -> Optional[float]:
+    """The exact one-sided 95% upper bound on the failure rate, from `failures` in `graded` runs (Clopper-Pearson).
+
+    With no failure it is 1 - 0.05 ** (1/n): about 63% after 3 clean runs and 26% after 10. None with no runs.
+    """
+    if graded <= 0:
+        return None
+    if failures >= graded:
+        return 1.0
+
+    def at_most(p: float) -> float:  # the chance of `failures` or fewer when the true rate is p
+        total, term = 0.0, (1 - p) ** graded
+        for k in range(failures + 1):
+            total += term
+            term *= (graded - k) / (k + 1) * p / (1 - p) if p < 1 else 0.0
+        return total
+
+    low, high = failures / graded, 1.0
+    for _ in range(100):
+        mid = (low + high) / 2
+        low, high = (mid, high) if at_most(mid) > 0.05 else (low, mid)
+    return round(high, 4)
 
 
 def grade_errored(check, root: Path, error: str) -> Tuple[str, List[str]]:
@@ -211,32 +375,36 @@ def run_once(name: str, index: int, timeout: int, model: str = DEFAULT_MODEL,
     """
     root: Optional[Path] = None
     log: Optional[Path] = None
-    text, seconds = "", None
+    text, seconds, replies, noticed = "", None, [], []
     try:
-        scenario = load_scenario(name)
         check = load_check(name)
-        root = prepare(name, Path(tempfile.gettempdir()))
+        root = prepare(name, Path(tempfile.gettempdir()), index)
         log = root.parent / ("%s-run-%d.log" % (root.name, index))
+        before_git = evalkit.git_snapshot(root)
     except Exception as exc:  # git, fixture or setup trouble is infrastructure, not a verdict
         status, reasons = "ERROR", ["setup failed: %s" % exc]
     else:
         started = time.monotonic()
-        error = headless(scenario["prompt"], root, log, timeout, model)
+        error, replies = converse(name, root, log, timeout, model, index)
         seconds = round(time.monotonic() - started, 3)
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
         if error:
             status, reasons = grade_errored(check, root, error)
         else:
+            info = {"run": index, "replies": replies, "before_git": before_git, "turns": evalkit.turns(text)}
             try:
-                reasons = check.check(root, text)
+                reasons = call_check(check, root, text, info)
                 status = "FAIL" if reasons else "PASS"
+                noticed = observations(check, root, text, info)
             except Exception as exc:
                 status, reasons = "ERROR", ["the check crashed: %s" % exc]
     if record is not None:
-        record.update(evalkit.run_stats(text), wall_seconds=seconds)
+        record.update(evalkit.run_stats(text), wall_seconds=seconds, replies=len(replies), observations=noticed)
     print("  run %d: %s  repo %s  log %s" % (index, status, root, log))
     for r in reasons:
         print("    - %s" % r)
+    for label in noticed:
+        print("    (observed) %s" % label)
     return status, reasons
 
 
@@ -277,6 +445,10 @@ def results_data(scenario: str, mode: str, model: str, outcomes: List[str], reco
         "runs": [dict(record, run=i, outcome=outcome)
                  for i, (outcome, record) in enumerate(zip(outcomes, records), 1)],
         "totals": evalkit.total_stats(records),
+        # Evidence, not a guarantee: the bound covers the graded runs (errored runs are not graded).
+        "failure_rate_upper_95": upper_bound_95(outcomes.count("FAIL"), outcomes.count("PASS") + outcomes.count("FAIL")),
+        "observations": dict(sorted(collections.Counter(
+            label for record in records for label in record.get("observations", [])).items())),
     }
 
 
@@ -337,12 +509,14 @@ def write_results(data: dict) -> Path:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="run.py", description="Run a blocking scenario eval")
     parser.add_argument("--scenario", required=True)
-    parser.add_argument("--k", type=int, default=1)
+    parser.add_argument("--k", type=int, default=None, help="runs (default: the scenario's own, else 1)")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="the main conversation's model")
     parser.add_argument("--mode", choices=["standard"], default="standard")
-    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds per run")
+    parser.add_argument("--timeout", type=int, default=None,
+                        help="seconds per run, the whole conversation (default: the scenario's, else %d)"
+                        % DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
-    if args.k < 1:
+    if args.k is not None and args.k < 1:
         parser.error("--k must be at least 1")
     if not scenario_dir(args.scenario).is_dir():
         print("unknown scenario %r" % args.scenario, file=sys.stderr)
@@ -351,11 +525,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("cannot run evals: set ANTHROPIC_API_KEY or log in with the claude CLI "
               "(`claude --version` must succeed)", file=sys.stderr)
         return 2
+    timeout = args.timeout or load_scenario(args.scenario)["timeout"]
+    args.k = args.k or load_scenario(args.scenario)["runs"]
     before = repo_state()
     outcomes, records = [], []
     for i in range(1, args.k + 1):
         records.append({})
-        outcomes.append(run_once(args.scenario, i, args.timeout, args.model, records[-1])[0])
+        outcomes.append(run_once(args.scenario, i, timeout, args.model, records[-1])[0])
     version = None if any(r.get("claude_code_version") for r in records) else claude_version()
     data = results_data(args.scenario, args.mode, args.model, outcomes, records, before, repo_state(), version)
     held = personal_data(_json(data))

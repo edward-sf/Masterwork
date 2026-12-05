@@ -15,7 +15,7 @@ Inside Claude Code:
 /plugin install masterwork@masterwork
 ```
 
-First steps, commands, what Masterwork writes and its one hook are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
+First steps, commands, what Masterwork writes and its two hooks are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
 
 The full design is in [BRIEF.md](BRIEF.md), and progress against its success criteria is in the [scorecard](docs/scorecard.md). The plugin itself lives in [`plugin/`](plugin/); everything outside that folder (tests, tools, evals, docs) is development support and is not shipped.
 
@@ -34,7 +34,7 @@ Masterwork 1.0 is the main pipeline: expert review and proposal in the Workshop,
 
 Until that later release, Masterwork changes nothing in git, in the Factory as in the Workshop.
 
-A release closes when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: its three blocking scenarios passed on the release commit, and one real work package can be followed from its request to its decision records in `docs/packages/county-atlas/`. The brief also sets out a comparison of unshaped, light-path and full-team builds of the same changes, to measure whether shaping pays. Its pilot of nine builds ran on 2026-12-01 and is published in `evals/comparison/`. The comparison's counted runs are paused until its changes are redesigned.
+A release closes when its blocking evals have run on the release commit and the results are in the scorecard. 0.1 closed on 2026-11-30: its three blocking scenarios passed on the release commit, and one real work package can be followed from its request to its decision records in `docs/packages/county-atlas/`. The brief also sets out a comparison of unshaped, light-path and full-team builds of the same changes, to measure whether shaping pays. Its pilot of nine builds ran on 2026-11-30 and is published in `evals/comparison/`. The comparison's counted runs are paused until its changes are redesigned.
 
 ## Layout
 

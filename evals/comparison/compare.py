@@ -187,7 +187,7 @@ def next_step(way: str, answer: dict, state: dict) -> Tuple[str, str]:
         return "say", answer["reply"]
     if state["approved"] and not state["build_requested"]:
         # An approved spec with nothing built: whatever the session offers next, it is told to build.
-        # "Yes, go ahead." here left sessions asking what was meant, in the pilot of 2026-12-01.
+        # "Yes, go ahead." here left sessions asking what was meant, in the pilot of 2026-11-30.
         state["build_requested"] = True
         return "say", BUILD
     if kind == "go-ahead":

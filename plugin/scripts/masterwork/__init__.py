@@ -11,4 +11,5 @@ class GuardError(MasterworkError):
 
 
 class GitError(MasterworkError):
-    """A git command failed; the message is git's own stderr."""
+    """A git command failed. The message is fixed and names only the verb: never git's own text or the
+    operating system's, which can quote a path or a setting."""

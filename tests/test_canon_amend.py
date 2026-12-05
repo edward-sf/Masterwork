@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_mw
+from conftest import run_mw, save_index
 from masterwork import GuardError, canon, canonedit, escalation, package, project, screening
 
 FIXTURE = Path(__file__).parent / "fixtures" / "roster.json"
@@ -68,7 +68,7 @@ def test_feature_privacy_leaving_na_sets_screening_pending(initialized):
     entries = canon.load_index(idx)
     e = canon.entry(entries, "PRIVACY.md")
     e.state, e.reason = "not-applicable", "none"
-    canon.save_index(idx, entries)
+    save_index(idx, entries)
     code, out = run_mw(initialized, "package", "create", "feat", "--kind", "feature", "--title", "Feat")
     assert code == 0, out
     assert package.load(initialized, "feat").screening["privacy-engineer"] == "n/a"
@@ -126,8 +126,10 @@ def test_dangerous_na_allowed_with_own_resolved_escalation(adoption_pkg):
 
 
 def test_dangerous_not_applicable_requires_human(adoption_pkg):
-    with pytest.raises(GuardError, match="human"):
+    with pytest.raises(GuardError) as refused:
         canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="no personal data")
+    assert str(refused.value) == ("marking PRIVACY.md not applicable is a decision for the human: open a disagreement "
+                                  "on canon:PRIVACY.md with mw escalation open, then record the human's answer.")
     e = escalation.open(adoption_pkg, "adopt", ["privacy-engineer"], ["canon:PRIVACY.md"],
                         "Does it handle personal data?", [])
     with pytest.raises(GuardError):
@@ -143,7 +145,7 @@ def test_dangerous_flag_not_taken_from_drafted_index(adoption_pkg):
     drafted = package.dir_for(adoption_pkg, "adopt") / "canon" / "index.md"
     entries = canon.load_index(drafted)
     canon.entry(entries, "PRIVACY.md").dangerous = False
-    canon.save_index(drafted, entries)
+    save_index(drafted, entries)
     with pytest.raises(GuardError, match="human"):
         canonedit.set_state(adoption_pkg, "adopt", "PRIVACY.md", "not-applicable", reason="no personal data")
 
@@ -207,7 +209,7 @@ def test_state_already_not_applicable_in_the_project_index_needs_nothing_new(ini
     entries = canon.load_index(idx)
     e = canon.entry(entries, "PRIVACY.md")
     e.state, e.reason = "not-applicable", "none"
-    canon.save_index(idx, entries)
+    save_index(idx, entries)
     assert run_mw(initialized, "package", "create", "x", "--kind", "feature", "--title", "t")[0] == 0
     canonedit.set_state(initialized, "x", "DESIGN.md", "present")  # drafts an index that keeps PRIVACY n/a
     state.advance(initialized, "x", "shaping")
@@ -222,7 +224,7 @@ def test_a_drafted_removal_names_the_projects_documents_index(feature_pkg):
     e = canon.entry(entries, "SECURITY.md")
     e.state, e.reason = "not-applicable", "none"
     drafted.write_text(project.paths(feature_pkg).index.read_text(encoding="utf-8"), encoding="utf-8")
-    canon.save_index(drafted, entries)
+    save_index(drafted, entries)
     (problem,) = escalation.unapproved_removals(feature_pkg, package.load(feature_pkg, "export-csv"))
     assert "SECURITY.md" in problem and "(it is not marked so in the project's documents index)" in problem
 
