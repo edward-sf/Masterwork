@@ -1,0 +1,26 @@
+{
+  "color": {
+    "drafting-blue": "#294CCB",
+    "drawing-paper": "#ECF2FF",
+    "light-blue": "#A9C2FF",
+    "midnight": "#152749"
+  },
+  "themes": {
+    "light": {
+      "surface": "drawing-paper",
+      "text": "midnight",
+      "brand": "drafting-blue"
+    },
+    "dark": {
+      "surface": "midnight",
+      "text": "drawing-paper",
+      "brand": "light-blue"
+    }
+  },
+  "grid": {
+    "minorStepPx": 24,
+    "majorStepPx": 96,
+    "minorOpacity": 0.075,
+    "majorOpacity": 0.17
+  }
+}
