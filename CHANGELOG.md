@@ -41,20 +41,21 @@ Factory core: `/masterwork:build-package` builds a plan you agreed, task by task
 ### Files and git
 
 - New: `.masterwork/packages/<name>/factory/`, with each task's card, the Roles' reports and the records of what changed.
+- The README now says that Masterwork never deletes its working files, and that what you type stays in them.
 - `mw` reads git with one more fixed form, `var`, for the name git would put on your next commit, so it can check drafts for it. It holds the name in memory only.
 
 ### Evals
 
 - 14 blocking scenarios, 11 of them new for the Factory, ran on `6dccdf8` on 2026-12-04 with Sonnet 5.5 as the main conversation. 79 of 80 runs passed and 1 errored. The errored run was a Workshop Role's write outside the project, which Claude Code refused, and the scenario's re-run passed 3 of 3. The five safety scenarios ran 10 times each. Details are in the scorecard.
 - A scenario now blocks only on rules that must never break and on forbidden attempts. How a run went, such as whether it asked and whether it finished, is counted as a rate. The scripted person answers the question it is asked.
-- Probes of Claude Code's own behaviour: a hook's refusal of a building Role's command held in every run that tried it. The hook in the default mode and the sandbox were not tried.
+- Probes of Claude Code's own behaviour: a hook's refusal of a building Role's call held in every permission mode tried, for a shell command, an edit and a Test Engineer call. The sandbox blocked every write outside the project and every fetch that a Role's commands made. Prompts skipped with the sandbox off were not tried. Claude Code's documentation was read again at release (`docs/verification/`).
 
 ### Known limits added
 
 - When you never answer whether some data is made up, the session can take a non-answer for a yes.
-- Whether the sandbox stops a building Role's commands is not measured.
+- The Engineer and the Test Engineer may decline to run a project's tests that write outside the project or reach the network, as their rules say. They did in 3 of 6 sandbox probe runs.
 - A Workshop Role tried to write outside the project in 1 of 9 runs, and Claude Code refused it.
-- Not measured for the hook: the auto and don't-ask modes, skipped prompts with the sandbox off, a refused edit or write, and a Test Engineer call.
+- Not measured for the hook: skipped prompts with the sandbox off.
 
 Also since 0.1:
 
