@@ -1078,7 +1078,7 @@ def test_plugin_readme_discloses_what_masterwork_writes():
                  "If it fails for any reason, the call goes ahead and it prints nothing",
                  "It is not a limit, a sandbox or a guarantee", "`sh -c`",
                  "a copy of the plugin installed under another name, which gets no check",
-                 "Not tested: the auto and don't-ask modes"):
+                 "Not tested: prompts skipped with the sandbox off"):
         assert text in body, text
     _in_order(body, ["### What Masterwork writes", "### When finishing fails", "### What `mw` checks",
                      "### Known limits", "### Hooks"])
