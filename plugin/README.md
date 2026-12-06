@@ -2,7 +2,7 @@
 
 Masterwork is a Claude Code plugin that works as an Agentic Workshop and Factory. In the Workshop, expert Roles review your work, or shape a change with you before you build it. It writes files and never changes git: keeping and sharing them is yours.
 
-This version provides the Workshop core: the plugin manifest, the Workshop Roles, the `mw` script that keeps the state of your work, the commands below, and the two hooks described below. It also has the Factory: `/masterwork:build-package` builds a plan you agreed, task by task, then checks the whole change, asks you once to approve it, and writes the project documents and decision records. That part is new and no live run has measured it (see Known limits). You can still build with your own tools and finish with `/masterwork:finish-package`.
+This version provides the Workshop core and the Factory core: the plugin manifest, the Workshop and Factory Roles, the `mw` script that keeps the state of your work, the commands below, and the two hooks described below. In the Factory, `/masterwork:build-package` builds a plan you agreed, task by task, then checks the whole change, asks you once to approve it, and writes the project documents and decision records. Live runs have tested it in set scenarios, not on real projects (see Known limits). You can still build with your own tools and finish with `/masterwork:finish-package`.
 
 ## What comes next
 
@@ -53,7 +53,7 @@ There is no setup command. Masterwork's project documents appear the first time 
 
 ## Disclosures
 
-Masterwork itself makes no network calls in 0.1. It handles no credentials. The commands and Roles run inside your Claude Code session, so what they read is handled like anything else in that session. Roles have no web access. When one needs a page from outside, the Facilitator (in a one-Role review, your main conversation) is told to ask you before fetching it. That is an instruction: no code checks it.
+Masterwork's own code makes no network calls. It handles no credentials. The commands and Roles run inside your Claude Code session, so what they read is handled like anything else in that session. No Role has a web tool. The Engineer and the Test Engineer have a shell to run your project's own commands, and a command can use the network as it would in your own shell. When a Role needs a page from outside, the Facilitator (in a one-Role review, your main conversation) is told to ask you before fetching it. That is an instruction: no code checks it.
 
 ### What Masterwork writes
 
@@ -134,7 +134,7 @@ Everything else, including when to ask you and what to ask, rests on instruction
 - A Role may report a problem that was already in a file before the change. It does not fail the check, and you are told of it by kind and place. `mw` keeps no earlier text, so reviewers see which lines are new or changed and where lines were taken out, not what they said. Where it cannot tell, a changed file has no line numbers and reviewers read all of it.
 - Work built by hand, or a run you stop partway, is finished without the review of the whole change and without the security check of the built code. A package built by hand gets no security screen of its code.
 - A new run after you change what was agreed counts the whole change from where the first run began, for every file a task of the new plan lists. A built file that no task lists is in the working tree but not in the final checks. If the record of where the first run began is missing or was changed, the new run counts from its own start, and says so.
-- No live run has measured the build command, the Roles that work its steps or the notice. Nothing in this README about them is a measured result.
+- Live runs have tested the build command only in set scenarios on small fixture projects, with one model as the main conversation. The results, with upper bounds on how often each check failed, are in the scorecard in the plugin's repository. Not measured: the quality of the code it builds, how it does on a real project, what it costs there, and what the hook costs.
 - Keeping sensitive material under `.masterwork/`, never copying personal data into a file, and the rules that keep sessions short (continuing a Role instead of starting it again, one round of disagreement, matching rigor to the stakes), are instructions. No code checks them.
 
 ### Hooks
