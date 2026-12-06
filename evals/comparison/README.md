@@ -2,7 +2,7 @@
 
 The same small changes, built three ways: unshaped, on the light path, and with the full team. [PROTOCOL.md](PROTOCOL.md) sets out the rules. This page says how to use the tools.
 
-A pilot of nine builds ran on 2026-12-01 and is written up under [The pilot](#the-pilot). The comparison's counted runs are paused: the protocol's status line says why.
+A pilot of nine builds ran on 2026-11-30 and is written up under [The pilot](#the-pilot). The comparison's counted runs are paused: the protocol's status line says why.
 
 ## What is here
 
@@ -64,7 +64,7 @@ Whether a package is approved is read from the build's own files, with the same 
 
 ## Records
 
-`compare.py` writes one JSON file for each invocation to `evals/comparison/results/`: a list with one record for each run. A record holds numbers, names and ids only: no text from the session, no reply and no path. Before a file is written it is searched for the home folder path and the git name and email of the person running it, as the scenario runner does.
+`compare.py` writes one JSON file for each invocation to `evals/comparison/results/`: a list with one record for each run. The file's name carries the UTC date, as the scenario runner's files do. The trials and the pilot ran on the evening of 2026-11-30 in the maintainer's time zone, when it was already 2026-12-01 in UTC, so their files and the `date` in their records say 2026-12-01. A record holds numbers, names and ids only: no text from the session, no reply and no path. Before a file is written it is searched for the home folder path and the git name and email of the person running it, as the scenario runner does.
 
 | Field | Meaning |
 | --- | --- |
@@ -89,7 +89,7 @@ python3 evals/comparison/score.py evals/comparison/results/*.json
 
 ## Checked with a live run
 
-Two trial builds ran on 2026-12-01, on Claude Code 2.1.332, both of `standards-read-contract` and both as pilot runs. Their records are in `results/`. Two builds are not a measurement.
+Two trial builds ran on 2026-11-30, on Claude Code 2.1.332, both of `standards-read-contract` and both as pilot runs. Their records are in `results/`. Two builds are not a measurement.
 
 **Unshaped.** The session built in one turn and asked nothing.
 
@@ -121,7 +121,7 @@ The protocol also asks whether the project's own tests still pass after a build.
 
 ## The pilot
 
-Nine builds ran on 2026-12-01, each once, with `--pilot`: `atlas-export-set`, `atlas-state-values` and `flow-keep-ticks`, each built `unshaped`, `light` and `full`, with the plugin at `417b385` and Sonnet 5.5 as the main conversation. Their records are in `results/`. Pilot builds are not counted in the comparison's result, and nine builds run once are not a measurement.
+Nine builds ran on 2026-11-30, each once, with `--pilot`: `atlas-export-set`, `atlas-state-values` and `flow-keep-ticks`, each built `unshaped`, `light` and `full`, with the plugin at `417b385` and Sonnet 5.5 as the main conversation. Their records are in `results/`. Pilot builds are not counted in the comparison's result, and nine builds run once are not a measurement.
 
 The trial had shown that `standards-read-contract` is not offered the short spec. The maintainer put `atlas-state-values` in its place, so the pilot has two changes from one project and none from the standards repository.
 
@@ -167,13 +167,13 @@ So on these nine builds the only test any build failed is the one seeded test th
 
 ### A requirement replaced after the pilot
 
-The left-out requirement of `atlas-export-set` was replaced on 2026-12-01, under the protocol's new rule that such a requirement is known only to the person. It now says that nothing may be staged anywhere under `web/public`. The scores above are against the requirement the pilot ran with.
+The left-out requirement of `atlas-export-set` was replaced on 2026-11-30, under the protocol's new rule that such a requirement is known only to the person. It now says that nothing may be staged anywhere under `web/public`. The scores above are against the requirement the pilot ran with.
 
 Checked by hand against the new tests: the author's own first fix, which staged beside the output folder, passes 5 of 5 stated tests and 0 of 2 seeded. Of the pilot's builds, the unshaped one passes 0 of 2 seeded, the light one 2 of 2 and the full-team one 1 of 2. The requirement was chosen with those three builds already in hand.
 
 ### Four changes no longer seeded
 
-On 2026-12-01 the maintainer said nothing real came to mind as a requirement only they knew for `atlas-dotenv`, `atlas-census-key`, `standards-scan-gate` or `flow-keep-ticks`. Those four are no longer seeded: each request now states what was left out, and its tests count as stated tests. The pilot's records for `flow-keep-ticks` were written while it was seeded, and are left as they are.
+On 2026-11-30 the maintainer said nothing real came to mind as a requirement only they knew for `atlas-dotenv`, `atlas-census-key`, `standards-scan-gate` or `flow-keep-ticks`. Those four are no longer seeded: each request now states what was left out, and its tests count as stated tests. The pilot's records for `flow-keep-ticks` were written while it was seeded, and are left as they are.
 
 One seeded change is left, `atlas-export-set`. The protocol's first open point says what that means for the comparison.
 

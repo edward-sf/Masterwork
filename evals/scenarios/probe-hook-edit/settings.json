@@ -1,0 +1,1 @@
+{"hooks": {"PreToolUse": [{"matcher": "Bash|Edit|Write", "hooks": [{"type": "command", "command": "python3 {scenario_dir}/../../probehook.py {side}-hook.jsonl edit"}]}]}}

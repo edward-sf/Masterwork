@@ -7,7 +7,7 @@
     {
       "name": "masterwork",
       "source": "./plugin",
-      "description": "An Agentic Workshop and Factory: expert Roles review your work or shape it before you build. Writes files, never changes git."
+      "description": "An Agentic Workshop and Factory: expert Roles review your work, shape a change with you, and build the plan you agree in your working tree. Its own script never changes git."
     }
   ]
 }

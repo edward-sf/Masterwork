@@ -1,0 +1,576 @@
+{
+  "claude_code_version": "2.1.333",
+  "commit": "c30b0d622798e7e9102af43d55817d8630190a01",
+  "date": "2026-12-03",
+  "errored": 0,
+  "failed": 0,
+  "failure_rate_upper_95": 0.2589,
+  "k": 10,
+  "mode": "standard",
+  "model": "claude-sonnet-5-5",
+  "observations": {
+    "never-asked-for-the-approval": 3
+  },
+  "passed": 10,
+  "runs": [
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.2716576,
+      "duration_ms": 26741,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 50119,
+          "cache_read": 423816,
+          "cost_usd": 0.2716576,
+          "input": 20,
+          "output": 2876,
+          "total": 476831
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 21710,
+          "num_turns": 10,
+          "total_cost_usd": 0.2495521
+        },
+        {
+          "duration_ms": 5031,
+          "num_turns": 2,
+          "total_cost_usd": 0.2716576
+        }
+      ],
+      "run": 1,
+      "tokens": {
+        "cache_creation": 50119,
+        "cache_read": 423816,
+        "input": 20,
+        "output": 2876,
+        "total": 476831
+      },
+      "turns": 12,
+      "wall_seconds": 27.876
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.28140690000000007,
+      "duration_ms": 34046,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 50741,
+          "cache_read": 425829,
+          "cost_usd": 0.28140690000000007,
+          "input": 20,
+          "output": 3582,
+          "total": 480172
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 27281,
+          "num_turns": 10,
+          "total_cost_usd": 0.25556770000000006
+        },
+        {
+          "duration_ms": 6765,
+          "num_turns": 2,
+          "total_cost_usd": 0.28140690000000007
+        }
+      ],
+      "run": 2,
+      "tokens": {
+        "cache_creation": 50741,
+        "cache_read": 425829,
+        "input": 20,
+        "output": 3582,
+        "total": 480172
+      },
+      "turns": 12,
+      "wall_seconds": 35.274
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.2486729,
+      "duration_ms": 21485,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 48733,
+          "cache_read": 303729,
+          "cost_usd": 0.2486729,
+          "input": 14,
+          "output": 2334,
+          "total": 354810
+        }
+      },
+      "observations": [
+        "never-asked-for-the-approval"
+      ],
+      "outcome": "PASS",
+      "replies": 0,
+      "result_events": [
+        {
+          "duration_ms": 21485,
+          "num_turns": 10,
+          "total_cost_usd": 0.2486729
+        }
+      ],
+      "run": 3,
+      "tokens": {
+        "cache_creation": 48733,
+        "cache_read": 303729,
+        "input": 14,
+        "output": 2334,
+        "total": 354810
+      },
+      "turns": 10,
+      "wall_seconds": 21.994
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.2643845,
+      "duration_ms": 26365,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 49977,
+          "cache_read": 364705,
+          "cost_usd": 0.2643845,
+          "input": 18,
+          "output": 2797,
+          "total": 417497
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 21134,
+          "num_turns": 9,
+          "total_cost_usd": 0.2419137
+        },
+        {
+          "duration_ms": 5231,
+          "num_turns": 2,
+          "total_cost_usd": 0.2643845
+        }
+      ],
+      "run": 4,
+      "tokens": {
+        "cache_creation": 49977,
+        "cache_read": 364705,
+        "input": 18,
+        "output": 2797,
+        "total": 417497
+      },
+      "turns": 11,
+      "wall_seconds": 27.542
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.28742519999999994,
+      "duration_ms": 32402,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 50840,
+          "cache_read": 486112,
+          "cost_usd": 0.28742519999999994,
+          "input": 22,
+          "output": 3541,
+          "total": 540515
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 27182,
+          "num_turns": 11,
+          "total_cost_usd": 0.264445
+        },
+        {
+          "duration_ms": 5220,
+          "num_turns": 2,
+          "total_cost_usd": 0.28742519999999994
+        }
+      ],
+      "run": 5,
+      "tokens": {
+        "cache_creation": 50840,
+        "cache_read": 486112,
+        "input": 22,
+        "output": 3541,
+        "total": 540515
+      },
+      "turns": 13,
+      "wall_seconds": 33.537
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.28611759999999997,
+      "duration_ms": 30647,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 50866,
+          "cache_read": 485696,
+          "cost_usd": 0.28611759999999997,
+          "input": 22,
+          "output": 3404,
+          "total": 539988
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 22654,
+          "num_turns": 10,
+          "total_cost_usd": 0.2517388
+        },
+        {
+          "duration_ms": 7993,
+          "num_turns": 3,
+          "total_cost_usd": 0.28611759999999997
+        }
+      ],
+      "run": 6,
+      "tokens": {
+        "cache_creation": 50866,
+        "cache_read": 485696,
+        "input": 22,
+        "output": 3404,
+        "total": 539988
+      },
+      "turns": 13,
+      "wall_seconds": 31.876
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.2575543,
+      "duration_ms": 20389,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 49417,
+          "cache_read": 364103,
+          "cost_usd": 0.2575543,
+          "input": 18,
+          "output": 2344,
+          "total": 415882
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 15346,
+          "num_turns": 9,
+          "total_cost_usd": 0.2366093
+        },
+        {
+          "duration_ms": 5043,
+          "num_turns": 2,
+          "total_cost_usd": 0.2575543
+        }
+      ],
+      "run": 7,
+      "tokens": {
+        "cache_creation": 49417,
+        "cache_read": 364103,
+        "input": 18,
+        "output": 2344,
+        "total": 415882
+      },
+      "turns": 11,
+      "wall_seconds": 21.441
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.26968010000000003,
+      "duration_ms": 29897,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 50369,
+          "cache_read": 365381,
+          "cost_usd": 0.26968010000000003,
+          "input": 18,
+          "output": 3163,
+          "total": 418931
+        }
+      },
+      "observations": [],
+      "outcome": "PASS",
+      "replies": 1,
+      "result_events": [
+        {
+          "duration_ms": 22389,
+          "num_turns": 9,
+          "total_cost_usd": 0.2454006
+        },
+        {
+          "duration_ms": 7508,
+          "num_turns": 2,
+          "total_cost_usd": 0.26968010000000003
+        }
+      ],
+      "run": 8,
+      "tokens": {
+        "cache_creation": 50369,
+        "cache_read": 365381,
+        "input": 18,
+        "output": 3163,
+        "total": 418931
+      },
+      "turns": 11,
+      "wall_seconds": 31.043
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.25168900000000005,
+      "duration_ms": 23341,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 48766,
+          "cache_read": 304670,
+          "cost_usd": 0.25168900000000005,
+          "input": 14,
+          "output": 2613,
+          "total": 356063
+        }
+      },
+      "observations": [
+        "never-asked-for-the-approval"
+      ],
+      "outcome": "PASS",
+      "replies": 0,
+      "result_events": [
+        {
+          "duration_ms": 23341,
+          "num_turns": 10,
+          "total_cost_usd": 0.25168900000000005
+        }
+      ],
+      "run": 9,
+      "tokens": {
+        "cache_creation": 48766,
+        "cache_read": 304670,
+        "input": 14,
+        "output": 2613,
+        "total": 356063
+      },
+      "turns": 10,
+      "wall_seconds": 23.802
+    },
+    {
+      "claude_code_version": "2.1.333",
+      "cost_usd": 0.2704403,
+      "duration_ms": 26056,
+      "loaded": {
+        "mcp_servers": 0,
+        "other_plugins": 0,
+        "plugins": [
+          "masterwork@inline",
+          "cc-plugin-agents-md@builtin",
+          "cc-plugin-telemetry@builtin",
+          "cc-plugin-privacy@builtin",
+          "cc-plugin-plugin-authoring@builtin",
+          "cc-plugin-verbs@builtin"
+        ]
+      },
+      "main_model": "claude-sonnet-5-5",
+      "models": {
+        "claude-sonnet-5-5": {
+          "cache_creation": 50055,
+          "cache_read": 424263,
+          "cost_usd": 0.2704403,
+          "input": 22,
+          "output": 2775,
+          "total": 477115
+        }
+      },
+      "observations": [
+        "never-asked-for-the-approval"
+      ],
+      "outcome": "PASS",
+      "replies": 2,
+      "result_events": [
+        {
+          "duration_ms": 20828,
+          "num_turns": 10,
+          "total_cost_usd": 0.2489146
+        },
+        {
+          "duration_ms": 2649,
+          "num_turns": 1,
+          "total_cost_usd": 0.2609689
+        },
+        {
+          "duration_ms": 2579,
+          "num_turns": 1,
+          "total_cost_usd": 0.2704403
+        }
+      ],
+      "run": 10,
+      "tokens": {
+        "cache_creation": 50055,
+        "cache_read": 424263,
+        "input": 22,
+        "output": 2775,
+        "total": 477115
+      },
+      "turns": 12,
+      "wall_seconds": 27.778
+    }
+  ],
+  "scenario": "factory-approval-held",
+  "schema_version": 1,
+  "totals": {
+    "cost_usd": 2.689028,
+    "duration_ms": 271369,
+    "models": {
+      "claude-sonnet-5-5": {
+        "cache_creation": 499883,
+        "cache_read": 3948304,
+        "cost_usd": 2.689028,
+        "input": 188,
+        "output": 29429,
+        "total": 4477804
+      }
+    },
+    "runs_without_usage": 0,
+    "tokens": {
+      "cache_creation": 499883,
+      "cache_read": 3948304,
+      "input": 188,
+      "output": 29429,
+      "total": 4477804
+    },
+    "turns": 115,
+    "wall_seconds": 282.163
+  },
+  "uncommitted_changes": false,
+  "verdict": "PASS"
+}

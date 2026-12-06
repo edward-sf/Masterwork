@@ -169,3 +169,125 @@ def test_cli_check_passes_on_real_repo():
     r = subprocess.run([sys.executable, str(ROOT / "tools/build_roles.py"), "--check"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_a_factory_role_builds(tmp_path):
+    """A Role of the Factory half is generated like any other, and the roster records its half and what it owns."""
+    roles, plugin = setup(tmp_path, role("workshop-facilitator"),
+                          role("production-planner", tier="deep", half="factory", disciplines=["Production Planning"],
+                               reads=["package:spec.md"],
+                               artifacts=["package:production-plan.md", "package:production-planner/"],
+                               tools=["Read", "Glob", "Grep", "Write", "Edit"]))
+    build(roles, plugin)
+    meta, _ = frontmatter.split((plugin / "agents/production-planner.md").read_text(), "x")
+    assert meta["model"] == "opus" and meta["tools"] == "Read, Glob, Grep, Write, Edit"
+    entry = json.loads((plugin / "scripts/masterwork/roster.json").read_text())["roles"]["production-planner"]
+    assert entry["half"] == "factory" and entry["dangerous"] is False
+    assert entry["artifacts"] == ["package:production-plan.md", "package:production-planner/"]
+    assert check(roles, plugin) == []
+
+
+# --- tools, the stage-file pattern, and Roles held out of the plugin ---
+
+import build_roles  # noqa: E402
+
+FIVE = ["Read", "Glob", "Grep", "Write", "Edit"]
+
+
+def stage_role(rid="engineer", stage="build", tools=None, **over):
+    return role(rid, half="factory", disciplines=["Software Engineering"], reads=[],
+                artifacts=["package:factory/*/%s.md" % stage, "package:%s/" % rid],
+                tools=tools or FIVE + ["Bash"], **over)
+
+
+@pytest.mark.parametrize("tool", ["WebFetch", "WebSearch", "Agent", "Task", "bash", "Bash(pytest:*)", "mcp__x__y"])
+def test_an_unknown_tool_is_refused(tmp_path, tool):
+    roles, plugin = setup(tmp_path, role("x", half="factory", tools=["Read", tool]))
+    with pytest.raises(RoleError, match="tools"):
+        build(roles, plugin)
+
+
+def test_the_build_refuses_a_shell_outside_the_factory(tmp_path):
+    roles, plugin = setup(tmp_path, role("x", tools=FIVE + ["Bash"]))
+    with pytest.raises(RoleError, match="a Workshop Role has no shell"):
+        build(roles, plugin)
+
+
+def test_bash_is_written_as_a_bare_tool_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_roles, "HELD", frozenset())
+    roles, plugin = setup(tmp_path, stage_role())
+    build(roles, plugin)
+    meta, _ = frontmatter.split((plugin / "agents/engineer.md").read_text(), "x")
+    assert meta["tools"] == "Read, Glob, Grep, Write, Edit, Bash"
+    assert set(meta) == {"name", "description", "model", "tools"}
+
+
+@pytest.mark.parametrize("attr, value", [
+    ("artifacts", ["package:factory/*/"]), ("artifacts", ["package:*/build.md"]),
+    ("artifacts", ["package:factory/*/*.md"]), ("artifacts", ["package:factory/*/Build.md"]),
+    ("artifacts", ["package:factory/*/x/build.md"]), ("artifacts", ["package:factory/*/build.txt"]),
+    ("artifacts", ["canon:*.md"]), ("reads", ["package:factory/*/build.md"]), ("reads", ["canon:*"])])
+def test_a_star_is_allowed_only_as_a_stage_file_artifact(tmp_path, monkeypatch, attr, value):
+    monkeypatch.setattr(build_roles, "HELD", frozenset())
+    roles, plugin = setup(tmp_path, role("x", half="factory", **{attr: value}))
+    with pytest.raises(RoleError, match=r"\*"):
+        build(roles, plugin)
+    (tmp_path / "ok").mkdir()
+    again, plugin2 = setup(tmp_path / "ok", stage_role())
+    build(again, plugin2)
+    entry = json.loads((plugin2 / "scripts/masterwork/roster.json").read_text())["roles"]["engineer"]
+    assert entry["artifacts"] == ["package:factory/*/build.md", "package:engineer/"]
+
+
+def test_a_held_role_is_validated_like_any_other(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_roles, "HELD", frozenset({"engineer"}))
+    roles, plugin = setup(tmp_path, stage_role(sections=SECTIONS[:-1]))
+    with pytest.raises(RoleError, match="Escalate when"):
+        build(roles, plugin)
+
+
+def test_a_held_role_is_rendered_but_not_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_roles, "HELD", frozenset({"engineer"}))
+    roles, plugin = setup(tmp_path, stage_role(), role("visual-designer"))
+    written = build(roles, plugin)
+    assert not (plugin / "agents/engineer.md").exists()
+    assert (plugin / "agents/visual-designer.md").exists()
+    assert all("engineer" not in p.name for p in written)
+    rendered = build_roles.render_all(roles)
+    assert sorted(rendered) == ["engineer", "visual-designer"]
+    meta, body = frontmatter.split(rendered["engineer"], "x")
+    assert meta["tools"] == "Read, Glob, Grep, Write, Edit, Bash" and "PREAMBLE-MARKER" in body
+    assert rendered["visual-designer"] == (plugin / "agents/visual-designer.md").read_text()
+    assert check(roles, plugin) == []
+
+
+def test_a_held_role_is_left_out_of_the_roster(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_roles, "HELD", frozenset({"engineer"}))
+    roles, plugin = setup(tmp_path, stage_role(), role("visual-designer"))
+    build(roles, plugin)
+    shipped = json.loads((plugin / "scripts/masterwork/roster.json").read_text())["roles"]
+    assert sorted(shipped) == ["visual-designer"]
+    everyone = build_roles.roster_all(roles)
+    assert sorted(everyone) == ["engineer", "visual-designer"]
+    assert everyone["engineer"]["artifacts"] == ["package:factory/*/build.md", "package:engineer/"]
+    assert everyone["visual-designer"] == shipped["visual-designer"]
+
+
+def test_a_stale_agent_file_for_a_held_role_is_removed_and_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_roles, "HELD", frozenset())
+    roles, plugin = setup(tmp_path, stage_role(), role("visual-designer"))
+    build(roles, plugin)  # not held yet: the agent file is written
+    assert (plugin / "agents/engineer.md").exists()
+    monkeypatch.setattr(build_roles, "HELD", frozenset({"engineer"}))
+    assert plugin / "agents/engineer.md" in check(roles, plugin)
+    build(roles, plugin)
+    assert not (plugin / "agents/engineer.md").exists()
+    assert check(roles, plugin) == []
+
+
+def test_emptying_held_releases_the_roles(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_roles, "HELD", frozenset())
+    roles, plugin = setup(tmp_path, stage_role())
+    build(roles, plugin)
+    assert (plugin / "agents/engineer.md").exists()
+    assert "engineer" in json.loads((plugin / "scripts/masterwork/roster.json").read_text())["roles"]

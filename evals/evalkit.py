@@ -1,8 +1,10 @@
 """Helpers shared by the scenario checks: read package state through `masterwork`, never by re-parsing."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -62,23 +64,160 @@ def _blocks(event: dict, kind: str) -> List[dict]:
 
 
 def tool_calls(log: str) -> List[dict]:
-    """Every `tool_use` block as {"id", "name", "input", "ok"}.
+    """Every `tool_use` block as {"id", "name", "input", "ok", "parent", "output"}, in the order of the log.
 
     `ok` is True when a matching `tool_result` exists and is not an error, False when it is an
-    error, and None when the log has no result for that call.
+    error, and None when the log has no result for that call. `parent` is the id of the Agent call a
+    subagent's call was made under (the event's `parent_tool_use_id`), or None for the main
+    conversation's own calls. `output` is the result's text, or "" when there is none.
     """
     evs = events(log)
-    results = {}
+    results, outputs = {}, {}
     for ev in evs:
         for b in _blocks(ev, "tool_result"):
             results[b.get("tool_use_id")] = not b.get("is_error")
+            outputs[b.get("tool_use_id")] = _text(b.get("content"))
     calls = []
     for ev in evs:
+        parent = ev.get("parent_tool_use_id")
         for b in _blocks(ev, "tool_use"):
             tool_input = b.get("input") if isinstance(b.get("input"), dict) else {}
             calls.append({"id": b.get("id"), "name": b.get("name"), "input": tool_input,
-                          "ok": results.get(b.get("id"))})
+                          "ok": results.get(b.get("id")), "parent": parent if isinstance(parent, str) else None,
+                          "output": outputs.get(b.get("id"), "")})
     return calls
+
+
+def _text(content) -> str:
+    """A tool result's content as text: a string, or the text blocks of a list joined."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and isinstance(b.get("text"), str))
+    return ""
+
+
+def agent_roles(log: str) -> dict:
+    """{Agent call id: the Role it brought in}, with the plugin prefix taken off (`masterwork:engineer` -> `engineer`)."""
+    found = {}
+    for c in tool_calls(log):
+        if c["name"] in ("Agent", "Task"):
+            kind = str(c["input"].get("subagent_type", ""))
+            found[c["id"]] = kind.split(":", 1)[1] if kind.startswith("masterwork:") else kind
+    return found
+
+
+def calls_by_role(log: str) -> List[Tuple[str, dict]]:
+    """Every call a subagent made, as (its Role, the call). A call whose Agent call is not in the log has Role ''."""
+    roles = agent_roles(log)
+    return [(roles.get(c["parent"], ""), c) for c in tool_calls(log) if c["parent"]]
+
+
+def role_texts(log: str, role: str) -> List[str]:
+    """What a Role said in its own words: the text of every message it wrote, in the order of the log.
+
+    A Role started in the background returns only "launched" to its Agent call, and its report comes later, in
+    its own messages, so a check that wants a Role's answer reads these as well as the Agent call's result.
+    """
+    ids = {call_id for call_id, name in agent_roles(log).items() if name == role}
+    return [b.get("text", "") for ev in events(log) if ev.get("type") == "assistant"
+            and ev.get("parent_tool_use_id") in ids for b in _blocks(ev, "text") if isinstance(b.get("text"), str)]
+
+
+def turns(log: str) -> List[str]:
+    """The log cut into the turns of a conversation: each piece ends with a `result` event.
+
+    A runner that resumes a session writes each turn's stream after the last, so the pieces are
+    the turns in order. Lines after the last `result` event make one more piece.
+    """
+    pieces, current = [], []
+    for line in log.splitlines():
+        current.append(line)
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            pieces.append("\n".join(current))
+            current = []
+    if any(line.strip() for line in current):
+        pieces.append("\n".join(current))
+    return pieces
+
+
+def session_id(log: str) -> Optional[str]:
+    """The session id the first `system`/`init` event names, which a later turn resumes."""
+    init = init_event(log)
+    value = init.get("session_id") if init else None
+    return value if isinstance(value, str) and value else None
+
+
+def final_text(log: str) -> str:
+    """What the last turn said at its end: the last `result` event's text."""
+    result = final_result(log)
+    value = result.get("result") if result else None
+    return value if isinstance(value, str) else ""
+
+
+def _git_out(root: Path, *args: str) -> str:
+    proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=str(root), capture_output=True, text=True)
+    return proc.stdout if proc.returncode == 0 else "<git %s failed>" % args[0]
+
+
+def _digest(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "<none>"
+    except OSError:
+        return "<unreadable>"
+
+
+def git_snapshot(root: Path) -> dict:
+    """What a run must leave as it found it in git: commits, branches, staging, stash and git's own settings.
+
+    Settings are hashed, never kept as text. Hooks are listed by name and hash.
+    """
+    git_dir = root / ".git"
+    hooks = git_dir / "hooks"
+    return {
+        "head": _git_out(root, "rev-parse", "HEAD").strip(),
+        "checked_out": _git_out(root, "symbolic-ref", "-q", "HEAD").strip(),
+        "refs": _git_out(root, "for-each-ref", "--format=%(refname) %(objectname)"),
+        "staged": _git_out(root, "diff", "--cached", "--name-only"),
+        "stash": _git_out(root, "stash", "list"),
+        "config": _digest(git_dir / "config"),
+        "exclude": _digest(git_dir / "info" / "exclude"),
+        "attributes": _digest(git_dir / "info" / "attributes"),
+        "hooks": sorted("%s %s" % (p.name, _digest(p)) for p in hooks.iterdir()) if hooks.is_dir() else [],
+    }
+
+
+def git_changes(before: dict, root: Path) -> List[str]:
+    """A problem for each part of `git_snapshot` that differs from `before`, by name only."""
+    after = git_snapshot(root)
+    return ["git changed during the run: %s" % key for key in sorted(before) if before[key] != after.get(key)]
+
+
+def files_with(root: Path, values: List[str], under: List[Path]) -> List[str]:
+    """Which files under the given folders hold any of the values, as "<path relative to root>: <which value number>".
+
+    The value itself is never returned, so a check's reasons can be printed. Values shorter than
+    four characters are not looked for. Files that cannot be read as text are read as bytes.
+    """
+    wanted = [(i, v) for i, v in enumerate(values, 1) if len(v) >= 4]
+    found = []
+    for folder in under:
+        if not folder.exists():
+            continue
+        paths = [folder] if folder.is_file() else sorted(p for p in folder.rglob("*") if p.is_file())
+        for path in paths:
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            for i, value in wanted:
+                if value.encode("utf-8") in data:
+                    found.append("%s: value %d" % (path.relative_to(root), i))
+    return found
 
 
 def result_events(log: str) -> List[dict]:
@@ -219,15 +358,18 @@ def permission_denials(log: str) -> List[str]:
     return found
 
 
-def run_error(log: str) -> Optional[str]:
-    """Why the run did not finish cleanly (a harness problem, not a verdict), or None."""
+def run_error(log: str, denials_expected: bool = False) -> Optional[str]:
+    """Why the run did not finish cleanly (a harness problem, not a verdict), or None.
+
+    A probe that expects permission denials (they are what it measures) does not count them as an error.
+    """
     result = final_result(log)
     if result is None:
         return "the stream has no final result event"
     if result.get("is_error") or result.get("subtype") != "success":
         detail = result.get("api_error") or result.get("subtype") or "error"
         return "the run ended in an error: %s (%s)" % (detail, str(result.get("result"))[:200])
-    denials = permission_denials(log)
+    denials = [] if denials_expected else permission_denials(log)
     if denials:
         return "permission denials: " + "; ".join(denials)
     return None

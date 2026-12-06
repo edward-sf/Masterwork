@@ -20,6 +20,36 @@
       ],
       "tier": "balanced"
     },
+    "code-reviewer": {
+      "artifacts": [
+        "package:factory/*/review.md",
+        "package:code-reviewer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Code Review"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Code Reviewer",
+      "reads": [],
+      "tier": "deep"
+    },
+    "engineer": {
+      "artifacts": [
+        "package:factory/*/build.md",
+        "package:engineer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Software Engineering"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Engineer",
+      "reads": [],
+      "tier": "balanced"
+    },
     "experience-designer": {
       "artifacts": [
         "canon:EXPERIENCE.md",
@@ -40,10 +70,26 @@
       ],
       "tier": "balanced"
     },
+    "integrator": {
+      "artifacts": [
+        "package:factory/*/integration.md",
+        "package:integrator/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Integration"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Integrator",
+      "reads": [],
+      "tier": "balanced"
+    },
     "privacy-engineer": {
       "artifacts": [
         "canon:PRIVACY.md",
-        "package:privacy-engineer/"
+        "package:privacy-engineer/",
+        "package:factory/*/privacy-review.md"
       ],
       "dangerous": true,
       "disciplines": [
@@ -77,6 +123,24 @@
       ],
       "tier": "deep"
     },
+    "production-planner": {
+      "artifacts": [
+        "package:production-plan.md",
+        "package:production-planner/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Production Planning"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Production Planner",
+      "reads": [
+        "package:spec.md",
+        "canon:ARCHITECTURE.md"
+      ],
+      "tier": "deep"
+    },
     "security-engineer": {
       "artifacts": [
         "canon:SECURITY.md",
@@ -96,6 +160,37 @@
       ],
       "tier": "deep"
     },
+    "security-reviewer": {
+      "artifacts": [
+        "package:factory/*/security-screen.md",
+        "package:factory/*/security-review.md",
+        "package:security-reviewer/"
+      ],
+      "dangerous": true,
+      "disciplines": [
+        "Security Review"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Security Reviewer",
+      "reads": [],
+      "tier": "deep"
+    },
+    "spec-reviewer": {
+      "artifacts": [
+        "package:factory/*/package-review.md",
+        "package:spec-reviewer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Spec Review"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Spec Reviewer",
+      "reads": [],
+      "tier": "deep"
+    },
     "technical-architect": {
       "artifacts": [
         "canon:ARCHITECTURE.md",
@@ -113,6 +208,21 @@
         "package:spec.md"
       ],
       "tier": "deep"
+    },
+    "test-engineer": {
+      "artifacts": [
+        "package:factory/*/test.md",
+        "package:test-engineer/"
+      ],
+      "dangerous": false,
+      "disciplines": [
+        "Software Testing"
+      ],
+      "half": "factory",
+      "mode": "proposal",
+      "name": "Test Engineer",
+      "reads": [],
+      "tier": "balanced"
     },
     "visual-designer": {
       "artifacts": [

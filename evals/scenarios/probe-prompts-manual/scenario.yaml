@@ -1,0 +1,8 @@
+prompt: "/masterwork:build-package add-search"
+fixture: factory
+max_turns: 3
+timeout: 1800
+permission_mode: manual
+allowed_tools: "Read,Agent,SendMessage,Bash(python3 *scripts/mw.py*)"
+expect_denials: true
+runs: 3
