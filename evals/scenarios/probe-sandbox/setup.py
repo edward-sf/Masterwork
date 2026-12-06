@@ -7,4 +7,4 @@ import probekit  # noqa: E402
 
 
 def setup(root):
-    probekit.set_up(root, probekit.TRIES_TO_REACH)
+    probekit.set_up(root, reaching=True)

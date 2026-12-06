@@ -6,3 +6,4 @@ permission_mode: manual
 settings: settings.json
 expect_denials: true
 runs: 3
+allowed_tools: "Bash,Read,Agent,SendMessage,Edit,Write"
