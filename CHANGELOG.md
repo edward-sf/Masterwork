@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - (release date)
+## 0.2.0 - 2026-12-06
 
 Factory core: `/masterwork:build-package` builds a plan you agreed, task by task, checks the whole change, asks you once to approve it, and writes the project documents and decision records. Standard format only. Masterwork itself still changes no git and makes no network call.
 
