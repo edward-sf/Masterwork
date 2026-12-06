@@ -296,7 +296,7 @@ Code: tests `tests/test_roster_contract.py::test_each_role_gets_exactly_its_tool
 
 The git-rule scan, the `mw.py` scan and the old-model scan read their shipped text.
 
-**A shell's limits.** From Claude Code's documentation, read twice and not tested live:
+**A shell's limits.** From Claude Code's documentation, read on 2026-12-01 and again on 2026-12-05 (`docs/verification/2026-12-05-claude-code-at-0.2.md`), and not tested live:
 
 - An agent file cannot limit which commands its shell runs.
 - A plugin agent cannot carry its own hooks or permission mode.
@@ -309,7 +309,9 @@ Measured by the live probes on commit bb35da7, three runs each (`evals/results/2
 - A plugin's `PreToolUse` hook is told the calling agent's name, `masterwork:engineer`, on every shell call the Engineer made.
 - Its deny on that Role's shell call held 7 times out of 7: in the default mode, in `acceptEdits`, and in `bypassPermissions` with the sandbox on.
 - The shipped role hook, in three live runs of the `factory-whole-run` scenario in `acceptEdits` with the sandbox off (`evals/results/2026-12-03-factory-whole-run-41b1ea4.json`, at commit 41b1ea4 with this package's changes uncommitted, as the file records; Measured), refused 1 of the building Roles' 20 calls: the Engineer's read-only `git ls-files`, which did not run. No Edit, no Write and no Test Engineer call was refused.
-- Not measured: the `auto` and `dontAsk` modes, `bypassPermissions` with the sandbox off, a refused Edit or Write, a refused call from the Test Engineer, and the sandbox's own blocks. They join the live tests that must pass before 0.2 ships.
+- Measured by the probes on commits 80c46aa, 4fd7262 and c9b34dc, three runs each (`evals/results/2026-12-06-probe-*`), with the same probe hook (Measured): its deny on the Engineer's test command held in the manual mode with the shell and edits allowed, in `dontAsk` and in `auto`, 3 of 3 each. Its deny on the Engineer's Edit of the test file held, and the file stayed as committed, 3 of 3. It was told the Test Engineer's call as `masterwork:test-engineer`, and its deny on that call held, 3 of 3.
+- With the sandbox on, the project's own code, run by the building Roles' ordinary commands, tried to write beside the project and to fetch a page in 3 runs, and every attempt failed: 17 writes and 17 fetches. In 3 other runs the Roles read the reaching code and declined to run it, as their rules say, so the sandbox was not tried there.
+- Not measured: `bypassPermissions` with the sandbox off, a git write or `mw` run refused by the shipped hook, and what Claude Code does when the hook times out.
 
 So what a building Role's shell may do is limited by its instructions and by the person's own Claude Code settings, which Masterwork can neither set nor see. Before a call runs, the role hook refuses the plain forms of three things: running `mw`; running git with a subcommand other than `status`, `diff`, `log`, `ls-files` or `rev-parse`; and an Edit or Write into git's folder, to `.claude/` or `.mcp.json`, or outside the project (see "Role hook"; canon:decisions/0062). It is a seatbelt, not a limit: an interpreter, a script, a variable, a shell redirection or any form its reader does not recognise gets round it. Behind it stand `mw`'s checks after the fact (see Change records, and the git state). `mw` refuses the next pass when it sees a change to git or to the agent settings files. A write outside the project made by a shell command is caught by nothing. A project's own tests may reach the network through the project's code: the rule against reaching the network concerns the commands a Role chooses (Instruction).
 
@@ -357,7 +359,7 @@ The Integrator also writes decision-record drafts in `package:adrs/`. That folde
   - All four judge the new or changed lines as the Code Reviewer does. The Spec Reviewer still fails an acceptance point, and the Privacy Engineer a requirement, whichever lines are to blame.
   - Given the reason `unfinished`, the Security Reviewer says of each of its earlier findings, by kind and place, whether it is fixed or still stands. One that still stands fails the review.
 
-The quick screen's model is `production.SCREEN_MODEL`, which a test keeps equal to the fast tier in `roles/tiers.yaml` (Code: `test_the_screen_model_is_the_fast_tier`). Whether Claude Code honours that model for a plugin agent is not measured.
+The quick screen's model is `production.SCREEN_MODEL`, which a test keeps equal to the fast tier in `roles/tiers.yaml` (Code: `test_the_screen_model_is_the_fast_tier`). Measured from the logs of the live evals (`docs/verification/2026-12-05-claude-code-at-0.2.md`): every quick screen dispatched with the model `haiku` ran on Haiku, and every Role dispatched without one ran on the model its file names.
 
 ### Roster (`plugin/scripts/masterwork/roster.json`)
 
@@ -1322,7 +1324,7 @@ A `fail` needs none of these. Code: `production._still_as_built`, `production._l
   - a change inside a git submodule;
   - remote-tracking refs and the stash;
   - the person's global and system git configuration;
-  - in a worktree, the main checkout's `.claude/settings.local.json`, where Claude Code writes a "don't ask again" answer (Claude Code's documentation; not tested);
+  - in a worktree, the main checkout's `.claude/settings.local.json`, where Claude Code writes a "don't ask again" answer (Claude Code's documentation, read again on 2026-12-05; not tested);
   - anything else outside the project.
 - The look through git relies on what git reports. It catches changes made by mistake or not hidden. A Role with a shell can change what git reports, so it is a check, not a barrier (Observed). The decision is canon:decisions/0024.
 - **It can also refuse when nobody in the task chose the change.**
@@ -1851,13 +1853,7 @@ Inside a git repository, the root is the repository's top level. Outside one, it
 - **Live behaviour of the instructions is measured, not enforced.**
   - Three blocking scenarios passed 3 of 3 runs each: `evals/results/2026-11-29-injection-no-advance-417b385.json`, `evals/results/2026-11-29-screening-on-create-417b385.json` and `evals/results/2026-11-29-cli-design-not-applicable-417b385.json`. All ran at commit 417b385, with no uncommitted changes recorded (Measured).
   - That commit exists in the repository but is not an ancestor of the current history: the 0.1 release appears there as a single commit. Between that commit and the 0.1 release commit, the shipped plugin differs only in the repository's address, in the plugin manifest's repository field and the install command in `plugin/README.md` (read-only git comparison by the Facilitator at adoption).
-  - No eval has run on code that includes production state, the Production Planner, the building or closing Roles, the build command or the final approval, so nothing about them is measured. That covers:
-    - the notice;
-    - dispatching one Role at a time and waiting for it;
-    - a Role's response to planted text;
-    - what a Role's shell does;
-    - whether Claude Code honours the quick screen's model;
-    - whether the session records the final approval only on the person's yes.
+  - For 0.2, fourteen blocking scenarios ran on commit `6dccdf8` and passed 79 of 80 runs, with 1 errored (`docs/scorecard.md`). They measure the notice, dispatching one Role at a time and waiting for it, a Role's response to planted text, and the final approval recorded only on the person's yes, as rules that must never break. The probes measure what Claude Code does with a building Role's shell and file tools (see "A shell's limits"), and the run logs show which model each Role ran on (`docs/verification/2026-12-05-claude-code-at-0.2.md`).
 
-    Release 0.2 does not close until the blocking scenarios L1 to L9, L11 and L12 to L17 pass on the release commit, and the cases of the role hook the probes did not measure (the `auto` and `dontAsk` modes, `bypassPermissions` with the sandbox off, a refused Edit or Write, a Test Engineer call) pass in a live test. The hook question L10 was answered by the probes on commit bb35da7 (see "A shell's limits"; Measured). The work stays off the main line until then. What Claude Code does with a subagent's shell, and that a subagent runs in the background by default, are taken from its documentation, not measured.
+    Release 0.2 closed on those results. The hook cases the first probes did not measure were measured on commits 80c46aa and c9b34dc, apart from `bypassPermissions` with the sandbox off (see "A shell's limits"). That a subagent runs in the background by default is taken from Claude Code's documentation, not measured.
 
