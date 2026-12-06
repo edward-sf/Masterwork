@@ -209,7 +209,6 @@ At release 0.1, the scorecard records:
 | Friends tried it, liked it, feedback captured | Review form; the repository's issues | Not measured |
 | Listed in a directory or the fallback marketplace | Directory portal | Not recorded. The repository has its own marketplace file, `.claude-plugin/marketplace.json` |
 | Token overhead | The author's local sessions, after a privacy review | Not measured |
-| Developer Journal entries and legibility check | The author's portfolio repository, outside this one | 1 entry recorded in the scorecard; the legibility check has not been done. Not checked from this repository |
 
 A release closes only when its blocking evals have run on the release commit and their results are in the scorecard (`BRIEF.md#closing-a-release`). That is the maintainer's process, written in the brief and `AGENTS.md`. No code or CI job enforces it.
 
@@ -235,6 +234,6 @@ The Factory core is built and not released. No code enforces any of the followin
 5. **The repository's root `SECURITY.md`** covers the 0.2 controls.
 6. **The Workshop's blocking scenarios that run a privacy screen** pass with the Privacy Engineer's new instructions.
 7. **No document claims measured behaviour** for the Factory until the scenarios have run; then each says only what was measured. The plan question's sentence that the build is new and untried is removed once it is no longer true.
-8. **The release itself:** the plugin's version, the changelog saying what was and was not measured, the scorecard's 0.2 column, one real package that can be followed from request to decision records, a Developer Journal entry, the beta channel opened, and the first run of the directory portal's validation.
+8. **The release itself:** the plugin's version, the changelog saying what was and was not measured, the scorecard's 0.2 column, one real package that can be followed from request to decision records, the beta channel opened, and the first run of the directory portal's validation.
 
 Not conditions of 0.2: the comparison of a Factory build with a single-agent build (report-only, `BRIEF.md#the-shaping-comparison`), a security screen for work built by hand, a stopped run going straight to the final checks, a whole change carried across an amend, and deleting reports.

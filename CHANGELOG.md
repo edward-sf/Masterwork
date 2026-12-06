@@ -66,6 +66,7 @@ The plan changed on 2026-11-28. What the plugin does changed in three small ways
 - The releases are reordered. 0.2 is the Factory core, with the Standard format only. 0.3 adds the bug-fix and new-project paths, the Test-first format, a setup check, configuration, and economy mode. 0.4 adds the remaining formats.
 - The Factory will build in the user's working tree, one task at a time, and change nothing in git.
 - Git support and platform adapters, GitHub first, move out of v1 to a later major release after 1.0.
+- The Developer Journal is no longer a success criterion or a condition for closing a release.
 
 ### Evidence
 

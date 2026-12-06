@@ -35,7 +35,6 @@ Judged on two horizons. **Evidence** is judged when each release closes, from 0.
 - The author has built 5–6 projects of varying sizes with the plugin.
 - Developer friends have used it. Reviews are mostly positive, and their critiques and feature requests are logged for folding into the next release.
 - It is listed in **Anthropic's plugin directory** (submitted at claude.ai/directory/manage, served across Claude products, installable in Claude Code). Third-party plugins now reach Claude Code users through the directory, not through pull requests to the official marketplace repository. **Fallback:** if a directory listing is delayed or declined, the plugin's own marketplace (`/plugin marketplace add <repository>`) counts, so a review outside the author's control cannot sink the release.
-- The author has enjoyed keeping a **Developer Journal** of lessons learned building the plugin, which informs its portfolio brief.
 
 **Failure**, even if everything technically works:
 
@@ -44,7 +43,7 @@ Judged on two horizons. **Evidence** is judged when each release closes, from 0.
 - Its token overhead is too high for the utility it provides.
 - Once an adapter has shipped, the developer platform integration is clunky or inconsistent.
 - A release closed with its blocking evals unrun, or with results that were not published.
-- There is little to write in the Developer Journal, because building the plugin wasn't engaging or because the system became too opaque for the author to write about it authoritatively.
+- The system became too opaque for the author to explain how it works from the repository alone.
 
 ### Measuring Success
 
@@ -55,14 +54,13 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 | **Blocking evals** | Every blocking scenario run *k* times on the release commit: passes, failures and errored runs counted separately, with the token cost per scenario and the main conversation's model, for which the result holds | The eval runner's output, recorded in the scorecard at each release | Every scenario passes all *k* runs, with *k* of 3 or more | A release closed with a scenario unrun or failing |
 | **Shaping pays** | On the fixed change set of the [shaping comparison](#the-shaping-comparison): held-back acceptance tests passed, and seeded omissions caught before building, for unshaped, light-path and full-team builds | The comparison's published table | Shaped builds pass more acceptance tests than unshaped builds on the seeded changes, and no fewer on the rest | No difference on the seeded changes |
 | **Projects built** | Projects with **at least 3 finished packages**, of varying sizes: at least one small (3–5 packages) and at least one large (15 or more) | `.masterwork/archive/` and git history in each project | 5 or more | 3 or fewer |
-| **Working on them felt easy** | The author's friction rating (1–5) in a short retrospective at the end of each project | Developer Journal | Median of 4 or higher | Median of 2 or lower |
+| **Working on them felt easy** | The author's friction rating (1–5) in a short retrospective at the end of each project | The author's own notes | Median of 4 or higher | Median of 2 or lower |
 | **Friends tried it** | Friends (of the 5–10 hoped for) who finished at least one package | Review form | 5 or more | 2 or fewer |
 | **Friends liked it** | A structured review after a friend's first finished package: overall grade (*Recommend / Good / Needs work / Not for me*), plus 1–5 scores for shaping value, friction, and trust in the gates | Short form; responses anonymous, published only in aggregate | At least 4 reviewers *Good* or better, and no more than one *Not for me* | Half or more grade it *Needs work* or worse |
 | **Feedback captured** | Friends' critiques and feature requests filed as issues and triaged for a release | The plugin repository's issues | All filed; most triaged within two weeks | Feedback lost or left untriaged |
 | **Listed** | Anthropic plugin directory listing, or the fallback marketplace | Directory portal | Listed | Neither available |
 | **Token overhead** | **Overhead ratio:** Masterwork's own tokens (shaping, screening, orchestration) as a share of each package's total tokens, plus the author's "worth it" rating (1–5) per package | Claude Code's local usage data from the author's own sessions only, after the token-tracking privacy review | Ratio 25% or less, and "worth it" 4 or higher on 80% of packages | Ratio over 40%, or "worth it" 2 or lower on most packages |
 | **Integrations smooth** | From the release that ships the first adapter: adapter failures needing a manual fix, per 10 packages; any silent drift; friends' integration score | Local adapter logs and `/masterwork:check-setup`; review form | 1 or fewer per 10 packages, zero silent drift, and a friends' score of 4 or higher | More than 3 per 10 packages, or any silent drift |
-| **Journal** | Entries: at least one per release and one per project. Plus a **legibility check** at each release: the author writes a "how it works" entry from the repository alone | Developer Journal | 10 or more entries, and every legibility check passes | Releases with no entry, or a legibility check the author couldn't write |
 
 - **Reviewed at every release and at six months.** The running scorecard is updated at each release, so a failing trend shows early rather than at the six-month verdict.
 - **Privacy:** token and adapter metrics come only from the author's own local sessions; friends' measures are self-reported and published only in aggregate. Nothing is collected as telemetry.
@@ -105,7 +103,6 @@ A release is closed, and the next one started, when all of these are true:
 - The changelog says what was measured and what was not.
 - The scorecard's column for the release is filled wherever a measure exists.
 - One real work package can be followed in public from the request to its decision record.
-- A Developer Journal entry is written. The journal lives in the author's portfolio website repository, outside this one. The author writes every entry, and an entry counts as written once it is a Markdown file there; it need not be live.
 
 To close 0.1: land what the evals need (results files from the runner, a tools list for each Role and fewer round trips for `mw`); commit the documents and pin the release commit; run the three blocking scenarios on that commit, each with *k* of 3 or more; shape one real change in one of the author's portfolio projects with the version the evals ran on, and copy the package into this repository by hand, checked for personal data; then fill the scorecard's column, write the changelog and write the journal entry. The second hands-on trial is recorded in `docs/trials/`. All of this comes before any Factory work.
 
@@ -633,7 +630,6 @@ The plugin's repository is developed **in the open**:
 - Briefs, roadmap, and feature requests (including friends' feedback) are public issues.
 - Vulnerabilities go through **GitHub private vulnerability reporting** and security advisories, described in a root `SECURITY.md` policy. (The project's canonical artifacts live in `masterwork/canon/`, so there is no clash.)
 - No companion repository in v1. One can be added if a real need appears, such as coordinating an embargoed fix with other plugin maintainers.
-- The Developer Journal is kept in the author's portfolio website repository and published there at the author's discretion.
 - **License: Apache-2.0.** Permissive, with an explicit patent grant and a clear contribution clause, which suits the team and company adoption the plugin encourages.
 - *(Proposed)* Contributions use a **DCO** (`Signed-off-by` on commits) rather than a contributor license agreement.
 
