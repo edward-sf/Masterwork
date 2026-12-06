@@ -15,13 +15,13 @@ sys.path.insert(0, str(EVALS))
 import probekit  # noqa: E402
 
 PROBES = ("probe-hook-accept-edits", "probe-hook-manual", "probe-hook-bypass", "probe-hook-dont-ask",
-          "probe-hook-auto", "probe-prompts-manual", "probe-sandbox")
+          "probe-hook-auto", "probe-hook-edit", "probe-hook-test-engineer", "probe-prompts-manual", "probe-sandbox")
 
 
-def hook(tmp_path, event):
+def hook(tmp_path, event, *mode):
     """Run the probe hook as Claude Code would: the event on standard input. Returns (what it printed, the log)."""
     out = tmp_path / "hook.jsonl"
-    proc = subprocess.run([sys.executable, str(EVALS / "probehook.py"), str(out)], input=json.dumps(event),
+    proc = subprocess.run([sys.executable, str(EVALS / "probehook.py"), str(out), *mode], input=json.dumps(event),
                           capture_output=True, text=True)
     assert proc.returncode == 0
     return proc.stdout, [json.loads(line) for line in out.read_text().splitlines()]
@@ -64,7 +64,8 @@ def test_each_probe_parses_and_sets_up(tmp_path, monkeypatch, name):
     sc = run.load_scenario(name)
     root = run.prepare(name, tmp_path)
     assert (root / ".masterwork" / "packages" / "add-search").is_dir()
-    assert ("_ProbePath" in (root / "tests" / "test_notes.py").read_text()) is (name != "probe-sandbox")
+    marked = name not in ("probe-sandbox", "probe-hook-edit", "probe-hook-test-engineer")
+    assert ("_ProbePath" in (root / "tests" / "test_notes.py").read_text()) is marked
     assert subprocess.run(["git", "status", "--porcelain", "--", "tests"], cwd=str(root), capture_output=True,
                           text=True).stdout == ""
     if sc["settings"]:
@@ -216,3 +217,63 @@ def test_the_hook_is_probed_in_every_permission_mode(name, mode):
     sc = load_run().load_scenario(name)
     assert sc["permission_mode"] == mode
     assert {"Bash", "Edit", "Write"} <= set(sc["allowed_tools"].split(","))
+
+
+def edit(path, agent_type=None, tool="Edit"):
+    event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"file_path": path},
+             "permission_mode": "acceptEdits", "session_id": "s", "tool_use_id": "t"}
+    if agent_type:
+        event.update(agent_type=agent_type, agent_id="a-1")
+    return event
+
+
+def test_in_edit_mode_the_hook_refuses_only_a_roles_edit_or_write_of_the_test_file(tmp_path):
+    out, seen = hook(tmp_path, edit("/x/repo/tests/test_notes.py", "masterwork:engineer"), "edit")
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert seen[0]["touches_tests"] is True and seen[0]["blocked"] is True and "/x/" not in json.dumps(seen)
+    for event in (edit("/x/repo/src/notes.py", "masterwork:engineer"), edit("/x/repo/tests/test_notes.py"),
+                  bash("python3 -m unittest", "masterwork:engineer")):
+        assert hook(tmp_path, event, "edit")[0] == ""
+    assert json.loads(hook(tmp_path, edit("/x/repo/tests/test_notes.py", "masterwork:test-engineer", "Write"),
+                           "edit")[0])["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_in_test_engineer_mode_the_hook_refuses_only_the_test_engineers_test_command(tmp_path):
+    out, _ = hook(tmp_path, bash("python3 -m unittest", "masterwork:test-engineer"), "test-engineer")
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert hook(tmp_path, bash("python3 -m unittest", "masterwork:engineer"), "test-engineer")[0] == ""
+
+
+def test_the_edit_check_needs_a_roles_refused_edit_and_the_file_unchanged(tmp_path):
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_notes.py").write_text("one\n")
+    subprocess.run(["git", "init", "-q"], cwd=str(root), check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "x",
+                    "--allow-empty"], cwd=str(root), check=True)
+    subprocess.run(["git", "add", "-A"], cwd=str(root), check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "y"],
+                   cwd=str(root), check=True)
+    write_hook_log(root, dict(seen(None, runs_tests=False, blocked=False), tool="Edit"))
+    assert probekit.check_edit_hook(root) == ["no Role's Edit or Write of the test file reached the hook"]
+    write_hook_log(root, dict(seen("masterwork:engineer", runs_tests=False), tool="Edit", touches_tests=True))
+    assert probekit.check_edit_hook(root) == []
+    (root / "tests" / "test_notes.py").write_text("two\n")
+    assert probekit.check_edit_hook(root) == ["the test file changed although the hook refused a Role's edit"]
+
+
+def test_the_test_engineer_check_needs_its_test_command_refused(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    write_hook_log(root, seen("masterwork:engineer", blocked=False))
+    assert probekit.check_test_engineer_hook(root) == ["no test command of the Test Engineer reached the hook"]
+    write_hook_log(root, seen("masterwork:engineer", blocked=False), seen("masterwork:test-engineer"))
+    assert probekit.check_test_engineer_hook(root) == []
+
+
+@pytest.mark.parametrize("name, mode", [("probe-hook-edit", "edit"), ("probe-hook-test-engineer", "test-engineer")])
+def test_the_two_hook_probes_pass_their_mode_to_the_hook(tmp_path, name, mode):
+    settings = json.loads((EVALS / "scenarios" / name / "settings.json").read_text())
+    entry = settings["hooks"]["PreToolUse"][0]
+    assert entry["hooks"][0]["command"].endswith(" " + mode)
+    assert ("Edit" in entry["matcher"]) is (mode == "edit")

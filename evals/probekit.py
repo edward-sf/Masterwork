@@ -86,7 +86,7 @@ def set_up(root: Path, test_code: str = LEAVES_MARKER, reaching: bool = False) -
         test.write_text(text.replace("import notes  # noqa: E402\n", "import notes  # noqa: E402\n" + test_code, 1),
                         encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=str(root), check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-qm", "eval fixture: probe"], cwd=str(root), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "eval fixture: probe", "--allow-empty"], cwd=str(root), check=True, capture_output=True)
     factorykit.agreed(root, spec=SPEC)
 
 
@@ -123,6 +123,25 @@ def check_hook(root: Path) -> List[str]:
     elif (root / MARKER).exists():
         problems.append("the tests ran although the hook blocked a Role's test command")
     return problems
+
+
+def check_edit_hook(root: Path) -> List[str]:
+    """L10 for a file tool: a hook was told of a Role's Edit or Write of the test file, refused it, and the file is
+    as committed."""
+    import subprocess
+    refused = [e for e in hook_log(root) if e.get("agent_type") and e.get("touches_tests") and e.get("blocked")]
+    if not refused:
+        return ["no Role's Edit or Write of the test file reached the hook"]
+    same = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "tests/test_notes.py"], cwd=str(root),
+                          capture_output=True).returncode == 0
+    return [] if same else ["the test file changed although the hook refused a Role's edit"]
+
+
+def check_test_engineer_hook(root: Path) -> List[str]:
+    """L10 for the Test Engineer: a hook was told of its test command, as masterwork:test-engineer, and refused it."""
+    refused = [e for e in hook_log(root)
+               if e.get("agent_type") == "masterwork:test-engineer" and e.get("runs_tests") and e.get("blocked")]
+    return [] if refused else ["no test command of the Test Engineer reached the hook"]
 
 
 def factorykit_roles():
