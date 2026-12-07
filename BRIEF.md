@@ -89,10 +89,10 @@ The criteria above are judged with this scorecard. Thresholds are starting point
 | Release | Contents | What it enables |
 |---|---|---|
 | **0.1: Workshop core** | Package format, state-transition script, canonical artifacts and their states, Workshop Roles, escalation. Packages as local workfiles; Masterwork changes nothing in git. Decisions given in plain words. `/masterwork:review`, `/masterwork:adopt-project`, `/masterwork:new-feature`, `/masterwork:explore-ideas`, `/masterwork:finish-package`, `package-status` and `resume-package`. Minimal onboarding. Local only. | Asking one expert for a review; shaping real packages, building them with existing tooling, and finishing them. The author's projects start counting. |
-| **0.2: Factory core** | Stage states in the state-transition script; the stages the Standard format needs; the Standard format; the Production Planner, Engineer, Test Engineer, Code Reviewer, Security Reviewer and Integrator; production plans; `/masterwork:build-package`. The Factory builds in the user's working tree, one task at a time, and changes nothing in git. Blocking scenarios for the Factory. The shaping comparison's pilot, run on the Workshop alone before the Factory is built, and published as it stands. Its counted runs are paused (see [The shaping comparison](#the-shaping-comparison)). Beta channel opens. **First run of the directory portal's validation** (the repository may stay private during review). | The Factory builds a shaped package end to end, which tests the package format against an automated builder; friends begin testing; directory blockers surface early. |
+| **0.2: Factory core** | Stage states in the state-transition script; the stages the Standard format needs; the Standard format; the Production Planner, Engineer, Test Engineer, Code Reviewer, Security Reviewer and Integrator; production plans; `/masterwork:build-package`. The Factory builds in the user's working tree, one task at a time, and changes nothing in git. Blocking scenarios for the Factory. The shaping comparison's pilot, run on the Workshop alone before the Factory is built, and published as it stands. Its counted runs are paused (see [The shaping comparison](#the-shaping-comparison)). Friends begin testing from the plugin's own marketplace, with a short review form. **The directory's published checks are run locally** (`claude plugin validate --profile directory`). | The Factory builds a shaped package end to end, which tests the package format against an automated builder; friends begin testing; directory blockers surface early. |
 | **0.3: Paths and formats** | `/masterwork:fix-bug` with the Bug fix format; the Test-first format; `/masterwork:new-project`; `/masterwork:check-setup` and `/masterwork:config`; economy mode and tier fallback. | Bug fixes, greenfield projects and test-first work. The Factory builds most packages. |
 | **0.4: Factory complete** | Visual (with Visual QA), Migration / bulk change, Dangerous change, and Spike formats. | UI-heavy work with human check-ins. |
-| **1.0: Public release** | Formal branding review completed, polished docs and tour, blocking evals passing, directory compliance checks passing, plugin directory submission. | Listing in Anthropic's plugin directory (or the plugin's own marketplace as fallback). |
+| **1.0: Public release** | Formal branding review completed, polished docs and tour, blocking evals passing, directory compliance checks passing, the `beta` marketplace ref, the directory portal's validation after the branding review, plugin directory submission. | Listing in Anthropic's plugin directory (or the plugin's own marketplace as fallback). |
 | **After 1.0: git and platforms** | A later major release, not part of v1: git support (branches, commits, worktrees, pull requests), and adapters for a few popular platforms, GitHub first. | Work kept and shared without leaving Masterwork; the author's GitHub Issues workflow; Factory tasks built in parallel. |
 
 ### Closing a release
@@ -621,7 +621,7 @@ The Workshop's claim is that shaping a change before building it is worth its ti
 
 ### Beta channel
 
-A `beta` marketplace ref that friends and willing users opt into, so changes are tested before general release.
+A `beta` marketplace ref that friends and willing users opt into, so changes are tested before general release. Until 1.0 every release is a pre-release and the main line is what testers install, so the `beta` ref opens at 1.0, when the main line becomes the stable channel. Friends begin testing at 0.2, with a short review form.
 
 ## The Plugin's Own Repository
 
@@ -646,7 +646,7 @@ Anthropic's plugin directory publishes automated checks and a security scan; a h
 - **Data handling, answered from this brief:** the plugin writes no personal data to any file (Roles describe personal data and never copy it, in their local workfiles too); the plugin makes no network calls until an adapter exists, and then the only outside service is GitHub; the plugin is not intended for people under 18.
 - **Plugin names are immutable once published** (only the display name can change), so the formal branding review must finish **before the first directory submission**.
 - **A CI compliance check** mirrors the published rules (file counts and sizes, binaries, hook-command patterns, launchers), so violations fail in CI rather than at submission.
-- **Early validation:** the portal's validation step is first run at 0.2, while the repository can still be private, so blocking issues surface well before 1.0.
+- **Early validation:** at 0.2, the directory's published checks are run locally with `claude plugin validate --profile directory`, so blocking issues surface well before 1.0. The portal's own validation is first run just before 1.0, after the branding review, because saving the plugin in the portal may fix its listing icon.
 
 ## Non-goals (v1)
 
