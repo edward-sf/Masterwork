@@ -36,6 +36,6 @@ Masterwork's own code makes no network calls. The full list is under [Disclosure
 
 ## Tell us how it went
 
-- After your first finished package, fill in the [review form](FORM-LINK) once. It takes about two minutes and is anonymous. Results are published only in aggregate, once 5 or more responses are in.
+- After your first finished package, fill in the [review form](https://docs.google.com/forms/d/e/1FAIpQLSeWmRvH6jTqRNViWRXMreVdux89yoS83GnJETziaM1eFwIsOA/viewform) once. It takes about two minutes and is anonymous. Results are published only in aggregate, once 5 or more responses are in.
 - For a problem or an idea, open a [feedback issue](https://github.com/edward-sf/Masterwork/issues/new?template=feedback.yml). Issues are public, so describe what happened in general terms and leave out your project's code, data and names.
 - For a security problem, report it privately, as [SECURITY.md](../SECURITY.md) explains.
