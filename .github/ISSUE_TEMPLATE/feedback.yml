@@ -1,0 +1,46 @@
+name: Feedback from testing
+description: A problem you hit, or an idea, from trying Masterwork.
+title: "Feedback: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing Masterwork. Issues are public: describe what happened in general terms, and leave out your project's code, file contents, data and names.
+        To report a security problem, don't use this form: report it privately, as SECURITY.md explains.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is this about?
+      options:
+        - A problem
+        - An idea or a request
+        - Something unclear
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Masterwork's version, if you know it, and Claude Code's (`claude --version`).
+      placeholder: Masterwork 0.2.0, Claude Code 2.1.336
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you doing?
+      description: The command you ran, and what you were trying to do with it.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you send
+      options:
+        - label: I left out my project's code, data and names.
+          required: true

@@ -17,6 +17,8 @@ Inside Claude Code:
 
 First steps, commands, what Masterwork writes and its two hooks are in the [plugin README](plugin/README.md). Changes by release are in the [CHANGELOG](CHANGELOG.md).
 
+Trying Masterwork before 1.0? See [Testing Masterwork](docs/testing.md).
+
 The full design is in [BRIEF.md](BRIEF.md), and progress against its success criteria is in the [scorecard](docs/scorecard.md). The plugin itself lives in [`plugin/`](plugin/); everything outside that folder (tests, tools, evals, docs) is development support and is not shipped.
 
 ## Roadmap
