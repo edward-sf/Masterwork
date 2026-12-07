@@ -11,7 +11,7 @@ Friends testing Masterwork fill in a short Google Form once, after their first f
 
 ## Title
 
-Masterwork: a review after your first finished package
+Masterwork Review Form
 
 ## Description
 
@@ -28,27 +28,27 @@ All four are required.
 1. **Overall, how would you grade Masterwork?**
    Multiple choice: Recommend / Good / Needs work / Not for me
 
-2. **Shaping value: did shaping the change with the Roles make it better?**
+2. **Shaping value: Did shaping the change with the Roles improve the outcomes?**
    Linear scale 1 to 5.
-   1: Shaping added nothing over just building it.
-   5: Shaping changed what got built, for the better.
+   1: Shaping added nothing over just building it
+   5: Shaping changed what got built, for the better
 
-3. **Friction: how much did Masterwork get in your way?**
+3. **Friction: How much did Masterwork get in your way?**
    Linear scale 1 to 5.
    1: It got in the way throughout.
    5: It never got in the way.
 
-4. **Trust in the gates: would you rely on the points where Masterwork stops to check?**
+4. **How much would you rely on the points where Masterwork stops to check?**
    Help text: These are the security and privacy screening, the questions it asks you before going on, and your approval before it writes anything into your project.
    Linear scale 1 to 5.
    1: I'd skip them if I could.
    5: I'd rely on them.
 
-Every scale points the same way, so 5 is always the good end. There is no free text: anything a friend wants to say in words goes to a feedback issue.
+Question 4 measures trust in the gates. Every scale points the same way, so 5 is always the good end. There is no free text: anything a friend wants to say in words goes to a feedback issue.
 
 ## Confirmation message
 
-> Thank you. If something went wrong or you have an idea, a feedback issue is the place for it: https://github.com/edward-sf/Masterwork/issues/new?template=feedback.yml
+> Your response has been recorded
 
 ## How results are published
 
