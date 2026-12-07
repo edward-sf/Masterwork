@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` imports this 
 
 ## What this is
 
-Masterwork is a Claude Code plugin. Release 0.1 is the Workshop core: a person asks one expert Role for a review, or shapes a change with the Roles, builds it with their own tools, and finishes it into their project documents. Release 0.2, in progress, adds the Factory: `/masterwork:build-package` runs an agreed plan task by task through build, test and review, then through the closing steps: a review of the whole change, a security screen of the code that was built, the person's approval and finishing. Nothing of 0.2 has run live, and it stays off the main line until its blocking evals pass. Its code runs locally, makes no network calls and never changes git. Its instructions tell every Role not to change git, and tell the two Roles with a shell not to reach the network unless a task names the exact step.
+Masterwork is a Claude Code plugin. Release 0.1 is the Workshop core: a person asks one expert Role for a review, or shapes a change with the Roles, builds it with their own tools, and finishes it into their project documents. Release 0.2, published as the pre-release `v0.2.0`, adds the Factory: `/masterwork:build-package` runs an agreed plan task by task through build, test and review, then through the closing steps: a review of the whole change, a security screen of the code that was built, the person's approval and finishing. Its code runs locally, makes no network calls and never changes git. Its instructions tell every Role not to change git, and tell the two Roles with a shell not to reach the network unless a task names the exact step.
 
 Only `plugin/` ships. Everything outside it (`roles/`, `tools/`, `tests/`, `evals/`, `docs/`) is development support. `BRIEF.md` is the design, and `docs/scorecard.md` tracks progress against its success criteria.
 
@@ -40,6 +40,8 @@ python3 evals/run.py --scenario <name> --k 3
 The checks themselves are tested without a model, in `tests/test_eval_checks.py` and `tests/test_eval_results.py`. `evals/README.md` covers the clean configuration, the results files and the scenarios.
 
 A release closes only when its blocking evals have run on the release commit and the results are in the scorecard.
+
+Pull requests are squash-merged into `main`, so the commits the evals ran on are not in `main`'s history. Before a release's branch is deleted, tag its last commit `evidence/<version>`, and say in the scorecard how the release commit differs from the commit the evals ran on.
 
 ## Architecture
 
