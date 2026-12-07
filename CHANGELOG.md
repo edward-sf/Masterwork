@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Nothing in the plugin has changed since 0.2.0. The plan, the release evidence, the material for testers and CI have.
+
+### Plan
+
+- The `beta` marketplace ref opens at 1.0, when the main line becomes the stable channel. Until then every release is a pre-release, and the main line is what testers install.
+- The plugin directory portal's validation runs just before 1.0, after the branding review, because saving the plugin in the portal may fix its listing icon. At 0.2 the directory's published checks were run locally instead, with `claude plugin validate --profile directory`. They passed with one warning: the plugin has no icon.
+
+### Testing
+
+- `docs/testing.md` tells people trying Masterwork how to install it, what to try and how to report back. The README links to it.
+- A review form, filled in once after a tester's first finished package: an overall grade and three scores from 1 to 5. It is anonymous, and its results are published only in aggregate, once 5 or more responses are in. `docs/review-form.md` keeps a copy of what it asks.
+- A feedback issue template, which asks testers to leave out their project's code, data and names.
+
+### Evidence
+
+- Pull requests are squash-merged into `main`, so the commits the evals ran on are not in its history. The tags `evidence/0.1.0` and `evidence/0.2.0` keep them, and the scorecard says how the 0.2 release commit relates to them.
+
+### CI
+
+- `actions/checkout` and `actions/setup-python` move to v7, which run on Node 24. GitHub has deprecated Node 20 for actions.
+
 ## 0.2.0 - 2026-12-06
 
 Factory core: `/masterwork:build-package` builds a plan you agreed, task by task, checks the whole change, asks you once to approve it, and writes the project documents and decision records. Standard format only. Masterwork itself still changes no git and makes no network call.
