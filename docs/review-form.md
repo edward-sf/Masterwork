@@ -48,7 +48,7 @@ Question 4 measures trust in the gates. Every scale points the same way, so 5 is
 
 ## Confirmation message
 
-> Your response has been recorded
+> Thank you. If something went wrong or you have an idea, a feedback issue is the place for it: https://github.com/edward-sf/Masterwork/issues/new?template=feedback.yml
 
 ## How results are published
 
