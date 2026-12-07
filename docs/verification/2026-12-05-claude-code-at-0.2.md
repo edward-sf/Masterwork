@@ -44,3 +44,9 @@ The probes are listed in `evals/README.md#probes`, and their results files are i
 - Not measured: `bypassPermissions` with the sandbox off, a git write or `mw` run refused by the shipped hook (no Role attempted one), and what Claude Code does when a hook times out.
 
 The probes use a probe hook (`evals/probehook.py`), not the shipped one. They measure what Claude Code does with a hook's refusal. The shipped hook's own decisions are covered by `tests/test_role_hook.py`.
+
+## The directory's published checks, run locally
+
+On 2026-12-06, `claude plugin validate --profile directory plugin`, on Claude Code 2.1.336, at `5aef41e`, whose plugin is the same as `v0.2.0`'s, passed with one warning: the plugin has no icon (`ICON_MISSING`). The directory wants a square PNG or JPEG of 512 to 2048 px. The repository's own compliance check refuses binary files in `plugin/`, so the two need settling before 1.0. The validator also listed parts whose hosts it could not read, and asked for them to be declared under `network.hosts` in `plugin.json`; Masterwork reaches none. `claude plugin validate .` passed the marketplace manifest with one warning: it has no description.
+
+The validator says it runs a subset of the directory's checks, and that the directory also runs a safety scan and a policy review. It also says the icon becomes the listing icon the first time the plugin is saved or submitted in the developer portal. Whether the portal's validation step saves the plugin was not checked, so the portal run waits until after the branding review (GitHub issue 21).
