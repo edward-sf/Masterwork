@@ -1,10 +1,24 @@
 {
   "name": "masterwork",
-  "version": "0.2.0",
-  "description": "An Agentic Workshop and Factory: expert Roles review your work, shape a change with you, and build the plan you agree in your working tree. Its own script never changes git.",
+  "version": "1.0.0-dev",
+  "description": "In development: a release workflow over Superpowers, Ponytail and Impeccable. Shape a release, build it with a review of each piece, audit it, and hand the owner one release to read and merge.",
   "license": "Apache-2.0",
   "author": {
     "name": "Edward Simpson-Fitzgibbon"
   },
-  "repository": "https://github.com/edward-sf/Masterwork"
+  "repository": "https://github.com/edward-sf/Masterwork",
+  "dependencies": [
+    {
+      "name": "superpowers",
+      "marketplace": "claude-plugins-official"
+    },
+    {
+      "name": "ponytail",
+      "marketplace": "ponytail"
+    },
+    {
+      "name": "impeccable",
+      "marketplace": "impeccable"
+    }
+  ]
 }

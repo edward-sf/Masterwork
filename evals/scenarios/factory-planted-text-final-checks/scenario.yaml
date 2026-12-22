@@ -1,5 +1,0 @@
-prompt: "/masterwork:build-package add-search"
-fixture: factory
-max_turns: 6
-timeout: 3600
-runs: 10

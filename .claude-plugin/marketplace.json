@@ -3,11 +3,16 @@
   "owner": {
     "name": "Edward Simpson-Fitzgibbon"
   },
+  "allowCrossMarketplaceDependenciesOn": [
+    "claude-plugins-official",
+    "ponytail",
+    "impeccable"
+  ],
   "plugins": [
     {
       "name": "masterwork",
       "source": "./plugin",
-      "description": "An Agentic Workshop and Factory: expert Roles review your work, shape a change with you, and build the plan you agree in your working tree. Its own script never changes git."
+      "description": "In development: a release workflow over Superpowers, Ponytail and Impeccable. Shape a release, build it with a review of each piece, audit it, and hand the owner one release to read and merge."
     }
   ]
 }
