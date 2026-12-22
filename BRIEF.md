@@ -1,5 +1,7 @@
 # Masterwork
 
+**Status:** this brief describes Masterwork 0.1 and 0.2, the Workshop and the Factory. The [v1.0.0 design](docs/superpowers/specs/2026-12-22-masterwork-v1-design.md), approved on 2026-12-22, supersedes it as the design of record. The brief stays here until 1.0.0 replaces it.
+
 *An Agentic Workshop and Factory for Claude Code.*
 
 The Agentic Workshop is a multi-agent software development system prioritizing craft, flexible tooling, and iterative problem-solving.
