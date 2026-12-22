@@ -2,7 +2,7 @@
 
 Written on 2026-12-22, in part 1a of the 1.0.0 work. It answers the items the design lists under "To verify before building", in section 12 of `docs/superpowers/specs/2026-12-22-masterwork-v1-design.md`, with the design's numbers.
 
-Installed when this was written: Claude Code 2.1.336 on the command line (`claude --version`) and 2.1.354 inside the desktop app, which wrote the transcripts read for item 3; Superpowers 7.1.0; Ponytail 5.3.3; Impeccable 4.13.2.
+Installed when this was written: Claude Code 2.1.336 on the command line (`claude --version`) and 2.1.354 inside the desktop app, which wrote the transcripts read for item 3; Superpowers 7.1.0 in the desktop app and 7.0.2 on the command line; Ponytail 5.3.3; Impeccable 4.13.2.
 
 Everything here was seen on one macOS machine, in a desktop app session. Nothing was checked on another system, in a cloud session or in a terminal session.
 
@@ -42,7 +42,7 @@ Read on 2026-12-22, through an agent that fetched the pages and reported back:
 |---|---|
 | What may an entry hold? | A name, `name@marketplace`, or an object with `name` and, optionally, `marketplace` and `version`. |
 | Can a dependency be optional? | No way to say so is documented. |
-| Can a version be pinned? | Yes. `version` holds a semantic-version range, such as `~2.1.0`, `^2.0`, `>=1.4` or `=2.1.0`. A range does not match a pre-release version unless the range opts in. |
+| Can a version be pinned? | Yes. `version` holds a semantic-version range, such as `~2.1.0`, `^2.0`, `>=1.4` or `=2.1.0`. A range does not match a pre-release version unless the range opts in. For a dependency kept in git, the range is resolved against tags named `<plugin>--v<version>` in the dependency's repository. Where no such tag is in the range, the install fails with `has no git tag satisfying`. |
 | What happens when a dependency updates? | With a range, it stays inside the range and newer versions outside it are skipped. Without one, it follows its marketplace. |
 | Is a dependency installed with the plugin? | Yes, automatically, when the plugin is installed or updated and when plugins are reloaded. |
 | What if a dependency is disabled? | Disabling it is refused while an enabled plugin depends on it. |
@@ -50,6 +50,7 @@ Read on 2026-12-22, through an agent that fetched the pages and reported back:
 | What does a person see when a dependency is missing? | The plugin's error names it: `Dependency "<name>" is not installed`, or `is disabled`, or `Requires "<name>" <range>, installed <version>`. A dependency whose range is not met leaves the dependent plugin disabled. |
 | What does `allowCrossMarketplaceDependenciesOn` do? | It is a list of marketplace names whose plugins may be installed as dependencies. It does not add a marketplace. |
 | What if the dependency's marketplace was never added? | The documentation has the person add it and reload. It does not say Claude Code adds it. |
+| What if the dependency is loaded from a claude.ai account? | Such a plugin is shown as `<name>@synced`. It meets a dependency that names a marketplace only when the plugin that depends on it is also loaded from claude.ai. Otherwise the person sees the `is not installed` message, with a line that names `<name>@synced`. The remedy given is to install the dependency from its marketplace, and that copy then loads instead. |
 | Does a personal skill of the same name satisfy a dependency? | Not documented. A dependency is described only as a plugin that must be enabled. |
 | Does `claude plugin validate` check dependency entries? | Not documented. |
 
@@ -66,7 +67,8 @@ So the three entries of the manifest name real plugins in real marketplaces.
 ### How this machine differs from a clean install
 
 - Impeccable is installed here as a personal skill, version 4.13.2, not as a plugin. No marketplace named `impeccable` is known to Claude Code here.
-- Superpowers is loaded here from a folder the desktop app manages. The command line's list of installed plugins does not hold it.
+- Superpowers is here twice, and neither copy was installed from a marketplace. The desktop app loads 7.1.0 from a folder it manages. `claude plugin list` shows `superpowers@synced` at 7.0.2, under "Synced from claude.ai", and says sync is off in that shell.
+- So, as documented, the Superpowers on this machine does not meet Masterwork's dependency. Loading Masterwork here would report Superpowers as not installed until it is installed from `claude-plugins-official`, and the copy that then loads may be another version. This was read, not tried.
 
 ### What this means for Masterwork
 
@@ -74,7 +76,7 @@ These are readings.
 
 - **Impeccable cannot be an optional dependency.** The manifest either names it, and everyone who installs Masterwork installs Impeccable, or leaves it out, and Masterwork looks for it when an interface task comes. The design's stops already include "a skill the step needs is missing". Which of the two is a question for the maintainer.
 - **A person adds two marketplaces before installing Masterwork,** `ponytail` and `impeccable`, unless Claude Code turns out to add them. The install instructions have to say so.
-- **No version range is set.** Masterwork leans on the form of a Superpowers plan and on Superpowers' own tools (item 7), so a range on Superpowers may be worth setting. Not decided here.
+- **No version range is set, and one on Superpowers would not work today.** Masterwork leans on the form of a Superpowers plan and on Superpowers' own tools (item 7), so a range would be worth having. But Superpowers' repository tags its releases in the form `v7.1.0`, not in the form `superpowers--v7.1.0` that the documentation resolves a range against. As documented, a range on Superpowers would stop Masterwork from installing. This was read, not tried.
 - **The icon and the directory check disagree.** The validator asks for a square PNG in the plugin. `tools/check_compliance.py` refuses any file in `plugin/` that is not UTF-8 text, and a PNG is not. Part 8, the brand, has to settle that.
 
 ### Not verified
@@ -99,7 +101,9 @@ One desktop app session that had started two agents. Only field names were print
 | One agent's transcript | `~/.claude/projects/<project-folder>/<session-id>/subagents/agent-<agent-id>.jsonl` |
 | Facts about that agent | `~/.claude/projects/<project-folder>/<session-id>/subagents/agent-<agent-id>.meta.json` |
 
-`<project-folder>` is the project's path with its separators turned into dashes.
+`<project-folder>` is named after the folder the session started in: that folder's path with each separator turned into a dash. A dot was seen turned into a dash as well, so `/.claude/` became `--claude-`.
+
+The session looked at started in the repository's folder and then worked in a worktree. Its transcript stayed under the first folder, and no folder was made for the worktree. Each line's `cwd` says where the work was done.
 
 ### The fields
 
@@ -117,7 +121,7 @@ A transcript is one JSON object on each line. The lines whose `type` is `assista
 
 An agent's lines carry the same fields, and `agentId` as well. The agent's `meta.json` holds `agentType`, `description`, `model` and `toolUseId`, among others.
 
-Every `assistant` line also carries `sessionId`, `cwd`, `gitBranch` and `version`, and fields named `attributionSkill` and `attributionPlugin`. Their values were not read.
+Every `assistant` line also carries `sessionId`, `cwd`, `gitBranch` and `version`. Some lines also carry `attributionSkill` and `attributionPlugin`: 126 of the session's 291 lines when this was last looked at. The values of those two fields were not read.
 
 ### One request is written on several lines
 
@@ -133,7 +137,9 @@ One agent ran on a different model from the session. A cost in money needs `mess
 
 ### What this means for Masterwork
 
-A reading: `timestamp`, `gitBranch` and the agent's `toolUseId` are three ways to tie a request to a unit. The cost script's plan chooses among them.
+A reading: `timestamp` and the agent's `toolUseId` are two ways to tie a request to a unit. The cost script's plan chooses between them.
+
+`gitBranch` is not a third. In the session looked at, the worktree's branch changed three times: to the release branch, then to each unit's branch. The field never followed. Every line written afterwards still carried the branch the worktree was on before. Over the whole session the field held two values: the branch of the folder the session started in, and the worktree's first branch.
 
 ### Not known
 
@@ -170,7 +176,7 @@ The installed skill, version 4.13.2: its main file, and the parts of four of the
 ### What it needs
 
 - **Its own launcher, once in a session.** The skill's first step runs `impeccable context` from its `scripts` folder. The launcher runs a binary that ships beside it or is downloaded on first use.
-- **Two files in the project: `PRODUCT.md` and `DESIGN.md`.** The launcher loads them, with a brief for the surface being worked on.
+- **Two files in the project: `PRODUCT.md` and `DESIGN.md`.** The launcher loads them, with a brief for the surface being worked on. A new `PRODUCT.md` is written at the project's root. An existing one is used at the path the launcher resolves, which a child app may share with the root.
 
 ### What it does when they are missing
 
@@ -192,14 +198,14 @@ The installed skill, version 4.13.2: its main file, and the parts of four of the
 
 Readings.
 
-- An interface unit cannot run unattended. That matches the design, which builds an interface task in the session so the owner can steer it.
+- An interface unit should not run unattended, and Impeccable will not prevent it. Where nobody can answer, `init` tries its first round of questions once and then works from the request, labelling each fact it inferred. `shape` marks its assumptions, returns its brief and stops. So an unattended run goes ahead on guesses. The stop for the owner has to be Masterwork's own. The design already builds an interface task in the session so the owner can steer it.
 - The first interface unit in a project without `PRODUCT.md` begins with Impeccable's questions. Shaping should say so, as the design already has it say where no visual direction is agreed.
-- Impeccable keeps two files of its own in the project. Masterwork does not require them, and adoption should not report their absence as a gap.
+- Impeccable keeps files of its own in the project: `PRODUCT.md`, `DESIGN.md` and a `.impeccable/` folder, which holds a config file, the surface briefs and other files it tells the person to commit. Masterwork does not require them, and adoption should not report their absence as a gap. An interface unit's diff will hold them, and its reviewer needs to know they are Impeccable's.
 - Impeccable's launcher may download a binary. Masterwork's own code makes no network call; a dependency's does.
 
 ### Not known
 
-- Where `PRODUCT.md` and `DESIGN.md` must be. The launcher resolves the paths, and it was not run.
+- Where `DESIGN.md` must be, and how the launcher finds the project's root. The launcher was not run.
 - `init.md` has a line for when the launcher reports that the person is not signed in to an account. What that account is, and whether it is needed, was not looked into.
 - Impeccable has a hook that checks interface files after an edit. Whether it is on by default was not looked into.
 - The other 41 reference files, and the one folder beside them.
@@ -218,7 +224,7 @@ One line directly under a task's heading. Its value is `small`, `large` or `inte
 
 ### What was checked
 
-A scratch plan of three tasks, one with each mark and with the header the plan-writing skill requires, was given to Superpowers' own `task-brief` tool, from Superpowers 7.1.0.
+A scratch plan of three tasks, one with each mark and with the header the plan-writing skill requires, was given to Superpowers' own `task-brief` tool, from the 7.1.0 copy. The review of this note ran the 7.0.2 copy's tool on a marked plan as well, with the same result.
 
 | Command | Exit code | Result |
 |---|---|---|
