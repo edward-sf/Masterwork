@@ -1,0 +1,23 @@
+/* Scope the project palette to the component carrying this class. */
+.masterwork-brand {
+  --mw-drafting-blue: #294CCB;
+  --mw-drawing-paper: #ECF2FF;
+  --mw-light-blue: #A9C2FF;
+  --mw-midnight: #152749;
+  --mw-surface: var(--mw-drawing-paper);
+  --mw-text: var(--mw-midnight);
+  --mw-brand: var(--mw-drafting-blue);
+  --mw-grid-step: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  .masterwork-brand:not([data-mw-theme="light"]) {
+    --mw-surface: var(--mw-midnight);
+    --mw-text: var(--mw-drawing-paper);
+    --mw-brand: var(--mw-light-blue);
+  }
+}
+.masterwork-brand[data-mw-theme="dark"] {
+  --mw-surface: var(--mw-midnight);
+  --mw-text: var(--mw-drawing-paper);
+  --mw-brand: var(--mw-light-blue);
+}
