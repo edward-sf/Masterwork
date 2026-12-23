@@ -42,7 +42,7 @@ Read on 2026-12-22, through an agent that fetched the pages and reported back:
 |---|---|
 | What may an entry hold? | A name, `name@marketplace`, or an object with `name` and, optionally, `marketplace` and `version`. |
 | Can a dependency be optional? | No way to say so is documented. |
-| Can a version be pinned? | Yes. `version` holds a semantic-version range, such as `~2.1.0`, `^2.0`, `>=1.4` or `=2.1.0`. A range does not match a pre-release version unless the range opts in. For a dependency kept in git, the range is resolved against tags named `<plugin>--v<version>` in the dependency's repository. Where no such tag is in the range, the install fails with `has no git tag satisfying`. |
+| Can a version be pinned? | Yes. `version` holds a semantic-version range, such as `~2.1.0`, `^2.0`, `>=1.4` or `=2.1.0`. A range does not match a pre-release version unless the range opts in. For a dependency kept in git, the range is resolved against tags named `<plugin>--v<version>`. The tags are looked for in the plugin's own repository where the marketplace points to one, and in the marketplace's repository where it lists the plugin by a relative path. Where no such tag is in the range: for a plugin with its own repository, the install fails with `has no git tag satisfying`; for a plugin listed by a relative path, the install uses the marketplace's current copy, the range is checked when the plugin loads, and a copy outside it leaves the dependent plugin disabled. |
 | What happens when a dependency updates? | With a range, it stays inside the range and newer versions outside it are skipped. Without one, it follows its marketplace. |
 | Is a dependency installed with the plugin? | Yes, automatically, when the plugin is installed or updated and when plugins are reloaded. |
 | What if a dependency is disabled? | Disabling it is refused while an enabled plugin depends on it. |
@@ -51,6 +51,7 @@ Read on 2026-12-22, through an agent that fetched the pages and reported back:
 | What does `allowCrossMarketplaceDependenciesOn` do? | It is a list of marketplace names whose plugins may be installed as dependencies. It does not add a marketplace. |
 | What if the dependency's marketplace was never added? | The documentation has the person add it and reload. It does not say Claude Code adds it. |
 | What if the dependency is loaded from a claude.ai account? | Such a plugin is shown as `<name>@synced`. It meets a dependency that names a marketplace only when the plugin that depends on it is also loaded from claude.ai. Otherwise the person sees the `is not installed` message, with a line that names `<name>@synced`. The remedy given is to install the dependency from its marketplace, and that copy then loads instead. |
+| What if the dependency is loaded for one session only? | A copy loaded with `--plugin-dir` meets the dependency, and is shown as `<name>@inline`. From Claude Code 2.1.242 it also meets an entry that names a marketplace. A version range is not checked against it. |
 | Does a personal skill of the same name satisfy a dependency? | Not documented. A dependency is described only as a plugin that must be enabled. |
 | Does `claude plugin validate` check dependency entries? | Not documented. |
 
@@ -68,7 +69,8 @@ So the three entries of the manifest name real plugins in real marketplaces.
 
 - Impeccable is installed here as a personal skill, version 4.13.2, not as a plugin. No marketplace named `impeccable` is known to Claude Code here.
 - Superpowers is here twice, and neither copy was installed from a marketplace. The desktop app loads 7.1.0 from a folder it manages. `claude plugin list` shows `superpowers@synced` at 7.0.2, under "Synced from claude.ai", and says sync is off in that shell.
-- So, as documented, the Superpowers on this machine does not meet Masterwork's dependency. Loading Masterwork here would report Superpowers as not installed until it is installed from `claude-plugins-official`, and the copy that then loads may be another version. This was read, not tried.
+- As documented, the `superpowers@synced` copy does not meet Masterwork's dependency in a command-line session, unless Masterwork is loaded from claude.ai as well. Superpowers would be reported as not installed. Installing it from `claude-plugins-official` is one remedy, and the copy that then loads may be another version. Loading a copy for the session with `--plugin-dir` is another. This was read, not tried.
+- How the desktop app loads its 7.1.0 copy, and whether that copy meets the dependency, was not checked.
 
 ### What this means for Masterwork
 
@@ -76,7 +78,7 @@ These are readings.
 
 - **Impeccable cannot be an optional dependency.** The manifest either names it, and everyone who installs Masterwork installs Impeccable, or leaves it out, and Masterwork looks for it when an interface task comes. The design's stops already include "a skill the step needs is missing". Which of the two is a question for the maintainer.
 - **A person adds two marketplaces before installing Masterwork,** `ponytail` and `impeccable`, unless Claude Code turns out to add them. The install instructions have to say so.
-- **No version range is set, and one on Superpowers would not work today.** Masterwork leans on the form of a Superpowers plan and on Superpowers' own tools (item 7), so a range would be worth having. But Superpowers' repository tags its releases in the form `v7.1.0`, not in the form `superpowers--v7.1.0` that the documentation resolves a range against. As documented, a range on Superpowers would stop Masterwork from installing. This was read, not tried.
+- **No version range is set, and one on Superpowers would not work today.** Masterwork leans on the form of a Superpowers plan and on Superpowers' own tools (item 7), so a range would be worth having. But the official marketplace points to Superpowers' own repository, which tags its releases in the form `v7.1.0`, not in the form `superpowers--v7.1.0` that the documentation resolves a range against. As documented, a range on Superpowers would stop Masterwork from installing. The `ponytail` marketplace lists its plugin by a relative path, so a range on Ponytail would not stop the install: it would be checked when Masterwork loads. This was read, not tried.
 - **The icon and the directory check disagree.** The validator asks for a square PNG in the plugin. `tools/check_compliance.py` refuses any file in `plugin/` that is not UTF-8 text, and a PNG is not. Part 8, the brand, has to settle that.
 
 ### Not verified
