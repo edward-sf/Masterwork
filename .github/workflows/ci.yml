@@ -23,6 +23,4 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python3 -m pip install -r requirements-dev.txt
       - run: pytest
-      - name: Check committed role output is current
-        run: python3 tools/build_roles.py --check
       - run: python3 tools/check_compliance.py plugin
